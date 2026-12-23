@@ -11,12 +11,12 @@ float function that has been checked against retail is written flag-independentl
 - Retail keeps intermediates in ST0 and rounds **only where it spills**. Spill widths vary
   function by function, and IDA does not show them for typed stack variables
   (`tools/analyze/x87_ops.py VA` reads them from the opcode bytes):
-  - `FUN_00517fe0` (ship add-cargo) and `FUN_005007a0` (office add-cargo) spill to **m64**: their
+  - `ship_add_cargo@0x517fe0` (ship add-cargo) and `office_add_cargo@0x5007a0` (office add-cargo) spill to **m64**: their
     intermediates are doubles, with one float32 rounding at the end;
-  - `FUN_005180c0` (ship stow-cargo) spills the ints to **m32**, and stores the weighted SUM into the
+  - `ship_stow_cargo@0x5180c0` (ship stow-cargo) spills the ints to **m32**, and stores the weighted SUM into the
     record (float32) before dividing;
-  - `FUN_004ff6f0` (office stow-cargo) mixes the two: an m32 amount and m64 partial sums;
-  - `FUN_004f9220` (favour decay) uses **m32 constants** (10.0f, 0.0001f) and an m32 spill of the
+  - `office_stow_cargo@0x4ff6f0` (office stow-cargo) mixes the two: an m32 amount and m64 partial sums;
+  - `merchant_decay_mayor_standing@0x4f9220` (favour decay) uses **m32 constants** (10.0f, 0.0001f) and an m32 spill of the
     amount.
 - Constants are m32 (or m64) memory operands. `fild` loads ints exactly; `__ftol` truncates the
   unrounded ST0.
@@ -51,10 +51,10 @@ no longer depends on the flag (rows kept below for the evidence):
 |---|---|---|
 | econ_price_sell / econ_price_buy / econ_walk | round, x87-other | spill-explicit; the double chains between spills are equal at CW 0x027F. rhost shadow: 72,919 / 5,213 calls, 0 divergences; hybrid PASS (built gnu11) |
 | econ_area_curve | ldbl-literal | the IDEALIZED reference curve (`economy.h`), not a retail path |
-| ship_reweigh (`FUN_005182b0`) | round | spill-explicit (`fild; fstp m32; fld; fmul m32; __ftol`) + `x87_ftol` fixed to MSVC6's low-dword semantics (quirk #106). Oracle `ship_reweigh` 1M records (whole 0x180-byte record compared), 0 mismatches; the old double fold: 1M/1M; without the m32 spill: 264,187 |
-| book_favour (trade_book, `FUN_004f8690` / `FUN_004f8840`) | round | spill-explicit (every frac step m32; the 3 demand terms summed in ST0, one spill; fadd / fsubr into the record). rhost full-state shadow `trade_op_sell` / `trade_op_buy` (rh-trade-1): the old double chain was 1 ULP off on 33 of 280 calls → 0 / 280; hybrid PASS |
-| worldsave_ships_read (its reweigh, `FUN_005182b0` on the raw record: `worldsave_ship_reweigh`) | round | was a second, double-product transcription with saturation; now ships.c's spill-explicit arithmetic. Oracle `ws_ship_reweigh` 1M raw records (whole record), 0 mismatches; the old arithmetic: 1M / 1M. The loader check (`rh_wscheck.c`) matched every live ship of the corpus saves either way (their values stay in range) |
-| ship_launch (`FUN_005090e0`), worldcam_clamp_scroll / worldcam_visible_tiles (`FUN_0058eb30` / `FUN_00515d20`) | round | **unconverted, unverified.** gnu11 behaviour now; convert per `x87.h` when each one gets an oracle or hook |
+| ship_reweigh (`ship_reweigh@0x5182b0`) | round | spill-explicit (`fild; fstp m32; fld; fmul m32; __ftol`) + `x87_ftol` fixed to MSVC6's low-dword semantics (quirk #106). Oracle `ship_reweigh` 1M records (whole 0x180-byte record compared), 0 mismatches; the old double fold: 1M/1M; without the m32 spill: 264,187 |
+| book_favour (trade_book, `merchant_book_sale@0x4f8690` / `merchant_book_purchase@0x4f8840`) | round | spill-explicit (every frac step m32; the 3 demand terms summed in ST0, one spill; fadd / fsubr into the record). rhost full-state shadow `trade_op_sell` / `trade_op_buy` (rh-trade-1): the old double chain was 1 ULP off on 33 of 280 calls → 0 / 280; hybrid PASS |
+| worldsave_ships_read (its reweigh, `ship_reweigh@0x5182b0` on the raw record: `worldsave_ship_reweigh`) | round | was a second, double-product transcription with saturation; now ships.c's spill-explicit arithmetic. Oracle `ws_ship_reweigh` 1M raw records (whole record), 0 mismatches; the old arithmetic: 1M / 1M. The loader check (`rh_wscheck.c`) matched every live ship of the corpus saves either way (their values stay in range) |
+| ship_launch (`ship_launch@0x5090e0`), worldcam_clamp_scroll / worldcam_visible_tiles (`town_view_load_town_map@0x58eb30` / `pirate_fleet_town_map@0x515d20`) | round | **unconverted, unverified.** gnu11 behaviour now; convert per `x87.h` when each one gets an oracle or hook |
 | worldrender_init | non-float | GCC knows `strnlen` as a builtin only under gnu11 (`-fno-builtin-strnlen` makes the code identical): same call, different register allocation |
 
 ## Oracle evidence — retail called in-process (`rhost.py oracle NAME|all`)
@@ -65,12 +65,12 @@ stands in for retail's record.
 
 | function | retail | old port, c11 | old port, gnu11 | x87.h port, c11 and gnu11 |
 |---|---|---|---|---|
-| econ_merchant_favour_decay | `FUN_004f9220` | 135,850 | 135,850 | **0** |
-| ship_add_cargo | `FUN_00517fe0` | 193,741 | 0 | **0** (13,211 skipped: retail divides by zero, the port guards — documented DEVIATION) |
-| ship_stow_cargo | `FUN_005180c0` | 173,565 | 211,758 | **0** |
-| office_add_cargo | `FUN_005007a0` | 227,723 | 0 | **0** |
-| office_stow_cargo | `FUN_004ff6f0` | 63,769 | 25,939 | **0** |
-| ship_reweigh | `FUN_005182b0` | — | 1,000,000 (saturating ftol) | **0** (whole record; `x87_ftol` = MSVC6's low dword, quirk #106) |
+| econ_merchant_favour_decay | `merchant_decay_mayor_standing@0x4f9220` | 135,850 | 135,850 | **0** |
+| ship_add_cargo | `ship_add_cargo@0x517fe0` | 193,741 | 0 | **0** (13,211 skipped: retail divides by zero, the port guards — documented DEVIATION) |
+| ship_stow_cargo | `ship_stow_cargo@0x5180c0` | 173,565 | 211,758 | **0** |
+| office_add_cargo | `office_add_cargo@0x5007a0` | 227,723 | 0 | **0** |
+| office_stow_cargo | `office_stow_cargo@0x4ff6f0` | 63,769 | 25,939 | **0** |
+| ship_reweigh | `ship_reweigh@0x5182b0` | — | 1,000,000 (saturating ftol) | **0** (whole record; `x87_ftol` = MSVC6's low dword, quirk #106) |
 
 Neither flag is retail-exact in general. gnu11 is less wrong on this sample (2 of 5 functions
 exact as written, vs 0 of 5 under c11), so the port switched. Two of the five were wrong under

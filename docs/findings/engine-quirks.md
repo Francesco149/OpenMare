@@ -35,19 +35,19 @@ keeping that read path simple.
 `DirectDrawCreate`. Instead it `LoadLibraryA("ddraw_dll.dll")` (which
 on disk is `ddraw_Dll.dll`, Ascaron's own renderer) and resolves 180
 `sgl_*` functions through a single generic table-resolver
-(`FUN_004bad00` @ `0x004bad00`). Every renderer call from the main
+(`sgl_load@0x4bad00`. Every renderer call from the main
 binary is a 6-byte `jmp [_DAT_<slot>]` thunk; the actual DDraw7 +
 Direct3D7 calls live entirely inside `ddraw_Dll.dll`.
 
 Practical consequence: hooking `IDirectDraw7::Flip` from
 `Patrician3.exe` would catch zero events. The "present" call we want
-is `sgl_SwapBuffer(2)`, dispatched through thunk `FUN_004bb460` from
-`FUN_004b8ff0` (end-of-frame).
+is `sgl_SwapBuffer(2)`, dispatched through thunk `sgl_swap_buffer@0x4bb460` from
+`end_of_frame@0x4b8ff0` (end-of-frame).
 
 The architecture also gives us a free golden-frame oracle: the
 engine ships a built-in `sgl_GrabScreen` BMP-dumper that fires when
-both `DAT_006dcbd1` and `DAT_006dcc13` are non-zero entering
-`FUN_004b8ff0`. Set both to `0xff` from Frida per frame and the
+both `g_keys_a@0x6dcbd1` and `g_keys_b@0x6dcc13` are non-zero entering
+`end_of_frame@0x4b8ff0`. Set both to `0xff` from Frida per frame and the
 engine itself populates `<game-dir>/grabs/`.
 
 > 📍 See `docs/findings/sgl-renderer.md` for the function table
@@ -57,9 +57,9 @@ engine itself populates `<game-dir>/grabs/`.
 
 ## 3. Frame counter ticks twice per main loop iteration
 
-`DAT_006dccec` (the global tick counter at `0x006dccec`) is bumped
-both in `FUN_004bd180` (frame_limiter, mid-frame, before render) and
-in `FUN_004b8ff0` (end-of-frame, after `sgl_SwapBuffer`). So an
+`g_frame_count@0x6dccec` (the global tick counter at `0x006dccec`) is bumped
+both in `frame_limiter@0x4bd180` (frame_limiter, mid-frame, before render) and
+in `end_of_frame@0x4b8ff0` (end-of-frame, after `sgl_SwapBuffer`). So an
 observer reading this global gets two pulses per visible frame.
 
 It's unclear whether this is intentional (some subsystem might use
@@ -68,7 +68,7 @@ the latter, given that no subsystem we've seen reads the value mod 2.
 Either way, the drop-in needs to preserve the dual-bump behavior
 because saved games / multiplayer sync may have learned the cadence.
 
-For our harness: hook `FUN_004b8ff0` onLeave (not the frame_limiter)
+For our harness: hook `end_of_frame@0x4b8ff0` onLeave (not the frame_limiter)
 for true post-present frame-boundary semantics. The agent's existing
 `installFrameCounterHook` reads from the limiter, which means it
 observes the mid-frame phase — corrected in the next session.
@@ -275,42 +275,42 @@ writing port code, keep the German names verbatim — the engine's
 
 `CMainFrame+0x214` holds the active scene index (0 = title, 1 = main menu).
 The value `0x28` (40) is not a real scene — it's a "no scene / reset" state
-written by `FUN_00439680` and `FUN_004392e0`, and the scene-index getter
-`FUN_004b9540` returns 0 when the index is `< 0` or `0x28`. There is no
+written by `ui_menu_fill_sessions@0x439680` and `ui_menu_enter_page@0x4392e0`, and the scene-index getter
+`ui_screen_list_get_cursor@0x4b9540` returns 0 when the index is `< 0` or `0x28`. There is no
 `scene_table[0x28]`; dereferencing it would read garbage. **Any port must
 guard scene lookups against this sentinel**, not just bounds-check.
 
-> 📍 Survey 2026-05-29 (title→menu milestone). `FUN_0043d030`,
-> `FUN_004b9540`, sentinel writes at `FUN_00439680:69` / `FUN_004392e0:33`.
+> 📍 Survey 2026-05-29 (title→menu milestone). `ui_menu_tick_items@0x43d030`,
+> `ui_screen_list_get_cursor@0x4b9540`, sentinel writes at `ui_menu_fill_sessions@0x439680:69` / `ui_menu_enter_page@0x4392e0:33`.
 
 ## 9. Scenes are MSVC array-ctor'd embedded objects at fixed strides
 
 The two title/menu scenes (`scene[0]` @ `CMainFrame+0x20`, `scene[1]` @
 `+0xf8`) are a 2-element `C2DAnimation` array built in `CScreenList::ctor`
-(`FUN_004b8740`) via the MSVC exception-safe array constructor
-`FUN_00639e9c(begin=this+0x08, stride=0xd8, count=2, ctor=FUN_004acdd0,
-dtor=FUN_004ace40)`. **`C2DAnimation` is therefore exactly `0xd8` (216)
+(`ui_screen_list_ctor@0x4b8740`) via the MSVC exception-safe array constructor
+`0x639e9c(begin=this+0x08, stride=0xd8, count=2, ctor=anim2d_ctor@0x4acdd0,
+dtor=anim2d_dtor@0x4ace40)`. **`C2DAnimation` is therefore exactly `0xd8` (216)
 bytes** — change the layout and `+0xf8` no longer lands on `scene[1]`.
 `CGameScreen` (0x422fc0) similarly embeds **12** `C2DAnimation`-ish objects
 at stride `0xa0`. The title BG is a *third*, external instance at
 `0x006cc5d0` dispatched from the `+0x8` view list, not from either embedded
 scene — it must be managed separately or the background is lost/doubled.
 
-> 📍 Survey 2026-05-29 (title→menu milestone). `FUN_004b8740`,
-> `FUN_00639e9c`, `0x422fc0`. Builds on `winmain-and-bootstrap.md`.
+> 📍 Survey 2026-05-29 (title→menu milestone). `ui_screen_list_ctor@0x4b8740`,
+> `0x639e9c`, `0x422fc0`. Builds on `winmain-and-bootstrap.md`.
 
 ## 10. Menu buttons have a load-bearing debounce timer; the state array is exactly 8 slots
 
-`FUN_004c78b0` (the per-button click query) reads *and writes* button state
+`ui_viper_button_poll@0x4c78b0` (the per-button click query) reads *and writes* button state
 in place (`*ECX[0x2f]`) and gates repeat-fires on an internal debounce timer
 at `*ECX[0x36]`. Without it a held click fires ~50×/s (every frame at 50
 FPS). The per-button state array at `CMainFrame+0x204` has **exactly 8
-slots**; `FUN_0043d030` hardcodes `< 8` at ~20 sites. Flag bits: `0x80` =
+slots**; `ui_menu_tick_items@0x43d030` hardcodes `< 8` at ~20 sites. Flag bits: `0x80` =
 focused, `0x02` = hover, `0x01` = enabled. A port must replicate the timer
 and not resize the array without touching every loop bound.
 
-> 📍 Survey 2026-05-29 (title→menu milestone). `FUN_004c78b0:17-26`,
-> `FUN_0043d030`.
+> 📍 Survey 2026-05-29 (title→menu milestone). `ui_viper_button_poll@0x4c78b0:17-26`,
+> `ui_menu_tick_items@0x43d030`.
 
 ## 11. Struct-stride cheat sheet (the engine indexes flat arrays by hardcoded byte stride)
 
@@ -319,11 +319,11 @@ a baked-in record size. The ones the survey kept seeing:
 
 | array | base global | stride |
 |-------|-------------|-------:|
-| towns / cities | `DAT_006de508` = `GAME_WORLD+0x68` | `0x9f8` (2552) |
-| ships (✅ re-derived, quirk #72; was "town detail buffer") | `DAT_006dd7a4` = `SHIPS+0x4` | `0x180` (384) |
-| convoys (added quirk #72) | `DAT_006dd7a8` = `SHIPS+0x8` | `0x3c` (60) |
-| merchants | via `FUN_005303c0`/`0x530400`⚠ (see correction) | `0x650` (1616) |
-| ship entity array (⚠ see correction) | `DAT_006df270` | `0x1024` (4132) |
+| towns / cities | `0x6de508` = `GAME_WORLD+0x68` | `0x9f8` (2552) |
+| ships (✅ re-derived, quirk #72; was "town detail buffer") | `0x6dd7a4` = `SHIPS+0x4` | `0x180` (384) |
+| convoys (added quirk #72) | `0x6dd7a8` = `SHIPS+0x8` | `0x3c` (60) |
+| merchants | via `merchant_at@0x5303c0`/`0x530400`⚠ (see correction) | `0x650` (1616) |
+| ship entity array (⚠ see correction) | `g_town_sides@0x6df270` | `0x1024` (4132) |
 | battlefield entities | — | `0x180` (384) |
 
 Town index is a `ushort` masked `& 0xffff` then `* 0x9f8`. **These strides
@@ -333,31 +333,31 @@ Catalogue them as you confirm each, and keep them in one place in `src/`.
 > ✏️ **Correction (quirk #71, M3 tick campaign):** this row originally
 > read `merchant / ship records | (via 0x530400) | 0x650`, conflating two
 > different accessors. Byte-level RE (quirks #63/#64, and independently
-> again in `findings/game-world-tick.md` §"`FUN_0051ba10`") repeatedly
-> confirms `FUN_00530400` is the **offices** accessor (this=`GAME_WORLD`,
+> again in `findings/game-world-tick.md` §"`town_daily_update@0x51ba10`") repeatedly
+> confirms `office_at@0x530400` is the **offices** accessor (this=`GAME_WORLD`,
 > bounds-checked against `offices_count`, array at `GAME_WORLD+0x74`,
 > stride `0x44c` — not `0x650`). The real `0x650`-stride merchants array
-> (`GAME_WORLD+0x78`) is reached through `FUN_005303c0` instead (quirk
+> (`GAME_WORLD+0x78`) is reached through `merchant_at@0x5303c0` instead (quirk
 > #61). Table corrected; the `0x44c` offices stride wasn't in this table
 > at all — add it if this sheet gets used again. **Also now suspect, not
-> yet re-derived:** `DAT_006dd7a4` — quirk #71's own `FUN_004f7bb0`
+> yet re-derived:** `0x6dd7a4` — quirk #71's own `merchant_daily@0x4f7bb0`
 > section finds it walked as a per-*merchant* linked list with a
 > ship-lifecycle-shaped state field, which reads more like a ship array
-> than "town detail buffer." And `DAT_006df270` — quirk #66 already
+> than "town detail buffer." And `g_town_sides@0x6df270` — quirk #66 already
 > found it `town_count`-indexed with a per-town backreference in its sub-
 > object, not obviously ships either. Neither relabeled here (would need
 > its own independent derivation, not just a note); flagged for whoever
 > next has a reason to touch either.
 
-> ✏️ **Correction (quirk #72, the very next session):** `DAT_006dd7a4`
+> ✏️ **Correction (quirk #72, the very next session):** `0x6dd7a4`
 > re-derived and relabeled above — it IS the ships array. It's the `+0x4`
 > field of a `SHIPS` singleton at `0x6dd7a0` (`p3-lib`'s
 > `SHIPS_ADDRESS`), stride `0x180` = `SHIP_SIZE`, with the convoys array
-> at `SHIPS+0x8` (`DAT_006dd7a8`, stride `0x3c` = `CONVOY_SIZE`) and the
-> ships/convoys counts packed at `SHIPS+0xf4`/`+0xf6` (`DAT_006dd894`).
+> at `SHIPS+0x8` (`0x6dd7a8`, stride `0x3c` = `CONVOY_SIZE`) and the
+> ships/convoys counts packed at `SHIPS+0xf4`/`+0xf6` (`0x6dd894`).
 > Five field offsets matched `p3-lib` byte-exact, including quirk #71's
 > "ship-lifecycle-shaped state field at `+0x134`" — literally `p3-lib`'s
-> `ship.get_status()`. `DAT_006df270` remains suspect, still not
+> `ship.get_status()`. `g_town_sides@0x6df270` remains suspect, still not
 > re-derived.
 
 > 📍 Survey 2026-05-29 (bands 0x410000, 0x4a0000, 0x510000, 0x5c0000).
@@ -376,31 +376,31 @@ reproduce the engine's own handler dispatch. "No selection" is the marker
 
 ## 13. The localization INI parser is hand-rolled, with one shared 4 KB scratch buffer
 
-`FUN_004be1e0` reimplements INI parsing by hand (byte-compares against
+`ini_lookup@0x4be1e0` reimplements INI parsing by hand (byte-compares against
 `'['`=0x5b, `'='`=0x3d, CR=0x0d, …) over a memory-mapped CPR file rather
 than calling `GetPrivateProfileStringA` — presumably so archive-stored INIs
 don't touch the registry. Text lists (city/ship names) treat 0x00–0x40 as
 whitespace/control and 0x41–0xff as text, preserving Latin-1 umlauts with no
 conversion. **All** string retrievals land in one fixed `0x1000`-byte
-scratch buffer `DAT_006dbb58` — no pooling, and strings > 4 KB silently
+scratch buffer `g_ini_text_buf@0x6dbb58` — no pooling, and strings > 4 KB silently
 truncate. A dual-path flag (`*ECX[0x30]`) switches between "system INI
 first" and "archive first"; mis-init silently flips locale source.
 
-> 📍 Survey 2026-05-29 (strings/localization milestone). `FUN_004be1e0`,
-> `FUN_004be060`, `DAT_006dbb58`.
+> 📍 Survey 2026-05-29 (strings/localization milestone). `ini_lookup@0x4be1e0`,
+> `ini_read_string@0x4be060`, `g_ini_text_buf@0x6dbb58`.
 
 ## 14. Miles audio negotiates the sample rate by a halving fallback ladder
 
-`FUN_00441e10` opens the wave device starting at the configured rate
-(`DAT_00697be4`, usually 44100/16-bit). On failure it **halves the rate and
+`sound_mgr_open_device@0x441e10` opens the wave device starting at the configured rate
+(`0x697be4`, usually 44100/16-bit). On failure it **halves the rate and
 retries** down to an `11025 Hz` (`0x2b10`) floor; if still failing it drops
 to **8-bit @ 44100**; the final hard default is 44100/16/stereo. There is no
 error path if everything fails — audio just stays uninitialized. The boundary
 constants (`0x2b11`=11025, `0x5622`=22050, `0xac45`=44100) also appear as a
-validator in `FUN_004bc010`: rates must be multiples of 11025. Preserve the
+validator in `sgl_load_settings@0x4bc010`: rates must be multiples of 11025. Preserve the
 exact ladder or stored audio config diverges.
 
-> 📍 Survey 2026-05-29 (audio milestone). `FUN_00441e10:34-100`.
+> 📍 Survey 2026-05-29 (audio milestone). `sound_mgr_open_device@0x441e10:34-100`.
 
 ## 15. The audio manager's stream array, position math, and volume scaling are all quietly bespoke
 
@@ -412,7 +412,7 @@ Three things in the Miles wrapper a naive port gets wrong:
   swaps `[2]→[3]`; resume restores `[3]→[2]` only if flags match. Save/load
   mid-swap leaves `[3]` populated and resume timing off.
 - **Stream position is reported as a *delta*** (current − loop-start), not
-  absolute (`FUN_00442c20:16-17`). Return absolute and the music progress
+  absolute (`sound_mgr_get_music_left@0x442c20:16-17`). Return absolute and the music progress
   bar jumps.
 - **Master volume is percent [0,100]** but per-stream is clamped to Miles'
   native `[0,127]` via `(percent * stream_vol) / 100` with integer
@@ -421,54 +421,54 @@ Three things in the Miles wrapper a naive port gets wrong:
 Title music is loaded dynamically from `scripts/sound.ini` (`Titel_N` keys
 under `Gebaeude`); the count array is over-allocated by one (`count*4 + 4`).
 
-> 📍 Survey 2026-05-29 (audio milestone). `FUN_004426c0`, `FUN_00442c20`,
-> `FUN_00441cd0`. Audio manager singleton `DAT_006cbdb8`.
+> 📍 Survey 2026-05-29 (audio milestone). `sound_mgr_play_music@0x4426c0`, `sound_mgr_get_music_left@0x442c20`,
+> `sound_mgr_load_titles@0x441cd0`. Audio manager singleton `g_sound_mgr@0x6cbdb8`.
 
 ## 16. The game-world clock is byte-packed at `0x006de4a0`
 
 The `GAME_WORLD` time state (community VA `0x006DE4A0`) is a 4-byte packed
 field: byte0 = month, byte1 = town index, byte2 = season/state, extracted by
-shift+mask, not by struct fields. `DAT_006de4a4` is a separate per-tick
+shift+mask, not by struct fields. `0x6de4a4` is a separate per-tick
 time counter compared against `0x3b`/`0x14c`/`0x12f`/`0x5a` for
 seasonal/hourly dispatch. The per-tick dispatcher itself wasn't located in
 the static decompile (the object's vtable is set up in code the export
 doesn't surface) — the tick appears to fire through `vtable[0x14]` reached
-via a scene-transition chain (`FUN_004caad0 → FUN_004d2ed0`), **not** from
+via a scene-transition chain (`ui_viper_edit_set_text@0x4caad0 → ui_viper_text_set_text@0x4d2ed0`), **not** from
 the title main loop. Decode the packing exactly or the tick dispatch
 misfires.
 
-> 📍 Survey 2026-05-29 (save-load + sim-tick milestones). `DAT_006de4a0`,
-> `FUN_0054de90`, `FUN_004d2ed0`. **Open**: locate the tick entry (likely
+> 📍 Survey 2026-05-29 (save-load + sim-tick milestones). `g_game_world@0x6de4a0`,
+> `stats_daily@0x54de90`, `ui_viper_text_set_text@0x4d2ed0`. **Open**: locate the tick entry (likely
 > needs Frida — the GAME_WORLD ctor isn't in the export).
 
 > **RESOLVED + CORRECTED (pm75, 2026-07-01):** the tick entry is located —
 > see quirk #57 and `findings/game-world-tick.md`. Two corrections to the
 > paragraph above: (1) there is **no vtable/scene-transition chain** —
 > `GAME_WORLD` (`0x006DE4A0`) is ticked by a plain non-virtual `__thiscall`
-> (`FUN_00530e80`) reached through a generic per-"Operation" dispatcher, not
-> `vtable[0x14]`/`FUN_004caad0`/`FUN_004d2ed0` (those two are unrelated
+> (`game_world_advance@0x530e80`) reached through a generic per-"Operation" dispatcher, not
+> `vtable[0x14]`/`ui_viper_edit_set_text@0x4caad0`/`ui_viper_text_set_text@0x4d2ed0` (those two are unrelated
 > generic container helpers with ~100+ unrelated callers each — a dead
 > lead). (2) the byte-packing claim above conflicts with the community
 > `p3-lib` reference (`get_month()` reads `GAME_WORLD+0x01`, not `+0x00`) —
 > unreconciled, flagged in the new doc, not fixed here to preserve the
-> session trail. `FUN_0054de90` **is** genuinely called from the real tick
+> session trail. `stats_daily@0x54de90` **is** genuinely called from the real tick
 > loop (once/day branch) — that part of the 2026-05-29 survey held up.
 
 ## 17. Binary asset reads fail silently — no error propagation
 
-The low-level archive binary-read gates (`FUN_00402760` / `FUN_00402860`)
+The low-level archive binary-read gates (`arc_file_open@0x402760` / `arc_file_length@0x402860`)
 return success/skip with **no error propagation**. Navmap population and the
-scrollmap init (`FUN_00444d30`) therefore either succeed or *silently skip*
+scrollmap init (`nav_load@0x444d30`) therefore either succeed or *silently skip*
 — a missing/corrupt binary section yields a half-built world rather than a
 diagnostic. A faithful port should reproduce the silent-skip (so the same
 saves load) but a debug build should log it, because this hides real
 problems.
 
-> 📍 Survey 2026-05-29 (save-load milestone). `FUN_00402760`, `FUN_00444d30`.
+> 📍 Survey 2026-05-29 (save-load milestone). `arc_file_open@0x402760`, `nav_load@0x444d30`.
 
 ## 18. Trade contracts run on a 24 KB bytecode interpreter
 
-`FUN_004ecf64` is a **24 270-byte** function that interprets bytecode pulled
+`mission_script_run@0x4ecf64` is a **24 270-byte** function that interprets bytecode pulled
 from contract templates — i.e. contract/quest logic is *data-driven* via a
 bespoke bytecode state machine, not hardcoded C. (The community has
 documented "scheduled-task bytecode" in the p3modding wiki; this is very
@@ -477,35 +477,35 @@ interpreter + the opcode table, not transcribing per-contract logic.
 Character classes are likewise dispatched by `switch(param[2])` with
 *non-uniform* struct sizes per class (`0x16d00 … 0x2ac600`).
 
-> 📍 Survey 2026-05-29 (band 0x4e0000-0x510000). `FUN_004ecf64`,
-> `FUN_004e4a44`. Cross-ref p3modding scheduled-task bytecode.
+> 📍 Survey 2026-05-29 (band 0x4e0000-0x510000). `mission_script_run@0x4ecf64`,
+> `sched_run_game_goal@0x4e4a44`. Cross-ref p3modding scheduled-task bytecode.
 
 ## 19. Asset path separators are inverted (`/` → `\`) as a pre-lookup canonicalization
 
-`FUN_0064ce30` rewrites `'/'` (0x2f) → `'\'` (0x5c) in place on the search
-string *before* the archive lookup in `FUN_004aecd0` — it's a one-shot
+`0x64ce30` rewrites `'/'` (0x2f) → `'\'` (0x5c) in place on the search
+string *before* the archive lookup in `file_find_first@0x4aecd0` — it's a one-shot
 canonicalization, not a per-miss fallback. CPR entries are stored with
 backslashes; engine call sites often pass forward slashes. Combined with the
 case-insensitive match already noted, archive lookup is "normalize then exact
 match". (Our `src/arc.c` should do the same normalization.)
 
-> 📍 Survey 2026-05-29 (CPR-internals milestone). `FUN_0064ce30`,
-> `FUN_004aecd0`. Extends `cpr-archives.md`.
+> 📍 Survey 2026-05-29 (CPR-internals milestone). `0x64ce30`,
+> `file_find_first@0x4aecd0`. Extends `cpr-archives.md`.
 
 ## 20. Geometry is isometric fixed-point: 8-direction single-byte headings + a `0x22/0x16` aspect ratio
 
 The hex/iso pathfinding and collision code never uses floats for headings:
 the 8 compass directions are single-byte constants `0x00/0x20/0x40/0x60/
 0x80/0xa0/0xc0/0xe0` (with inverted `value − 0x100` variants), dispatched
-through a hardcoded table at `FUN_0058b740` with 100+ call sites. Screen
+through a hardcoded table at `town_view_step_cell@0x58b740` with 100+ call sites. Screen
 projection multiplies the y-axis by the ratio `0x22/0x16` (= 34/22 ≈ 1.375)
 to compensate for the isometric tile aspect, and clips via integer division
 by `(map_dim + 1)` — classic 16.16-style fixed point. Sprite objects are
-built by a factory (`FUN_00557d10`) with **28 hardcoded type→ctor mappings**
+built by a factory (`creature_create@0x557d10`) with **28 hardcoded type→ctor mappings**
 (sizes `0x24`–`0x9c`), no indirection — all 28 must be transcribed by hand.
 
-> 📍 Survey 2026-05-29 (band 0x560000-0x5c0000). `FUN_0058b740`,
-> `FUN_0058d030`, `FUN_00557d10`, `0x5663d0`.
+> 📍 Survey 2026-05-29 (band 0x560000-0x5c0000). `town_view_step_cell@0x58b740`,
+> `town_view_world_to_cell@0x58d030`, `creature_create@0x557d10`, `0x5663d0`.
 
 ## 21. Scattered hand-rolled numerics: a magic `2_000_000` frame budget, `%200`-is-one-second, `rand()%3` shake, and `|0x1f` string buckets
 
@@ -518,7 +518,7 @@ A grab-bag of small bespoke-math tells, all worth matching for fidelity:
   aggregation uses `(tick % 0x14 - 10) * v * 0x10000 / 100 >> 0x10` —
   hand-rolled fixed-point percentage to avoid the FP runtime.
 - **Camera shake** (`0x48db50`): `rand() % 3 - 1` with a manual out-of-range
-  negate against state bytes `DAT_006b9e78/79` — bespoke clamp, not a library.
+  negate against state bytes `0x6b9e78/79` — bespoke clamp, not a library.
 - **NPC behavior RNG** (`0x458050`): a 10-slot float weight table accumulated
   and divided by `32768.0` — tuned probabilities, reproduce exactly for
   deterministic AI.
@@ -533,7 +533,7 @@ A grab-bag of small bespoke-math tells, all worth matching for fidelity:
 ## 22. The texture blend-mode byte (`+0x37`) is indexed by surface bpp, and 16-bpp can't composite RGBA
 
 The per-texture blend-mode byte at `+0x37` (read every blit by
-`FUN_05014740` into `DAT_0508d085`, see `sgl-renderer.md`) is **not** a
+`0x5014740` into `0x508d085`, see `sgl-renderer.md`) is **not** a
 stable enum — it selects a blend routine in a table that is keyed on the
 **secondary surface's pixel format**. The "source-alpha" index is
 therefore bpp-dependent:
@@ -596,21 +596,21 @@ Two traps for the drop-in, both bit us:
 > `src/sgl_impl/` own-D3D9-device path. See PROGRESS 2026-05-29 (pm #2).
 
 > ⚠️ **FOLLOW-UP 2026-05-29 (pm #2) — the "secondary is 16-bpp" attribution is
-> now in doubt.** The SGL `Resize` (`FUN_05013800`) only sets `bpp_byte = 4`
+> now in doubt.** The SGL `Resize` (`0x5013800`) only sets `bpp_byte = 4`
 > (32-bpp) or `1` (8-bpp palettized) — **no 16-bpp path** — and activate
 > Resizes the secondary with flags=0 → **the secondary CPU buffer is 32-bpp**.
 > So the grab's R5G6B5 banding + the *opaque* cursor are NOT a 16-bpp
 > secondary; they originate elsewhere (the wrapper's borrowed primary/present
 > surface, or `sgl_GrabScreen(2,…)` reads a different surface). The whole "bpp
 > selects the blend routine" reading of this quirk needs a **Frida runtime
-> re-check** at the cursor blit: dest `+0x24`, tex `+0x37`, `DAT_0508d085`,
+> re-check** at the cursor blit: dest `+0x24`, tex `+0x37`, `0x508d085`,
 > and the grab target. Treat the 32-bpp-vs-16-bpp table above as provisional
 > until then. See `plans/sgl-impl-own-device.md` §P0.
 
 > ✅ **RESOLVED 2026-06-02 — the 16-bpp story was wrong; the real wall is that
 > the EXE blit has no RGBA source-alpha *lerp* at all.** A live runtime probe
 > of the cursor blit (`tools/analyze/cursor_blit_probe.py`, hooks
-> `FUN_05014740` in the drop-in and reads the source global `DAT_0506e980` +
+> `0x5014740` in the drop-in and reads the source global `0x506e980` +
 > the dest `this`) settles every open field:
 > - **Source** = the 40×40 feather texture: `+0x20/0x22` = 40×40, pitch
 >   `+0x28` = `0xa0` (= 40×4 → 32-bit RGBA), blend byte `+0x37` = 3.
@@ -618,7 +618,7 @@ Two traps for the drop-in, both bit us:
 >   `+0x28` = **3200** (= 800×4), format byte `+0x34` = `0x40` (`&0x20`=0, not
 >   palettized). So P1 was right — the secondary is *not* 16-bpp. (The grab's
 >   R5G6B5 banding is a present/grab artefact, irrelevant to the blit.)
-> - **Retail never calls `FUN_05014740`** — a 45 s windowed probe of retail at
+> - **Retail never calls `0x5014740`** — a 45 s windowed probe of retail at
 >   the menu logged **zero** calls to the worker (loose mode, all blits). Retail
 >   draws the feather through the SGL DLL's internal C2DAnimation path, which is
 >   the lerp path the EXE can't reach.
@@ -639,13 +639,13 @@ Two traps for the drop-in, both bit us:
 
 > ✅ **FINAL RESOLUTION 2026-06-04 (pm40) — the lerp can't be *reached or
 > located* through the DLL; the drop-in CPU-composites it instead.** The blend
-> kernels `FUN_05014050` dispatches into (`FUN_0508d4XX` / `FUN_05093XXX`) live
+> kernels `0x5014050` dispatches into (`FUN_0508d4XX` / `FUN_05093XXX`) live
 > in the SGL DLL's **runtime-generated `ASSEG` segment** (`0x0508d000`, perms
 > `-rwx`) — JIT-emitted per pixel format (hence "keyed on bpp"), with **no
 > static decompile and no fixed VA to call**. So there is no lerp kernel to
 > invoke. Fix landed: **`src/sgl_alpha.c` `sgl_blit_alpha()`** does
 > `dst·(1−α)+src·α` on the CPU directly into the secondary's pixel buffer
-> (reached via `sgl_LockTexture` of the active-dest global `DAT_0506e984`), the
+> (reached via `sgl_LockTexture` of the active-dest global `0x506e984`), the
 > option `plans/sgl-impl-own-device.md` §P0 already sanctioned. **Validated on
 > the tool-button row** (user-confirmed 2026-06-04). Unblocks all four widgets
 > (cursor / toolbar / minimap bevel / detail lip+shadow). Full data:
@@ -680,11 +680,11 @@ identity, or ancestry — see `docs/findings/input-trace.md` §"The
 
 ## 24. `var_total_ms` (0x006dccf8) carries a huge boot delta because of the lazy main-thread clock latch
 
-The frame limiter `FUN_004bd180` keeps a running total `var_total_ms +=
+The frame limiter `frame_limiter@0x4bd180` keeps a running total `var_total_ms +=
 (current_elapsed − prev_elapsed)` each frame, where elapsed = `timeGetTime() −
 base`. Innocuous — except the harness virtualises `timeGetTime` for the main
 thread *lazily* (latched on the first frame_limiter call). So the boot init
-`DAT_006dccf0 = timeGetTime()` read **real** wall-clock, and when virtual time
+`g_now_ms@0x6dccf0 = timeGetTime()` read **real** wall-clock, and when virtual time
 (based at `0x10000000`) took over, the very first frame's delta was
 `virtual_base − real_boot_ticks` ≈ **224 million ms** — and it varied run-to-run
 by the real boot time. That single bad delta sat in `var_total_ms` for the rest
@@ -758,14 +758,14 @@ must set `wParam |= 0x80`**, or the hover is inert.
 > `main-menu.md` §"Hover animation model". The `wParam & 0x80` gate above
 > is independently controlled and stands.
 
-> 📍 retail handler `OnMouseMove` `FUN_004c0d30` → `FUN_004b93e0` (menu hover
+> 📍 retail handler `OnMouseMove` `app_main_window_on_mouse_move@0x4c0d30` → `ui_screen_list_on_mouse_move@0x4b93e0` (menu hover
 > dispatch; the `& 0x80` gate not yet pinned to an instruction);
 > `docs/findings/main-menu.md` §"Hover animation model".
 
 ## 27. The menu "highlight draw" vtable slot is dirty-rect invalidation, not a gold rasterizer
 
 The CView/menu object model (vtable `0x0066ccf8`) dispatches a per-frame
-**`vtable+0xd4`** on the *selected* child node (in `FUN_004b57c0`, gated on
+**`vtable+0xd4`** on the *selected* child node (in `ui_screen_draw_children@0x4b57c0`, gated on
 `child_index == parent+0xd4` data field). Earlier writeups
 (`menu-render-callgraph.md` first half; M1 commit `138f78c`) called this "the
 gold/highlight draw" and posited the per-frame fade decrement lived inside it.
@@ -792,7 +792,7 @@ for the gold: the `Patrician3.exe` side here just marks rects dirty.
 
 **Disambiguation trap:** parent **data field** `+0xd4` (selected child index,
 `in_ECX[0x35]`) and **vtable slot** `+0xd4` (the invalidate method) are the
-same number but unrelated — easy to conflate when reading `FUN_004b57c0`.
+same number but unrelated — easy to conflate when reading `ui_screen_draw_children@0x4b57c0`.
 
 > 📍 2026-06-02 (pm4), byte-verified against `vendor/original/Patrician3.exe`.
 > Full slot/layout tables: `menu-render-callgraph.md` §"CView object model —
@@ -801,7 +801,7 @@ same number but unrelated — easy to conflate when reading `FUN_004b57c0`.
 **Addendum 2026-06-02 (pm6) — what actually sets the dirty bit, and where the
 fade lives (Inc-3 RE, `main-menu-scene-state.md`).** The clause above —
 "the gold color + any fade … replays through the internal `ddraw_Dll.dll`
-buffered draw path" — was a guess; the Inc-3 drill of `FUN_0043d030` falsifies
+buffered draw path" — was a guess; the Inc-3 drill of `ui_menu_tick_items@0x43d030` falsifies
 the *fade-in-ddraw* part:
 
 - Each menu item has **two `CView` layers** (normal + gold, at item `+0x1c14`
@@ -810,7 +810,7 @@ the *fade-in-ddraw* part:
   view's `+0x48` flag and *on change* calls `+0xd4` (the invalidate above)
   **and** sets the `+0x0c` force-render flag. So the selected-index → dirty
   chain is driven by an explicit `set_visible(true)` on the gold layer, not
-  an implicit consequence of the `FUN_004b57c0` selected-child branch alone.
+  an implicit consequence of the `ui_screen_draw_children@0x4b57c0` selected-child branch alone.
 - **The fade is CPU-side, in `Patrician3.exe`, not ddraw.** `+0xcc(0)` (hide)
   calls teardown `+0xa8` (`0x4b2360`) → `+0x2c(1|3)`, kicking a fade-*out*
   anim instead of a hard hide; the view's `+0x9c` draw (`0x42f280`) steps
@@ -827,18 +827,18 @@ The "1-frame snap = invalidate→repaint" core of this quirk stands; only the
 
 `view_base_set_visible` (`vtable+0xcc`, `0x4b21a0`) raises the force-render
 flag `+0x0c` **on every visible-flag change** (show *or* hide). The per-frame
-walk gate is `should_render() || force_render` — `FUN_004b57c0` @ `0x4b581c`
-falls through to `FUN_004b2220` (`mov al,[ecx+0xc]; ret`, i.e. just reads
+walk gate is `should_render() || force_render` — `ui_screen_draw_children@0x4b57c0` @ `0x4b581c`
+falls through to `ui_view_get_force_draw@0x4b2220` (`mov al,[ecx+0xc]; ret`, i.e. just reads
 `+0x0c`) when `+0xc8` returns false. But **nothing in the per-render path ever
-writes `+0x0c` back to 0**: not the self-blit (`FUN_004b1980`), not post-draw
-(`FUN_004b1ba0`), not set-dirty (`FUN_004b1b50`, which clears the *dirty* byte
+writes `+0x0c` back to 0**: not the self-blit (`ui_view_add_clip@0x4b1980`), not post-draw
+(`ui_view_post_draw@0x4b1ba0`), not set-dirty (`ui_view_set_dirty_rect@0x4b1b50`, which clears the *dirty* byte
 `+0x49` at `0x4b1b5a`, a different field). `set_visible` is the only writer,
 and it only ever sets it to 1.
 
 Consequence: once a menu item has been hovered even once, **both** of its
 layers (the shown gold and the hidden normal) pass the walk gate **forever**
 after — they keep getting `render_node`'d every frame regardless of the
-visible flag. This is not a leak: the terminal raster `FUN_004b1980` then
+visible flag. This is not a leak: the terminal raster `ui_view_add_clip@0x4b1980` then
 draws only the view's *invalid* rect (empty after a post-draw's
 `SetRectEmpty`, so no pixels), and on a steady hover the invalidate keeps the
 gold's rect live so it repaints. The hidden normal layer is drawn first (child
@@ -862,16 +862,16 @@ The CView base transition state machine (the one `set_visible`'s hide teardown
 kicks — see `findings/main-menu-scene-state.md` §"Inc-4 RE") doesn't just change
 a mode integer; **on each mode change it plays an AIL/Miles sample** keyed by the
 *new* mode. The view carries a 4-entry table at `+0x70` (`int[4]`, one slot per
-transition mode `0..3`); the mode-setter `FUN_004023e0` (`vtable+0x2c`), whenever
-the *previous* mode was not 2, calls the shim `FUN_004b1ea0`:
+transition mode `0..3`); the mode-setter `ui_view_set_state@0x4023e0` (`vtable+0x2c`), whenever
+the *previous* mode was not 2, calls the shim `ui_view_play_state_sound@0x4b1ea0`:
 
 ```c
 int id = *(int*)(this + 0x70 + new_mode*4);
-if (id != -1 && DAT_006dccdc /* sound enabled */)
-    soundmgr->FUN_004c45a0(id);   // _AIL_set_sample_file + _AIL_start_sample
+if (id != -1 && g_effect_list@0x6dccdc /* sound enabled */)
+    soundmgr->effect_list_play@0x4c45a0(id);   // _AIL_set_sample_file + _AIL_start_sample
 ```
 
-The SHOW path (`FUN_004b2320`) does the same with the mode-3 slot `+0x7c`
+The SHOW path (`ui_view_press@0x4b2320`) does the same with the mode-3 slot `+0x7c`
 (`= +0x70[3]`). A table entry of `-1` means that mode is silent — so the sound
 is *opt-in per view, per mode*: a view wires up only the transitions it wants
 audible (e.g. a menu item's hover/confirm "click"), and the engine's generic
@@ -880,14 +880,14 @@ crisp per-action ticks without any bespoke "play click on hover" code at the
 menu layer — the sound is a property of the **view transition primitive**, not
 the menu.
 
-The gate `DAT_006dccdc` is the global sound-enable flag (also checked by the
-audio teardown `FUN_00441ac0` and the player). The 4-voice round-robin in
-`FUN_004c45a0` scans the manager's sample slots for a free one (status `2` =
+The gate `g_effect_list@0x6dccdc` is the global sound-enable flag (also checked by the
+audio teardown `sound_mgr_free@0x441ac0` and the player). The 4-voice round-robin in
+`effect_list_play@0x4c45a0` scans the manager's sample slots for a free one (status `2` =
 stopped) before loading — so rapid transitions reuse voices rather than stacking.
 
 > 📍 `0x4023e0` (mode-setter, the `old != 2` sound gate), `0x4b1ea0` (per-mode
 > table lookup `+0x70[mode]`), `0x4b2320`/`0x4b2360` (show/hide), `0x4c45a0`
-> (AIL player), `DAT_006dccdc` (sound-enable). Not yet ported — Inc-4 keeps the
+> (AIL player), `g_effect_list@0x6dccdc` (sound-enable). Not yet ported — Inc-4 keeps the
 > snap-toggle until the live session (no audio sink in the headless harness;
 > see `findings/main-menu-scene-state.md` open-Q #2).
 
@@ -896,15 +896,15 @@ stopped) before loading — so rapid transitions reuse voices rather than stacki
 Locating the main-menu click handler took three layers of indirection, each of
 which defeats a naive approach:
 
-1. **The handler is FLIRT-compiled-away.** `OnLButtonDown` = `FUN_004c0c20` and
-   its sibling `OnMouseMove` = `FUN_004c0d30` aren't in the decompiled tree —
+1. **The handler is FLIRT-compiled-away.** `OnLButtonDown` = `0x4c0c20` and
+   its sibling `OnMouseMove` = `app_main_window_on_mouse_move@0x4c0d30` aren't in the decompiled tree —
    they're recognised library-ish CWnd handlers. They're only findable via the
    **MFC message map** (`AFX_MSGMAP_ENTRY[]`, 24-byte entries, `pfn` last): search
    the binary for a known `pfn` (here `0x4c0d30` at `.rdata 0x671084`) and the
    adjacent entries hand you the whole mouse trio by Win32 message id.
 
 2. **The real per-screen work is a virtual call.** `OnLButtonDown` just forwards
-   to `FUN_004b9320`, which does `screen=[ctx+0xc]; subobj=[screen+8];
+   to `ui_screen_list_on_left_down@0x4b9320`, which does `screen=[ctx+0xc]; subobj=[screen+8];
    subobj->vtable[0x13c](x,y)`. There is **no plain pointer** to the menu's
    handler anywhere in code — it's `vtable[0x13c]` of whatever screen is active.
 
@@ -929,19 +929,19 @@ returns nothing.
 
 ## 31. The main menu has zero child controls — it is its own colormap-hit-tester, not a widget container
 
-The base-CView container `OnLButtonDown` (`FUN_004b5d60`, the menu's
+The base-CView container `OnLButtonDown` (`ui_screen_on_left_down@0x4b5d60`, the menu's
 `vtable[0x13c]`) is a generic control-container dispatcher: it hit-tests a
 child array at `subobj+0x94` and routes to a focused child's `vtable[0x38]`
 (hit-test) / `vtable[0xb0]` (activate). That structure strongly *implies* the
 menu items are child widgets — and pm11 guessed the colormap test lived "inside
 a child control's methods". **It doesn't.** A runtime walk of the menu subobj's
 child array (`--screen-input-probe`, extended) shows `arr=NULL count=0`: the
-menu has **no children at all**. So `FUN_004b5d60` finds nothing to dispatch
+menu has **no children at all**. So `ui_screen_on_left_down@0x4b5d60` finds nothing to dispatch
 and falls through to its tail call `this->vtable[0x18](&pt, mode)` — the menu
-screen's *own* `OnLButton*` override `FUN_0042f9b0`, which does the colormap
+screen's *own* `OnLButton*` override `ui_title_on_mouse@0x42f9b0`, which does the colormap
 lookup (`item = colormap[y*stride + x]`) and sets an activate latch. The
 item→sub-screen jump table is a *second* own-override, `vtable[0x12c]` =
-`FUN_0042f4f0`.
+`ui_title_on_frame@0x42f4f0`.
 
 The lesson: a generic-looking container handler in the vtable does **not** mean
 the screen uses children. The same base-CView trio (`0x4b5d60/5a90/5fa0`) is
@@ -961,16 +961,16 @@ fields are populated at construction).
 The `--arc-file-trace` probe (`findings/save-load.md`) back-traces each
 `arc_CreateFile` with `Backtracer.FUZZY`, which finds return-address-*shaped*
 stack words. The **immediate** caller (the function that called the open
-wrapper `FUN_00402760`) is always real — it matches the static decompile to the
+wrapper `arc_file_open@0x402760`) is always real — it matches the static decompile to the
 byte offset. Frames past that are heuristic: for `iso\towns/0.town` the FUZZY
-chain reported `… → FUN_0058eb30 → FUN_004b21a0 → FUN_00498760`, but
-`FUN_004b21a0` is the **view visible-flag setter** (89 bytes, `vtable+0xcc`,
-quirk #28 / `main-menu-scene-state.md`) — it has no call to `FUN_0058eb30` and
+chain reported `… → town_view_load_town_map@0x58eb30 → ui_view_set_visible@0x4b21a0 → ui_new_game_on_frame@0x498760`, but
+`ui_view_set_visible@0x4b21a0` is the **view visible-flag setter** (89 bytes, `vtable+0xcc`,
+quirk #28 / `main-menu-scene-state.md`) — it has no call to `town_view_load_town_map@0x58eb30` and
 was a stale word left on the stack. Every deeper frame asserted in `save-load.md`
 was re-confirmed by `grep`-ing static callers in `docs/decompiled/`, not taken
 from the trace. **Lesson:** trust FUZZY for the leaf caller; verify the rest
 statically before attributing an orchestrator (this is the same mis-ID trap that
-bit `FUN_0043d030` in pm11).
+bit `ui_menu_tick_items@0x43d030` in pm11).
 
 > 📍 Method note for any backtrace-based caller attribution. Use
 > `Backtracer.ACCURATE` where frame-pointer chains exist; for this engine
@@ -979,7 +979,7 @@ bit `FUN_0043d030` in pm11).
 
 ## 33. World binary files are read whole then parsed in RAM; the `.town` trailer is index-gated
 
-The town terrain reader `FUN_0058e8c0` (`findings/save-load.md`) does **one**
+The town terrain reader `town_view_load_town_file@0x58e8c0` (`findings/save-load.md`) does **one**
 `arc_Read` of the entire file into a heap buffer and parses with pointer
 arithmetic — no seeking, no streaming. Two consequences to reproduce faithfully:
 
@@ -994,7 +994,7 @@ arithmetic — no seeking, no streaming. Two consequences to reproduce faithfull
   towns) never do, even if the bytes are present on disk.
 
 The nav-point matrix `matrix_int.dat` is the lone exception to "read whole" —
-`FUN_00444d30` reads it **cell-by-cell** (`W²` six-byte `arc_Read`s; 122 500
+`nav_load@0x444d30` reads it **cell-by-cell** (`W²` six-byte `arc_Read`s; 122 500
 reads for a 350² world), which is why it dominates the read count in any trace.
 
 > 📍 `0x58e8c0` (.town whole-file read + in-RAM parse, idx>0xC0 trailer gate),
@@ -1003,7 +1003,7 @@ reads for a 350² world), which is why it dominates the read count in any trace.
 
 ## 34. The `.town` reader zeroes both grids, then overwrites every cell
 
-`FUN_0058e8c0` allocates the two `W·H·4` tile grids, `memset`s each to 0, and
+`town_view_load_town_file@0x58e8c0` allocates the two `W·H·4` tile grids, `memset`s each to 0, and
 *then* runs a per-cell copy loop that writes **every** cell from the file
 buffer. The pre-zeroing is dead work — the copy is total, so no zeroed byte
 ever survives. (The zero would only matter if the copy were partial, which it
@@ -1025,7 +1025,7 @@ overwritten anyway.
 
 ## 35. `.spawn` and `.nodes` are siblings with mismatched depth — and one bucket gets a free all-on flag array
 
-The town world-load reads two record-list files (`FUN_0058eb30`), and at first
+The town world-load reads two record-list files (`town_view_load_town_map@0x58eb30`), and at first
 glance they look like the same format: both are EOF-terminated lists of
 `{i32 id, i32 count, …}` records keyed by a small id. But they are **one nesting
 level apart**. `.spawn` is flat — `count` is a pair count, and `count` `(a,b)`
@@ -1054,14 +1054,14 @@ like the third overlay grid — is deferred to the orchestrator port.)
 
 The engine reads each world member through a tiny RAII wrapper `CArcFile`
 (`FUN_004027{40,60,80,a0,860}` — a `{vtable, handle}` object). Its `Open`
-method (`FUN_00402760`) is called everywhere as `Open(name, 0x8000)` — a name
+method (`arc_file_open@0x402760`) is called everywhere as `Open(name, 0x8000)` — a name
 plus a flags word — so you would reasonably type the underlying export as
 `arc_CreateFile(container, name, flags)`. It isn't. The wrapper's body
 **drops the flags arg on the floor**:
 
 ```asm
 mov  eax, [esp+4]        ; arg1 = name   (arg2 = the 0x8000 flags, never read)
-mov  ecx, [0x6dccc8]     ; the global container handle (DAT_006dccc8)
+mov  ecx, [0x6dccc8]     ; the global container handle (g_archive@0x6dccc8)
 push eax                 ; push name
 push ecx                 ; push container
 call arc_CreateFile      ; arc_CreateFile(container, name) — TWO args
@@ -1085,7 +1085,7 @@ the export shows they don't.
 
 ## 37. The nav-point matrix reads 6 bytes into 8-byte slots, and nav_vec throws away half its header
 
-The navmap loader (`FUN_00444d30`) has two small tells worth remembering.
+The navmap loader (`nav_load@0x444d30`) has two small tells worth remembering.
 
 **`matrix_int.dat` — 6-byte records in 8-byte slots.** Each row is
 `malloc(N*8)` (so `N` cells of *8* bytes), but the per-cell read pulls only
@@ -1111,7 +1111,7 @@ quite possibly a vestigial "height"/"capacity" field mirroring `nav_matrix`'s
 
 ## 38. The `.tow` record parser is one function for four format versions — and on a failed alloc it lies about the dimensions but tells the truth about the cursor
 
-`FUN_004f9770` decodes a town-square layout, but it is really a *versioned*
+`town_map_parse@0x4f9770` decodes a town-square layout, but it is really a *versioned*
 record reader shared by four call sites. The `.tow` files (`stadtplatzNN.tow`)
 pin version `0x85`; the other three callers pass a runtime `version` byte, and
 the function uses it as a size discriminator to grow the header field-by-field
@@ -1145,13 +1145,13 @@ the zeroed-dims + advanced-cursor behaviour (host malloc never actually fails).
 
 ## 39. The out-of-range town index falls back to a *state-derived* index in the 0xfb–0xfe band
 
-The world-load town-index remap (`FUN_0058eb30` head, and identically
-`FUN_0058f1b0`) resolves a raw town selector to the member index that names
+The world-load town-index remap (`town_view_load_town_map@0x58eb30` head, and identically
+`town_view_load_ground_texture@0x58f1b0`) resolves a raw town selector to the member index that names
 `<dir>/<index>.<ext>`. The happy path is a table lookup
-(`DAT_006de4e0[raw & 0x7f] | (raw & 0x80)`), gated by the town count
-`DAT_006de4b0`. `0xff` is a pass-through sentinel (the "no town / open sea"
+(`0x6de4e0[raw & 0x7f] | (raw & 0x80)`), gated by the town count
+`0x6de4b0`. `0xff` is a pass-through sentinel (the "no town / open sea"
 case). But when `raw & 0x7f` is **out of range**, instead of clamping or
-erroring it calls `FUN_00515d20`, a 14-byte one-liner:
+erroring it calls `pirate_fleet_town_map@0x515d20`, a 14-byte one-liner:
 
 ```c
 return 0xfe - (*(byte *)(this + 0xf) & 3);   // → 0xfb, 0xfc, 0xfd, or 0xfe
@@ -1165,7 +1165,7 @@ template" towns the engine can always name. The charming part is that it's
 different fallback town depending on `this[0xf]`, so the recovery isn't even
 constant. Our port (`worldcam_resolve_index`) takes the fallback value as a
 parameter (the caller computes `0xfe - (state & 3)`); the table + count are
-retail's `DAT_006de4e0` / `DAT_006de4b0`, not yet sourced live.
+retail's `0x6de4e0` / `0x6de4b0`, not yet sourced live.
 
 > 📍 `0x58eb44` (remap), `0x58f1c0` (the identical copy), `0x515d20`
 > (`0xfe - (this[0xf] & 3)`). Our port `src/worldcam.c`
@@ -1173,9 +1173,9 @@ retail's `DAT_006de4e0` / `DAT_006de4b0`, not yet sourced live.
 
 ## 40. The visible-row count is ceil(2·r): the iso grid's rows are doubled (corrected 2026-11-16)
 
-When the world loader places the camera (`FUN_0058eb30` success branch), every
-time the scroll moves (`FUN_00590ae0`) and in the row-count getter
-`FUN_00593b70`, the engine computes how many iso tiles span the viewport. X is an
+When the world loader places the camera (`town_view_load_town_map@0x58eb30` success branch), every
+time the scroll moves (`town_view_set_scroll@0x590ae0`) and in the row-count getter
+`town_view_get_visible_rows@0x593b70`, the engine computes how many iso tiles span the viewport. X is an
 ordinary ceil, Y ceils the **doubled** ratio (rows step by half a tile):
 
 ```c
@@ -1191,7 +1191,7 @@ the loader's Y centring half-span is `vy >> 1` (`cdq; sub; sar 1`) of that.
 **Correction.** This entry first said Y truncates `r` and compares against `2r`
 (`vy = trunc(r) + 1`, a "fossil"): a misread of the Ghidra decompile. The IDA
 disassembly shows `__ftol` taking the doubled value at all three sites
-(`0x58ecbd`, `0x590b8e`, `FUN_00593b70`). The port carried the misread until
+(`0x58ecbd`, `0x590b8e`, `town_view_get_visible_rows@0x593b70`). The port carried the misread until
 2026-11-16; the oracles `worldcam_rows` (0x593b70) and `worldcam_scroll` (the
 whole of 0x590ae0's span + clamp + even-row snap) now match retail on 1M inputs
 each under CW 0x027F (the old formula: 892,254 / 1M mismatches).
@@ -1207,10 +1207,10 @@ glance — same iso double-loop skeleton, same `+0x4d0/4d4/510/514` viewport
 arithmetic — but do completely different things, and it is easy to port the
 wrong one:
 
-- `FUN_00590e20` (264 B) walks a **byte** grid at `this+0x51c` and blits **one
+- `town_view_draw_grid_overlay@0x590e20` (264 B) walks a **byte** grid at `this+0x51c` and blits **one
   fixed source rect** wherever a cell is non-zero — the UI **build/selection
   highlight** overlay. No texture lookup.
-- `FUN_00590f30` (1208 B, immediately after) walks the **4-byte-cell** terrain
+- `town_view_draw_terrain@0x590f30` (1208 B, immediately after) walks the **4-byte-cell** terrain
   grid at `this+0xc308` and indexes a **per-tile sprite table** at `this+0x98`
   (`sprite[tile_id]->vtable[0x18](canvas, x, y, sub_id)`) — the **actual
   terrain + object render**.
@@ -1230,7 +1230,7 @@ animation-frame / iso-orientation selector and the per-subid sprite height comes
 from `sprite->vtable[0x54]()` at `+6 + sub_id*8`.
 
 > 📍 `0x590e20` (overlay) vs `0x590f30` (terrain), both vtable-dispatched off
-> the live screen `DAT_006e51ac`. Cell format confirms the inferred town.c
+> the live screen `g_town_view@0x6e51ac`. Cell format confirms the inferred town.c
 > semantics. See the "terrain renderer" subsection in `save-load.md`.
 
 ## 42. The tile-sprite table has no `+0x98` write — it's `container+0x04` of a vector hiding at `view+0x94`, and each tile's id is baked at byte offset 2 of its `.let` file
@@ -1239,14 +1239,14 @@ Hunting the loader of the terrain renderer's `view+0x98` sprite table (quirk #41
 by grepping for a `+0x98 =` write finds **nothing on the CLightningView** — only
 an unrelated minimap widget's own `+0x98`. The reason is a small headfake: `+0x98`
 is the **array-base field (`+0x04`) of a grow-able `Sprite*` vector embedded at
-`view+0x94`**. The loader does `lea edi,[esi+0x94]; call FUN_00586d90` and the
+`view+0x94`**. The loader does `lea edi,[esi+0x94]; call tile_table_set@0x586d90` and the
 helper writes `*(this+4)` — so the literal `view+0x98 =` store never exists in
 source form, and the only way to find the loader is to trace from the *read* site
 (`mov ecx,[esi+0x98]; mov ecx,[ecx+eax*4]`) or from the asset path. The vector
 grows by **+100 slots** at a time (`capacity = tile_id + 100`), so the array is
 sized to the largest tile_id ever registered, not the count of tiles.
 
-The loader (`FUN_00589360`) reads `iso\let\files.lst` — a manifest of 923 `.let`
+The loader (`town_view_load_tiles@0x589360`) reads `iso\let\files.lst` — a manifest of 923 `.let`
 tile files — and for each one **does not trust the filename**: it opens the file
 and reads the tile_id from a fixed spot, **byte offset 2** (`seek(2); read u16`),
 then the sprite param from **offset 4** (`seek(4); read u32`). Files are named
@@ -1257,8 +1257,8 @@ tile_id a real town grid uses resolves to one — so the world-grid `u16` indexe
 `view+0x98` directly. The constant `0x5200` magic on all 923 files is an
 unexplained format tag (`00 52` little-endian; `0x52='R'`).
 
-> 📍 Loader `FUN_00589360` @ 0x589360; vector store `FUN_00586d90` @ 0x586d90
-> (container `view+0x94`); read site `FUN_00590f30` @ 0x590f30. Config
+> 📍 Loader `town_view_load_tiles@0x589360`; vector store `tile_table_set@0x586d90`
+> (container `view+0x94`); read site `town_view_draw_terrain@0x590f30`. Config
 > `scripts/iso.ini` `[LIGHTNINGVIEW0]`. Reconstruct the map offline with
 > `tools/analyze/tile_table.py`. Full writeup in `save-load.md`.
 
@@ -1273,7 +1273,7 @@ image data. Its shape (byte-confirmed across the 923 files):
 ```
 @0x00  u16 magic   = 0x5200
 @0x02  u16 tile_id
-@0x04  u32 param           (sprite-class selector → FUN_0054f7e0 switch)
+@0x04  u32 param           (sprite-class selector → sprite_create@0x54f7e0 switch)
 @0x08  u32 colorkey = 0xffff00ff   (magenta transparency key; recurs per frame)
 ...    per-class header (size VARIES by class: 0x38 single-frame, 0x3c for the
        schwarz multi-frame class, …) then a run of frame records, each ending
@@ -1294,7 +1294,7 @@ Two load-bearing gotchas for anyone classifying or decoding tiles:
 
 2. **The header size is per-class**, because the `.let` is consumed by the
    class-specific `vtable[0x34]`. A universal `.let` byte-decoder is therefore a
-   per-class job (each sprite class in the `FUN_0054f7e0` switch parses its own
+   per-class job (each sprite class in the `sprite_create@0x54f7e0` switch parses its own
    layout) — *not needed* for the render, which calls the SGL load and only needs
    the tile_id→`.aim` map. The real pixels are in the **`.aim`** files (3 409 in
    the archive, incl. fonts — the engine-wide image format, decoded by the SGL
@@ -1303,7 +1303,7 @@ Two load-bearing gotchas for anyone classifying or decoding tiles:
 
 > 📍 `.aim`-basename extractor + `build_aim_map` in `tools/analyze/tile_table.py`;
 > offline iso preview keyed by category in `tools/analyze/town_preview.py`.
-> Sprite factory `FUN_0054f7e0` @ 0x54f7e0 (param→class switch, returns
+> Sprite factory `sprite_create@0x54f7e0` (param→class switch, returns
 > `alloc+0x3c` for the big classes — the `sprite[-0x3c]` category base of
 > quirk #41). Full writeup in `save-load.md`.
 
@@ -1335,16 +1335,16 @@ bottom-right. `src/worldrender.c build_chrome` reproduces this with
 ## 45. The minimap is a *stretched, LUT-recolored* 272×155 bitmap — its native size is derived from the world grid, and the whole thing is built with one blit
 
 The in-game minimap *looks* like a freshly iso-walked downscale of the live
-terrain. It is not. `FUN_0059ceb0` builds it once at town-load by **stretching a
+terrain. It is not. `town_minimap_build@0x59ceb0` builds it once at town-load by **stretching a
 single 272×155 source surface** (`grid[+0xc32c]`) up to `(grid_w*2+1) × grid_h`
 — which for town 0's `128 × 226` grid is exactly **257×226** — then walking the
 stretched pixels through a **256-byte recolor LUT baked into the widget object**
 at `this+0xc4` (`*p = lut[*p]`), and copying the result 1:1 to the displayed
 surface. So the minimap's palette (the water/coast/land/road colors we sampled)
 are *LUT outputs*, and its resolution is *computed from the grid dimensions*, not
-a constant. The only per-frame work (`FUN_0059c590`) is compositing that
+a constant. The only per-frame work (`town_minimap_draw@0x59c590`) is compositing that
 prebuilt surface to the panel, outlining the camera viewport in gray
-(`0xff646464`), and stamping a 3×3 dot per town/ship from the `DAT_006e2d50`
+(`0xff646464`), and stamping a 3×3 dot per town/ship from the `creature_ship_list@0x6e2d50`
 object list — and those dots project **rectilinearly** (`mx ≈ panel_x + 2·col`,
 `my ≈ panel_y + row`), not isometrically.
 
@@ -1355,8 +1355,8 @@ live `this+0xc4` table. And the source `grid[+0xc32c]` is filled by neither a
 blit nor a `SetRenderDest` — it slips in through a path the five panel-compose
 thunks never see (the open hop).
 
-> 📍 build `FUN_0059ceb0`, draw `FUN_0059c590`, box helper `FUN_004bd680`;
-> grid `DAT_006e51ac+0xc314/+0xc318/+0xc32c`; full writeup in
+> 📍 build `town_minimap_build@0x59ceb0`, draw `town_minimap_draw@0x59c590`, box helper `draw_line@0x4bd680`;
+> grid `g_town_view@0x6e51ac+0xc314/+0xc318/+0xc32c`; full writeup in
 > `findings/ingame-minimap.md`. Found via `--minimap-trace` (pm30).
 
 ## 46. A hardware *write*-watchpoint is blind to GPU-rendered SGL surfaces — the bytes change but the CPU never wrote them
@@ -1385,37 +1385,37 @@ watchpoint can never see. Two practical corollaries for this harness:
   `Process.setExceptionHandler` as a `single-step` exception. `--minimap-watch`
   resolves whichever shape the runtime exposes.
 
-> 📍 surface bind sites `FUN_004b58c0`/`FUN_004285c0`/`FUN_004ad680`/
-> `FUN_004b8ff0` → SGL `0x05xxxxxx`; container-view dispatcher `FUN_004b58c0`
+> 📍 surface bind sites `ui_screen_draw@0x4b58c0`/`ui_game_screen_draw@0x4285c0`/`anim2d_draw_frame@0x4ad680`/
+> `end_of_frame@0x4b8ff0` → SGL `0x05xxxxxx`; container-view dispatcher `ui_screen_draw@0x4b58c0`
 > (bind dest → child `vtable[0x9c]` draw → `vtable[0xdc]` present). Harness:
 > `--minimap-watch` (`mmwatch`/`mmdestbt`/`mmkids`). See
 > `findings/ingame-minimap.md` §pm33 (2026-06-03).
 
 ## 47. The per-tile "terrain-type code" is just the `.let` param, smuggled through a one-byte vtable getter
 
-The minimap colorizer (`FUN_0059ca00`) and any faithful terrain-type query reach
+The minimap colorizer (`town_minimap_colour_cells@0x59ca00`) and any faithful terrain-type query reach
 the per-tile type code via `objtable[tile]->vtable[0x50]()`, which looks like it
 could be anything — a computed classification, a lookup, a season-dependent
-value. It is none of those: `vtable[0x50]` = `FUN_00552ad0` is literally
+value. It is none of those: `vtable[0x50]` = `sprite_tile_get_type@0x552ad0` is literally
 `xor eax,eax; mov al, byte [ecx-0xf]; ret` — return one stored byte. And that
-byte is set once, by the base sprite ctor `FUN_00552820`, from the **param** the
-sprite factory `FUN_0054f7e0(param,…)` already switched on to pick the class.
+byte is set once, by the base sprite ctor `sprite_tile_ctor@0x552820`, from the **param** the
+sprite factory `sprite_create@0x54f7e0(param,…)` already switched on to pick the class.
 The param is the **`.let` header field at offset 4**. So the whole "object table
 → virtual dispatch → terrain type" chain collapses to *"read the number that was
 sitting at byte 4 of the tile's `.let` file all along."*
 
 The charm is the indirection: the engine builds a full sprite object per tile id
 (`this+0x98` table), gives it a vtable with a getter, and dispatches through it —
-purely so terrain (`FUN_00552820`), cliffs (`FUN_00581650`), and trees
-(`FUN_00582f20`, which just calls the terrain ctor) can **share** the getter by
+purely so terrain (`sprite_tile_ctor@0x552820`), cliffs (`sprite_cliff_ctor@0x581650`), and trees
+(`sprite_tree_ctor@0x582f20`, which just calls the terrain ctor) can **share** the getter by
 inheritance. For the port it means the type code needs no live object at all:
 `worldrender_tile_type(tile)` returns the param `parse_let` already kept. It also
 quietly resolves what `save-load.md` had filed as "the next RE target before real
 terrain can draw" — the answer was hiding in a field the `.let` parser was
 already reading and discarding.
 
-> 📍 `vtable[0x50]` = `FUN_00552ad0` @ 0x552ad0 (terrain vtable `0x673ec8+0x50`);
-> base ctor `FUN_00552820`; factory `FUN_0054f7e0`. Consumer `FUN_0059ca00`.
+> 📍 `vtable[0x50]` = `sprite_tile_get_type@0x552ad0` (terrain vtable `0x673ec8+0x50`);
+> base ctor `sprite_tile_ctor@0x552820`; factory `sprite_create@0x54f7e0`. Consumer `town_minimap_colour_cells@0x59ca00`.
 > Port: `src/worldrender.c worldrender_tile_type`, `src/minimap.c`. See
 > `findings/ingame-minimap.md` §pm36 + `save-load.md` (2026-06-03).
 
@@ -1443,8 +1443,8 @@ live, the LUT above is the acceptance test.
 
 > 📍 Empirical LUT: retail `bbfmt-retail-1280 anchor_INGAME` rows 338–352 ×
 > `runs/menuroll/images/menuroll/AniRolleA.bmp`. Draw: `0x4af4f0`
-> (CAnimButton::Draw, ret 0x4af5e2). Loader: `FUN_004c58d0` (TEXCOL) →
-> `FUN_004bca00` → `sgl_LoadMemoryTexture(name, 3)`. Port:
+> (CAnimButton::Draw, ret 0x4af5e2). Loader: `tex_collection_load@0x4c58d0` (TEXCOL) →
+> `load_memory_texture@0x4bca00` → `sgl_LoadMemoryTexture(name, 3)`. Port:
 > `src/worldrender.c draw_detail_lip`. See `findings/ingame-ui-frame.md` §lip.
 
 ## 49. The money readout is an odometer — it rolls toward the live balance in `(10^k + 7)`-ish steps, so the value on screen depends on the *virtual clock*, not just the simulation
@@ -1466,7 +1466,7 @@ canonical comparison scenario reads `10.007` with turbo and `~29.398` without
 pixel-identical captures must therefore match *harness flags*, not just RNG.
 (This burned the pm43 session: three trace runs hunting a "start money
 mismatch" that was really the odometer phase. The reset path
-`FUN_00423720` snprintf's a plain `"%i"` with 0 — the German thousands-dots
+`ui_game_screen_reset_topbar@0x423720` snprintf's a plain `"%i"` with 0 — the German thousands-dots
 live formatting + the roll stepper run elsewhere, unfound; not needed for the
 static port.)
 
@@ -1484,8 +1484,8 @@ to the session's 17 ms-per-label grid) — with it, the whole top bar
 compares **0 px > 30 on every session label** (maxAbs 8 = 565-class).
 
 > 📍 Strings + cadence: `[GAMESCREEN0] MoneyUpdateMS=60` (screenGame.ini);
-> draw `FUN_004285c0` → `FUN_004c1780(dest, x, y, str, mode)`; reset
-> `FUN_00423720` (`this+0x7c0`, `this+0x123c`). Traces:
+> draw `ui_game_screen_draw@0x4285c0` → `gfx_font_draw@0x4c1780(dest, x, y, str, mode)`; reset
+> `ui_game_screen_reset_topbar@0x423720` (`this+0x7c0`, `this+0x123c`). Traces:
 > `runs/topbar-text/trace1` (real-time, 29.x) vs `trace5` (turbo, 10.007);
 > the full roll `runs/moneyroll/text_trace.jsonl`.
 > Port: `src/worldrender.c draw_topbar_text` (live odometer, pm46).
@@ -1526,7 +1526,7 @@ animator.
 The harbour-water mottle (and the ground texture) on the in-game minimap
 looked for six sessions (pm29–pm47b) like it might be a live render, a
 palette trick, or a depth field. It is none of those. The build
-`FUN_0059ceb0` runs **`colorize(0) → blit the per-town `.aim` painting →
+`town_minimap_build@0x59ceb0` runs **`colorize(0) → blit the per-town `.aim` painting →
 colorize(1)`**, and the middle blit is a **D3D MODULATE2X** — `out =
 2·src·dst/255` — of the (LUT-recolored) `.aim` over whatever flat
 type-color the colorizer just laid down. So the displayed pixel is
@@ -1552,9 +1552,9 @@ Two charming details fell out while pinning it:
   − W·H·3` (= 59 here), which the port uses.
 
 > 📍 Solved offline: `tools/analyze/aim_residual.py` vs the built-surface
-> dump `runs/mmdisp/minimap_disp.bin`. Build `FUN_0059ceb0`, colorizer
-> `FUN_0059ca00`, LUT ctor `FUN_0059c200`, the blend-mode toggle
-> `FUN_004bb220` (inferred = the MODULATE2X select). Port: `src/minimap.c`
+> dump `runs/mmdisp/minimap_disp.bin`. Build `town_minimap_build@0x59ceb0`, colorizer
+> `town_minimap_colour_cells@0x59ca00`, LUT ctor `town_minimap_ctor@0x59c200`, the blend-mode toggle
+> `sgl_change_texture_flags@0x4bb220` (inferred = the MODULATE2X select). Port: `src/minimap.c`
 > `overlay_aim`/`modulate_aim`. Full writeup:
 > `findings/ingame-minimap.md` §"The `.aim` overlay pipeline — SOLVED".
 
@@ -1564,7 +1564,7 @@ Two gotchas a sim-object port will trip on, both from the world-build creation
 funnel (pm60; `findings/ingame-sim-objects.md`):
 
 - **The `+0x3fc` object id is whatever slot was free when the object registered.**
-  `FUN_00568a70` allocates the id by scanning the `CArray<object*>` (container @
+  `creature_table_find_free_id@0x568a70` allocates the id by scanning the `CArray<object*>` (container @
   `scrollmap+0x3f8`, data ptr @ `+0x3fc`) for the **first `==0` slot from index
   1**. So an object's id is an *allocation artifact* = its position in build
   order, **not** a stable type/identity key. A fresh new-game town assigns
@@ -1581,8 +1581,8 @@ funnel (pm60; `findings/ingame-sim-objects.md`):
   112 calls for **1** root. Register-rate — not factory-count — is what
   distinguishes a root (addressable, gets an id) from a sub-part.
 
-> 📍 Funnel: `FUN_00557d10(type)` factory → `FUN_00568a70` id-alloc →
-> `FUN_00568b20` register → `vtable[0x40]` add-to-map. Trace
+> 📍 Funnel: `creature_create@0x557d10(type)` factory → `creature_table_find_free_id@0x568a70` id-alloc →
+> `creature_table_register@0x568b20` register → `vtable[0x40]` add-to-map. Trace
 > `runs/m3-create-funnel/` (`--sim-write-trace`). Full writeup:
 > `findings/ingame-sim-objects.md` §"The creation funnel + the `+0x3fc`
 > registrar".
@@ -1590,7 +1590,7 @@ funnel (pm60; `findings/ingame-sim-objects.md`):
 ## 53. A `.lcr` sprite's rotation count is always a power of two, and the file self-declares its factory class in its own `@0x04`
 
 Two facts a creature-sprite (`.lcr`) port must bake in, from the `.lcr` parser
-`FUN_00558770` + leaf blit `FUN_00559470` (pm61; `findings/ingame-sim-objects.md`
+`creature_loader_load@0x558770` + leaf blit `creature_draw_sprite@0x559470` (pm61; `findings/ingame-sim-objects.md`
 §"The `.lcr` format + the `anim` object"):
 
 - **The rotation count (`@0x14` → `anim+0x14`) is always a power of two**
@@ -1601,21 +1601,21 @@ Two facts a creature-sprite (`.lcr`) port must bake in, from the `.lcr` parser
   synthesizes a `.lcr` must keep it pow2; never `% rotcount`.
 - **The `.lcr` carries its own factory `type` in `@0x04`** (== `anim+0x08`). The
   scene loader doesn't consult an external `type→file` table: it iterates
-  `iso\lcr\files.lst`, reads `@0x04` from each file (`FUN_00558d00` = `arc_Seek
+  `iso\lcr\files.lst`, reads `@0x04` from each file (`lcr_file_read_type@0x558d00` = `arc_Seek
   (+4); arc_Read(4)`), and feeds it straight to the **same** 37-case placement
-  factory `FUN_00557d10`. The asset *is* the type declaration — which is why 287
+  factory `creature_create@0x557d10`. The asset *is* the type declaration — which is why 287
   files collapse onto 35 classes (`type 18`=111 files, `type 13`=100), and why
   there's no separate manifest to port.
 
 ## 54. In-game building tiles anchor one half-row BELOW the veg tiles in the same object pass
 
-The object pass `FUN_00591440` draws two tile classes over the layer-1 (`c30c`)
+The object pass `town_view_draw_objects@0x591440` draws two tile classes over the layer-1 (`c30c`)
 grid with the **same** iso transform but **different** vertical anchors:
 
-- the `.let` **vegetation** tiles (trees/bushes, `FUN_00552900`) bottom-anchor at
+- the `.let` **vegetation** tiles (trees/bushes, `sprite_tile_draw_ground@0x552900`) bottom-anchor at
   the cell top: `dst_y = sy − h`;
 - the `module_stadtkarte` **building** tiles (`8bit_rathaus`/`mauer`/docks,
-  `FUN_00552c90` ret `0x552d54` / `FUN_00551c80` ret `0x551ce2`) anchor **one
+  `sprite_building_draw@0x552c90` ret `0x552d54` / `sprite_def_draw@0x551c80` ret `0x551ce2`) anchor **one
   half-tile (HALF_H = 11px) lower**: `dst_y = sy − h + 11`.
 
 So two cells at the *same* `(row, col)` — a tree in layer-1 and a building tile —
@@ -1629,7 +1629,7 @@ also differs: buildings flip the wide right-strip by `+w` per a captured per-sub
 
 ## 55. The SGL's blit dispatch case is a pure function of 4 globals/fields — readable statically, unsafe to hook live in retail
 
-`ddraw_Dll.dll`'s non-stretch blit dispatch (`FUN_05014050`, `jmp [eax*4 +
+`ddraw_Dll.dll`'s non-stretch blit dispatch (`0x5014050`, `jmp [eax*4 +
 0x501449c]` at `+0x14219`) picks its kernel from exactly four inputs, checked
 in this priority order — no others, and notably **not** the full `+0x34` flags
 dword, only specific bits of it:
@@ -1663,7 +1663,7 @@ risk (`findings/water-desaturation.md` §pm73).
 `Patrician3.exe`'s in-game render dispatcher (the function whose body spans
 `~0x5889e7`–`0x588b17`, called every frame post-`INGAME`) does, after the
 object/NPC passes: `LockTexture(-4 /* screen */, &rect, mode=3)`; if it
-succeeds, calls `FUN_0059e8e0` (decompiled at
+succeeds, calls `water_ripple_apply_to_surface@0x59e8e0` (decompiled at
 `docs/decompiled/by-address/59e8e0.c`) before unlocking. That function
 rewrites the locked screen **in place**: for each cell of a terrain-height-
 like array (`*(this+0x2c)` entries from `this+0x36`), it computes a slope
@@ -1673,8 +1673,8 @@ pixel via two projection LUTs, and overwrites all three of its R/G/B bytes as
 brighten pass driven by terrain slope, running once per frame over the whole
 viewport.
 
-**The clamp table (`DAT_006e52c7`) carries no color information** — its ctor
-(`FUN_0059d940`) fills it `table[i]=i` for `i<256`, `table[i]=0xff` for
+**The clamp table (`g_ripple_clamp@0x6e52c7`) carries no color information** — its ctor
+(`water_ripple_ctor@0x59d940`) fills it `table[i]=i` for `i<256`, `table[i]=0xff` for
 `256<=i<512`: a plain saturating `clamp(x,0,255)`, reused completely
 unrelated elsewhere (a single-channel terrain-smoothing pass). Crucially the
 **same** `iVar8` is subtracted from R, G, and B identically — so this pass can
@@ -1696,12 +1696,12 @@ involved anywhere in the chain, contrary to the `vtable[0x14]`/
 scene-transition-chain theory the 2026-05-29 subsystem survey guessed at
 (quirk #16).
 
-The tick dispatcher is `FUN_00530e80` (`this=GAME_WORLD`,
+The tick dispatcher is `game_world_advance@0x530e80` (`this=GAME_WORLD`,
 `__thiscall(param_1: target_tick, param_2: session_gate)`): a frame-rate-
 independent catch-up loop (`while (GAME_WORLD.tick < param_1) { ... }`,
 `GAME_WORLD.tick` = the `u32` at `+0x14`) that can advance multiple ticks in
 one call. It has **exactly one caller in the whole binary** —
-`FUN_00546870`, a generic per-slot "process one queued Operation" dispatcher
+`session_drain_ops@0x546870`, a generic per-slot "process one queued Operation" dispatcher
 called from 23 sites — where "advance the tick" is just **operation type
 `0xC4`** among several (`0xC1`-`0xC6`+), the same generic queueable-Operation
 mechanism `p3-lib` shows also carries ship-docked/convoy-docked/repair-
@@ -1709,7 +1709,7 @@ complete notifications. `TICKS_PER_DAY=256` (case `tick&0xff==0`) and
 `TICKS_PER_WEEK=1792` (`7*256`, nested inside the day case) are both live in
 the dispatch table, alongside three other per-N-tick staggered slot
 handlers (cases 1/3/4/6/7) and five *every*-tick calls (including
-`FUN_006127c0`, independently confirmed as `p3-lib`'s hooked "Class11 tick"
+`battle_mgr_tick@0x6127c0`, independently confirmed as `p3-lib`'s hooked "Class11 tick"
 — same instruction, found from scratch by a completely different RE
 effort). Live-watched in retail: `GAME_WORLD+0x14` climbs a clean +1 every
 ~55 engine frames, monotonically, from the instant `INGAME` is entered.
@@ -1721,19 +1721,19 @@ Full mechanism, byte-level disassembly, and live-capture recipe:
 ## 58. The sim clock is a fixed-timestep accumulator with remainder carry and a per-speed clamped catch-up cap
 
 The tick-advance `Operation` (quirk #57, type `0xC4`) is self-enqueued once
-per frame by `FUN_00546620` (`this=STATIC_OPERATIONS`, VA `0x006DF2F0` —
+per frame by `session_pace_world@0x546620` (`this=STATIC_OPERATIONS`, VA `0x006DF2F0` —
 exactly `p3-lib`'s `STATIC_OPERATIONS_ADDRESS`), called from
-`FUN_00546870`'s own entry (the same "Operation" pump quirk #57 documents),
-which is itself chained off the main loop: `FUN_00402390`
-(`ecx=0x6dd7a0; call FUN_00504900` then `ecx=0x6df2f0; call FUN_00546870`)
-tail-jumps straight into `FUN_004b6e80`, a function
+`session_drain_ops@0x546870`'s own entry (the same "Operation" pump quirk #57 documents),
+which is itself chained off the main loop: `ui_player_list_tick@0x402390`
+(`ecx=0x6dd7a0; call ships_frame@0x504900` then `ecx=0x6df2f0; call session_drain_ops@0x546870`)
+tail-jumps straight into `ui_screen_tick@0x4b6e80`, a function
 `findings/menu-render-callgraph.md` already confirms is a direct child of
-`main_loop_body` (`FUN_004b8a40`).
+`main_loop_body` (`main_loop_body@0x4b8a40`).
 
-`FUN_00546620`'s math is a textbook fixed-timestep accumulator:
+`session_pace_world@0x546620`'s math is a textbook fixed-timestep accumulator:
 
 ```
-elapsed_ms   = now_ms(DAT_006dccf8) − checkpoint_ms(STATIC_OPERATIONS+0x938)
+elapsed_ms   = now_ms(g_total_ms@0x6dccf8) − checkpoint_ms(STATIC_OPERATIONS+0x938)
 ms_per_tick  = mode==0 ? STATIC_OPERATIONS+0x8d4
              : mode==1 ? STATIC_OPERATIONS+0x8d8
              : 0xd2f (3375, fixed)                    // mode = STATIC_OPERATIONS+0x92c
@@ -1767,7 +1767,7 @@ the exact frame `INGAME` is entered. `+0x93c` (operation-in-flight) was
 never observed nonzero — the enqueue→dispatch round trip is synchronous,
 same-frame.
 
-**`DAT_006dfc1c` (the "gate" `FUN_00530e80` checks) IS
+**`0x6dfc1c` (the "gate" `game_world_advance@0x530e80` checks) IS
 `STATIC_OPERATIONS+0x92c`** — `0x6df2f0 + 0x92c = 0x6dfc1c` exactly. So the
 catch-up loop's `param_2` isn't a generic session token, it's literally
 "the speed mode this catch-up run requires" — each run self-aborts if the
@@ -1776,13 +1776,13 @@ speed mode changes mid-catch-up.
 > 📍 `findings/game-world-tick.md` §"The real-time→tick conversion". Open:
 > which UI control sets `+0x92c`/`+0x928`.
 
-## 59. `FUN_00546620` also drives an unrelated "AUTO" heartbeat through the same enqueue call — and the tick catch-up loop's treasury clamp does NOT run on an aborted catch-up
+## 59. `session_pace_world@0x546620` also drives an unrelated "AUTO" heartbeat through the same enqueue call — and the tick catch-up loop's treasury clamp does NOT run on an aborted catch-up
 
 Porting quirks #57/#58 (`src/worldtick.c`, this session) meant re-reading
-`FUN_00546620` and `FUN_00530e80` at the byte level rather than trusting the
+`session_pace_world@0x546620` and `game_world_advance@0x530e80` at the byte level rather than trusting the
 prose summary, and two things fell out that hadn't been written down yet.
 
-**The treasury clamp is success-only, not "either exit."** `FUN_00530e80`'s
+**The treasury clamp is success-only, not "either exit."** `game_world_advance@0x530e80`'s
 loop is `while (target <= tick) { ...clamp...; return; } if (gate mismatch)
 break; ...advance...` — the clamp block sits *inside* the "reached target"
 arm. The abort path (`break`) jumps straight to a bare `return` **outside**
@@ -1793,11 +1793,11 @@ port. Concretely: cancel a fast-forward catch-up mid-run (see below) and
 any economy record sitting above the 999,999,999 ceiling stays above it
 until the *next* catch-up run happens to finish uninterrupted.
 
-**`FUN_00546620` isn't only a tick accumulator.** Bracketing the whole
-function are two unconditional-ish calls — `FUN_00612db0()` (fired if
+**`session_pace_world@0x546620` isn't only a tick accumulator.** Bracketing the whole
+function are two unconditional-ish calls — `battle_mgr_frame@0x612db0()` (fired if
 `+0x928!=0` at the very top, before even the `+0x914` ticking-enabled gate
 is checked, and again at the tail of the continuous-mode branch) and
-`FUN_00535740()` (fired once, right after the `+0x914` gate passes) — plus,
+`op_init@0x535740()` (fired once, right after the `+0x914` gate passes) — plus,
 inside both the one-day-mode and continuous-mode branches, a **second,
 independent enqueue**: operation type `0xC2`, target field hard-coded to
 the literal dword `0x4f545541`, which decoded as little-endian ASCII bytes
@@ -1821,7 +1821,7 @@ that doesn't exist, so it always succeeds. Deliberately not modeled; see
 
 None of this blocks the tick port — `src/worldtick.c` ports exactly the
 elapsed_ms → ticks_due conversion and the catch-up loop, and treats the
-AUTO heartbeat, `FUN_00612db0`/`FUN_00535740`, `+0x56`, and the `+0x2c`
+AUTO heartbeat, `battle_mgr_frame@0x612db0`/`op_init@0x535740`, `+0x56`, and the `+0x2c`
 network-authority gate (single-player only, for now) as explicitly out of
 scope rather than silently dropped.
 
@@ -1834,14 +1834,14 @@ scope rather than silently dropped.
 pm75-77 measured `GAME_WORLD+0x14` (the tick) starting at ~125.7M on a
 fresh new game and left its meaning open — the number is far too large to
 be "ticks since this game started," so it reads as *some* kind of absolute
-calendar counter, but nothing in the tick machinery itself (`FUN_00546620`,
-`FUN_00530e80`) sets or explains that starting value; both only advance an
+calendar counter, but nothing in the tick machinery itself (`session_pace_world@0x546620`,
+`game_world_advance@0x530e80`) sets or explains that starting value; both only advance an
 already-nonzero `tick`.
 
 The seed turns out to live somewhere totally unrelated to the tick
 functions: the Single-Game "Game settings" sub-screen (scene 3,
 `findings/subscreen-newgame.md`) has a **STARTJAHR** ("start year") field,
-and its dialog-init function (`FUN_00497130`) loads it with
+and its dialog-init function (`ui_new_game_load@0x497130`) loads it with
 
 ```
 GetPrivateProfileIntA("SPIELEINSTELLUNGEN", "STARTJAHR", 0x541, "P2.cfg")
@@ -1871,8 +1871,8 @@ only the year is user-facing — so it's presumably a separate fixed
 scenario-template constant; unlike the year, its source function is still
 unfound (low priority — one fixed number, empirically known already).
 
-> 📍 `docs/decompiled/all.c:76070` (`FUN_00497130`) and `:77789`
-> (`FUN_00499be0`, the save-side confirming the field name). Full
+> 📍 `docs/decompiled/all.c:76070` (`ui_new_game_load@0x497130`) and `:77789`
+> (`ui_new_game_save_config@0x499be0`, the save-side confirming the field name). Full
 > derivation + the port consequence: `findings/game-world-tick.md`
 > §"The new-game epoch, RESOLVED". Port: `src/worldtick.h`
 > `GAMEWORLD_NEWGAME_TICK`, wired live in `src/main.c`
@@ -1880,15 +1880,15 @@ unfound (low priority — one fixed number, empirically known already).
 
 ## 61. `GAME_WORLD`'s "count_a"/"econ_records" fields (`+0xa`/`+0x78`) are the merchant count and merchants array — confirmed by an exact offset+stride match against an independent RE project
 
-Investigating `FUN_0054de90` (the tick catch-up loop's case-0 once-per-day
+Investigating `stats_daily@0x54de90` (the tick catch-up loop's case-0 once-per-day
 callee, `worldtick_hooks_t::fn_0054de90`, still `NULL` in the port) to give
 it a semantic identity turned up a clean, cheap confirmation of two
-previously-placeholder `GAME_WORLD` fields. `FUN_0054de90` walks
+previously-placeholder `GAME_WORLD` fields. `stats_daily@0x54de90` walks
 `GAME_WORLD+0xa` (a count) down to 0, indexing records via a 24-byte
 helper:
 
 ```c
-int FUN_005303c0(int param_1) { return param_1 * 0x650 + *(int *)(in_ECX + 0x78); }
+int merchant_at@0x5303c0(int param_1) { return param_1 * 0x650 + *(int *)(in_ECX + 0x78); }
 ```
 
 i.e. `index*0x650 + *(GAME_WORLD+0x78)`. `p3-lib`'s `game_world.rs`
@@ -1917,46 +1917,46 @@ Renamed throughout the port: `gameworld_t`'s `count_a`/`econ_records` →
 `GAMEWORLD_MERCHANT_STRIDE` (mechanical rename, no behavior change —
 `src/worldtick.{c,h}`, `tests/test_worldtick.c`).
 
-`FUN_0054de90` itself (733 bytes) shapes out, at a decompile-only read, as
+`stats_daily@0x54de90` itself (733 bytes) shapes out, at a decompile-only read, as
 a daily per-merchant AI/economy-record refresh (allocate+link an 8976-byte
 context per merchant not yet cached, then step every cached merchant once)
 plus month/year/weekday-gated small-record queueing (plausibly feeding the
 in-game logbook/letters system) — see `findings/game-world-tick.md`
-§"`FUN_0054de90`" for the full read. Not fully byte-verified and
+§"`stats_daily@0x54de90`" for the full read. Not fully byte-verified and
 deliberately not ported: its own four mid-size callees are still black
 boxes, and the port has no merchant data model to drive it regardless.
 
 > 📍 `docs/decompiled/by-address/54de90.c`; `docs/decompiled/all.c` for
-> `FUN_005303c0` (`:171440`), `FUN_0064f7b9` (`:331777`, generic malloc
-> wrapper), `FUN_0054d010` (`:191691`, trivial 3-dword zeroing ctor).
+> `merchant_at@0x5303c0` (`:171440`), `0x64f7b9` (`:331777`, generic malloc
+> wrapper), `stats_town_node_init@0x54d010` (`:191691`, trivial 3-dword zeroing ctor).
 > `/opt/src/ref/p3-lib/p3-api/src/{game_world,merchant}.rs`. Port:
 > `src/worldtick.{c,h}` field rename. Full derivation:
-> `findings/game-world-tick.md` §"`FUN_0054de90` — the daily merchant
+> `findings/game-world-tick.md` §"`stats_daily@0x54de90` — the daily merchant
 > walk, and `+0xa`/`+0x78` confirmed as the merchant array".
 
 ## 62. The in-game top-bar date was a hardcoded string because the tick wasn't running yet — the retail formula is one small function plus two flat data tables, now ported and live
 
-`FUN_0054de90`'s case-0 sibling, `FUN_005310d0` (142 bytes — the tick catch-up
+`stats_daily@0x54de90`'s case-0 sibling, `calendar_update_date@0x5310d0` (142 bytes — the tick catch-up
 loop's *other* once-per-day callee, called right before it), is the function
 that recomputes `GAME_WORLD`'s packed "clock" field (`+0x0`: day | month<<8 |
 year<<16) and `clockword` (`+0x4`: day-of-year) from the raw `tick` (`+0x14`).
 Both immediates it uses are literal in the disassembly: `tick / 0x16d00`
 (0x16d00 = 93440 = `TICKS_PER_YEAR`) for the year, `(tick>>8) % 0x16d`
 (0x16d = 365) for the day-of-year. The month/day-of-month fall out of a
-lookup against a 13-entry cumulative-days table, retail `DAT_00672d78` —
+lookup against a 13-entry cumulative-days table, retail `k_month_first_day@0x672d78` —
 live-dumped via r2 (`px`/`pxw`, no analysis needed, it's flat `.rdata`):
 `{0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334, 365}`. That table
 being exactly the standard Gregorian month lengths with **no leap-year
 entry** confirms something `TICKS_PER_YEAR`'s value already implied
 (`93440 == 365*256` exactly, never `366*256`): **this calendar has no leap
 years — every year is exactly 365 days.** The month-name table (retail
-`DAT_006c0d04`, a 12-pointer array into a packed `"Jan\0Feb\0Mar\0…Dec\0"`
+`0x6c0d04`, a 12-pointer array into a packed `"Jan\0Feb\0Mar\0…Dec\0"`
 blob, 4 bytes/entry, also live-dumped) closes the loop: index 6 → `"Jul"`,
 matching the packed clock's month byte at the live-captured new-game tick
 exactly.
 
 This was a nice, cheap two-for-one: reading one small function (plus two
-data dumps, no other functions needed) both gave `FUN_0054de90` a rest-of-
+data dumps, no other functions needed) both gave `stats_daily@0x54de90` a rest-of-
 the-day-boundary neighbor worth naming AND resolved why `worldrender.c`'s
 top-bar date was `static const char TOPBAR_DATE[] = "12.Jul 1345"` — a
 value hardcoded at M2 because nothing ticked yet and the live formula
@@ -1970,18 +1970,18 @@ new-game tick (host-tested + live-verified via both `--render-town` and the
 live Start→INGAME path, no regression, pushed to the llm-feed) and now
 genuinely advances as ticks accumulate, instead of being frozen forever.
 
-> 📍 `docs/decompiled/all.c` around the `FUN_005310d0` entry (disassembly
+> 📍 `docs/decompiled/all.c` around the `calendar_update_date@0x5310d0` entry (disassembly
 > read, not a fresh decompile export). Port: `src/worldtick.{c,h}
 > gameworld_date_from_tick`, `src/worldrender.c topbar_fmt_date` +
 > `TOPBAR_MONTH_ABBREV`. Full derivation: `findings/game-world-tick.md`
-> §"`FUN_005310d0`"; UI-side history: `findings/ingame-ui-frame.md`
+> §"`calendar_update_date@0x5310d0`"; UI-side history: `findings/ingame-ui-frame.md`
 > "Money/date formatting".
 
 ## 63. Ghidra silently drops `this`-pointer setups for thiscall callees it can't attribute — and reading the real asm turned a "quick look" into the widest `GAME_WORLD` field confirmation yet
 
-`FUN_005315c0` (274 bytes, `FUN_005310d0`'s case-0 sibling on the other
+`game_world_daily_economy@0x5315c0` (274 bytes, `calendar_update_date@0x5310d0`'s case-0 sibling on the other
 side) decompiles in Ghidra as four calls that all take **zero arguments**:
-`FUN_0052a020(); FUN_00500820(); FUN_005006f0(); FUN_00529f90(arg, 1);`.
+`town_monthly_update@0x52a020(); office_daily_wages@0x500820(); office_weekly@0x5006f0(); town_ledger_add@0x529f90(arg, 1);`.
 That's wrong in the most misleading possible way for a `__thiscall`: Ghidra
 elided the `mov ecx, ...` immediately before each `call`, so the decompile
 reads as four parameterless calls when every one of them is actually a
@@ -1992,14 +1992,14 @@ recovers all four receivers, and they turn out to walk two arrays through
 
 - Gated on day-of-month==1 (the packed clock's day byte, `GAME_WORLD+0x0`):
   for each of `GAME_WORLD+0x10` towns (array at `+0x68`, stride `0x9f8`),
-  call `FUN_0052a020(town)` — a monthly per-town step.
+  call `town_monthly_update@0x52a020(town)` — a monthly per-town step.
 - Unconditionally, every day: for each town, walk a linked list of that
   town's offices — starting at `town+0x784`, through an array at
   `GAME_WORLD+0x74` (stride `0x44c`), following each office's `+0x2ca`
   "next" field, terminated at the sentinel `GAME_WORLD+0x8` — calling
-  `FUN_00500820(office)` daily and, if `is_new_week`, also
-  `FUN_005006f0(office)`. Once per town on a new week, also
-  `FUN_00529f90(town, weighted_avg, 1)`, where `weighted_avg` is a 3:2:1
+  `office_daily_wages@0x500820(office)` daily and, if `is_new_week`, also
+  `office_weekly@0x5006f0(office)`. Once per town on a new week, also
+  `town_ledger_add@0x529f90(town, weighted_avg, 1)`, where `weighted_avg` is a 3:2:1
   recency-weighted average of `town+0x2d8/+0x2dc/+0x2e0` scaled by a byte
   weight at `town+0x6f8` (plausibly population or price-trend smoothing —
   not independently named, so not a confirmed identity, just a plausible
@@ -2026,7 +2026,7 @@ pub fn get_office(&self, office_index: u16) -> OfficePtr {
 matches for the linked-list head/next fields the disassembly reads. Two
 of these resolve open ambiguities this port had already flagged:
 `GAME_WORLD+0x68` is independently *also* `findings/save-load.md`'s
-`DAT_006de508` (`0x006DE4A0+0x68`, "towns array, stride `0x9f8`",
+`0x6de508` (`0x006DE4A0+0x68`, "towns array, stride `0x9f8`",
 found by the unrelated save/load RE effort — a third independent source
 on the same field), and `GAME_WORLD+0x18` — previously flagged as an open
 "offices/towns?" ambiguity — is p3-lib's `get_raw_town_ids()`, a 40-entry
@@ -2044,10 +2044,10 @@ plus new inert fields for the newly-confirmed arrays: `.offices_count`
 all three stay NULL/zero, same "no subsystem populates this yet" boundary
 `merchants`/`merchant_count` have had since quirk #61.
 
-`FUN_005315c0` itself is deliberately **not ported**: its four callees
-(`FUN_0052a020` 123B, `FUN_00500820` 152B, `FUN_005006f0` 174B,
-`FUN_00529f90` 133B) are still black boxes beyond their receiver, and — as
-with `FUN_0054de90`'s merchants — the port has no runtime town/office data
+`game_world_daily_economy@0x5315c0` itself is deliberately **not ported**: its four callees
+(`town_monthly_update@0x52a020` 123B, `office_daily_wages@0x500820` 152B, `office_weekly@0x5006f0` 174B,
+`town_ledger_add@0x529f90` 133B) are still black boxes beyond their receiver, and — as
+with `stats_daily@0x54de90`'s merchants — the port has no runtime town/office data
 model at all (`src/town.c`/`townrec.c` are the unrelated *static* map-load
 records). `worldtick_hooks_t::fn_005315c0` stays a `NULL` hook.
 
@@ -2056,14 +2056,14 @@ records). `worldtick_hooks_t::fn_005315c0` stays a `NULL` hook.
 > resolves them). `/opt/src/ref/p3-lib/p3-api/src/{game_world,town/mod,
 > data/office}.rs`. Port: `src/worldtick.{c,h}` field rename+additions.
 > Full derivation: `findings/game-world-tick.md`
-> §"`FUN_005315c0` — monthly per-town + daily/weekly per-office tick
+> §"`game_world_daily_economy@0x5315c0` — monthly per-town + daily/weekly per-office tick
 > callee".
 
 ## 64. The fourth and last case-0 tick callee tracks 8 merchants' office presence per town, cross-confirming the offices array a second way
 
-`FUN_00535450` (466 bytes, `this = GAME_WORLD+0xe8`, the fourth and last
-once-per-day tick callee — after `FUN_005310d0`/`FUN_005315c0`/
-`FUN_0054de90`) closes out the case-0 quartet. Unlike `FUN_005315c0`,
+`presence_daily@0x535450` (466 bytes, `this = GAME_WORLD+0xe8`, the fourth and last
+once-per-day tick callee — after `calendar_update_date@0x5310d0`/`game_world_daily_economy@0x5315c0`/
+`stats_daily@0x54de90`) closes out the case-0 quartet. Unlike `game_world_daily_economy@0x5315c0`,
 Ghidra's decompile here isn't misleading (its two callees are into
 already-familiar territory), but a byte-level r2 read still paid off: two
 self-consistent structures, and a second, independent confirmation of
@@ -2085,7 +2085,7 @@ itself and, below, an allocation size).
 parallel 8-entry arrays at `+0xa00` (a tracked merchant's index, `0xff` =
 empty) and `+0xa08` (8 pointers to per-slot 40-byte buffers). Once a day,
 per active tracked merchant (`merchant+8 == 0`, the same flag
-`FUN_0054de90` reads): increment *every* town's byte in that merchant's
+`stats_daily@0x54de90` reads): increment *every* town's byte in that merchant's
 buffer by 1, then walk the merchant's own offices (`merchant+0xc` = first
 office index, chained via each office's `+0x2c8` =
 `get_next_office_of_merchant_index()` — already an exact `p3-lib` match in
@@ -2094,17 +2094,17 @@ the buffer byte at each office's own town index (`office+0x2c6`, not named
 by `p3-lib` but the only reading that makes the logic coherent). Net
 effect: a per-(merchant, town) counter of consecutive days with no office
 there, reset the instant one reopens. Inactive merchants get their slot
-freed (`FUN_0064f7e2`, an 11-byte wrapper around the CRT `free()`, pairing
-with `FUN_0054de90`'s already-cited malloc wrapper); a final pass assigns
+freed (`0x64f7e2`, an 11-byte wrapper around the CRT `free()`, pairing
+with `stats_daily@0x54de90`'s already-cited malloc wrapper); a final pass assigns
 free slots to any active-but-untracked merchant, seeding a fresh buffer
 with the byte value 15 (not 0) — a deliberate baseline the unread
-`FUN_00535630` presumably compares against.
+`presence_decay_town@0x535630` presumably compares against.
 
-**`FUN_00530400` (40 bytes) is `GAME_WORLD`'s offices accessor, confirmed
+**`office_at@0x530400` (40 bytes) is `GAME_WORLD`'s offices accessor, confirmed
 a second way:**
 
 ```c
-int FUN_00530400(int office_index) {   // this = GAME_WORLD
+int office_at@0x530400(int office_index) {   // this = GAME_WORLD
     if ((ushort)office_index >= *(ushort *)(this + 8))    // offices_count, +0x8
         return 0;
     return office_index * 0x44c + *(int *)(this + 0x74);  // offices array, +0x74
@@ -2112,9 +2112,9 @@ int FUN_00530400(int office_index) {   // this = GAME_WORLD
 ```
 
 Same offsets, same `0x44c` stride quirk #63 already matched against
-`p3-lib`'s `get_office()` — this time from `FUN_00535450`'s independent
-call site, not `FUN_005315c0`'s. A bounds-checked sibling of the unchecked
-`FUN_005303c0` merchant accessor.
+`p3-lib`'s `get_office()` — this time from `presence_daily@0x535450`'s independent
+call site, not `game_world_daily_economy@0x5315c0`'s. A bounds-checked sibling of the unchecked
+`merchant_at@0x5303c0` merchant accessor.
 
 The 8-merchant cap lines up with Patrician 3's known max player/AI-
 competitor roster — plausible context for why office-presence tracking
@@ -2127,14 +2127,14 @@ resolves an existing ambiguous port field, so there's no rename to make
 either. `worldtick_hooks_t::fn_00535450` stays a `NULL` hook.
 
 > 📍 `docs/decompiled/by-address/{535450,530400}.c`; `docs/decompiled/
-> all.c` for `FUN_0064f7e2`/`FUN_0064f7b9` (already cited quirk #61).
+> all.c` for `0x64f7e2`/`0x64f7b9` (already cited quirk #61).
 > This session's r2 disassembly of both `0x535450` and `0x530400`.
 > `/opt/src/ref/p3-lib/p3-api/src/data/office.rs`. Full derivation:
-> `findings/game-world-tick.md` §"`FUN_00535450`".
+> `findings/game-world-tick.md` §"`presence_daily@0x535450`".
 
-## 65. `FUN_00535630` resolves its own "why 15" mystery — it's a saturation ceiling, fed by a newly-found inter-town byte matrix at `GAME_WORLD+0x6c`
+## 65. `presence_decay_town@0x535630` resolves its own "why 15" mystery — it's a saturation ceiling, fed by a newly-found inter-town byte matrix at `GAME_WORLD+0x6c`
 
-`FUN_00535630` (97 bytes) is `FUN_00535450`'s (quirk #64) merchant-tracker
+`presence_decay_town@0x535630` (97 bytes) is `presence_daily@0x535450`'s (quirk #64) merchant-tracker
 post-processing callee — the one pm83 left unread, flagging the "why 15,
 not 0" fresh-buffer baseline as an open mystery. It answers its own
 question: 15 (`0xf`) is the exact ceiling this function clamps every
@@ -2144,11 +2144,11 @@ needed anywhere else.
 
 Byte-level r2 confirms it takes exactly one argument (`ret 4`, the
 per-slot buffer pointer) — no `this`; it reads `GAME_WORLD` fields
-through the same fixed-address globals `FUN_00535450` uses
-(`DAT_006de4b0` == `GAME_WORLD+0x10`, `town_count`), not through a passed
+through the same fixed-address globals `presence_daily@0x535450` uses
+(`0x6de4b0` == `GAME_WORLD+0x10`, `town_count`), not through a passed
 pointer. The "second register argument" pm83's write-up flagged at the
 call site is `this` reloaded into `ecx` right before the `call` — but
-`FUN_00535630`'s first instruction clobbers `ecx` immediately, so that
+`presence_decay_town@0x535630`'s first instruction clobbers `ecx` immediately, so that
 load is provably dead. The *real* second read of that same stack slot
 happens right *after* the call (`mov edi,[esp+0x10]`), restoring `edi`
 (temporarily repurposed as a raw buffer pointer inside the caller's own
@@ -2156,8 +2156,8 @@ active-merchant branch) back to `this` for the caller's next loop
 iteration — a red herring, now closed.
 
 For each town `A` where the buffer reads 0 (the merchant currently has an
-office there, per `FUN_00535450`'s zero-on-presence write), the function
-scans every town `B` and calls `FUN_00531b70(A, B)` — a new
+office there, per `presence_daily@0x535450`'s zero-on-presence write), the function
+scans every town `B` and calls `town_distance@0x531b70(A, B)` — a new
 `__thiscall(GAME_WORLD, town_a, town_b)` accessor that bounds-checks both
 indices against `town_count` and returns a byte from
 `*(GAME_WORLD+0x6c)`, a `town_count`×`town_count` row-major matrix
@@ -2172,11 +2172,11 @@ current office presence (buffer byte `!= 0`) just get clamped to the 15
 ceiling if the daily `+1` increment pushed them over it.
 
 ```c
-// FUN_00535630(buffer) — this = none; reads GAME_WORLD via fixed globals
+// presence_decay_town@0x535630(buffer) — this = none; reads GAME_WORLD via fixed globals
 for (town_a = 0; town_a < town_count; town_a++) {
     if (buffer[town_a] == 0) {                       // has an office now
         for (town_b = 0; town_b < town_count; town_b++) {
-            byte d = FUN_00531b70(town_a, town_b);   // GAME_WORLD+0x6c matrix
+            byte d = town_distance@0x531b70(town_a, town_b);   // GAME_WORLD+0x6c matrix
             byte decayed = (d >> 4) + 1;              // 1..16
             if (decayed < buffer[town_b])
                 buffer[town_b] = decayed;              // proximity floor
@@ -2199,27 +2199,27 @@ modeling yet.
 > the same way quirk #63 found elsewhere). `/opt/src/ref/p3-lib` checked
 > for `GAME_WORLD+0x6c`/`town+0x2c8`/`office+0x2c6` — none independently
 > named (unlike every other offset this quartet touched). Full
-> derivation: `findings/game-world-tick.md` §"`FUN_00535630`".
+> derivation: `findings/game-world-tick.md` §"`presence_decay_town@0x535630`".
 
 ## 66. The tick's every-town "unconditional" callee is a tiny lifecycle wrapper around a ~6.7 KB black box — and a second, `p3-lib`-unknown per-town array
 
 With the case-0 (once/day) quartet fully exhausted (quirks #61/#62/#63/
-#64/#65), the cheapest remaining tick callee was `FUN_00633a90` (68
+#64/#65), the cheapest remaining tick callee was `town_side_tick@0x633a90` (68
 bytes) — but it's a different *kind* of callee than the quartet: not
 gated on a day/week boundary, it runs every single tick, once per town.
 
-It turns out to be almost entirely a wrapper. `FUN_00633a90` itself
+It turns out to be almost entirely a wrapper. `town_side_tick@0x633a90` itself
 reads (confirmed, bare `ret`, no elided receiver): if this town's slot
 has an optional sub-object (`this+0x8`, may be `NULL`), tick it via
-`FUN_006281f0`, then ask `FUN_00629c30` (33 bytes) whether to keep it —
+`siege_tick@0x6281f0`, then ask `siege_is_active@0x629c30` (33 bytes) whether to keep it —
 and if not, and a directly-checked countdown field (`sub+0x3a`) also
-reads zero, run a destructor-shaped reset (`FUN_00627f70` — dozens of
+reads zero, run a destructor-shaped reset (`siege_reset@0x627f70` — dozens of
 fields zeroed, two owned buffers freed via the already-confirmed
-`FUN_0064f7e2`/`FUN_0063a1b6` pair) and free the sub-object. Textbook
+`0x64f7e2`/`0x63a1b6` pair) and free the sub-object. Textbook
 optional-member lifecycle management, nothing more.
 
 The interesting part is what it's managing. `this` itself (the *outer*
-per-town slot `FUN_00633a90` receives as `this = *(u32*)0x6df270 +
+per-town slot `town_side_tick@0x633a90` receives as `this = *(u32*)0x6df270 +
 i*0x1024`) is a **second per-town array this port hadn't seen before** —
 different base pointer *and* different stride from `GAME_WORLD+0x68`'s
 towns array (`0x1024` vs `0x9f8`), and `0x6df270` doesn't appear
@@ -2227,14 +2227,14 @@ anywhere in `p3-lib`. Its optional sub-object, in turn, reads like a
 per-town trading-office/depot economic actor: its own town-index
 backreference (`+0x5d3`), fixed-size sub-arrays whose capacities (40,
 22, 18, 15, 6) are directly visible as loop bounds in the reset routine,
-and calls into a ship/order-dispatch factory (`FUN_00590610`, class
-codes 8-11) plus a news/event-queue pair (`FUN_0062b860`/`FUN_0062dd70`
-— shaped just like `FUN_0054de90`'s own news-queue pair from quirk #61,
+and calls into a ship/order-dispatch factory (`town_view_spawn_creature@0x590610`, class
+codes 8-11) plus a news/event-queue pair (`siege_set_goal@0x62b860`/`siege_release_engine_tiles@0x62dd70`
+— shaped just like `stats_daily@0x54de90`'s own news-queue pair from quirk #61,
 but a *different*, unrelated pair of functions).
 
-The actual per-tick economic work is `FUN_006281f0` — **6713 bytes**,
+The actual per-tick economic work is `siege_tick@0x6281f0` — **6713 bytes**,
 by a wide margin the largest function this entire tick-mechanism
-campaign (pm75 onward) has looked at, roughly 12× `FUN_00530e80`, the
+campaign (pm75 onward) has looked at, roughly 12× `game_world_advance@0x530e80`, the
 548-byte tick catch-up dispatcher itself. Deliberately not analyzed
 beyond a surface read: at this size,
 fully RE'ing it is its own multi-session project, not a "shape it out"
@@ -2249,13 +2249,13 @@ already-missing merchant/town/office data model (quirks #61/#63/#64/
 > 62b860,62dd70}.c`. This session's r2 disassembly of `0x633a90`
 > (`pdf @ 0x633a90` — confirms bare `ret`, zero stack args).
 > `/opt/src/ref/p3-lib` checked for `0x6df270` — no match. Full
-> derivation: `findings/game-world-tick.md` §"`FUN_00633a90`".
+> derivation: `findings/game-world-tick.md` §"`town_side_tick@0x633a90`".
 
 ## 67. An independent RE project's own hooked function name turned out to be a placeholder — byte-level reading beats trusting an inferred label
 
-`FUN_006127c0` ("Class11 tick" per `p3-lib`, which hooks this exact call
+`battle_mgr_tick@0x6127c0` ("Class11 tick" per `p3-lib`, which hooks this exact call
 site — `HOOK1_ADDRESS = 0x00531036`, landing precisely inside
-`FUN_00530e80`'s body, a genuine independent confirmation of the *call
+`game_world_advance@0x530e80`'s body, a genuine independent confirmation of the *call
 site*) is bound in `p3-lib`'s own Rust source to a local variable named
 `calculate_game_time_orig`. That name is doing a lot of work — it reads
 like a confirmed identity. A byte-level read this session found nothing
@@ -2276,25 +2276,25 @@ short-lived expiry-list pattern — what it's timing isn't identified.
 **A UI/mode-readiness gate**, entirely independent of the above (no
 shared fields, doesn't touch the countdown structure). Gated on a flag
 byte; when set, queries a newly-encountered global singleton
-(`DAT_006cbb10`, an unfamiliar vtable-based object — not `GAME_WORLD`,
+(`g_ui_dialog_parchment@0x6cbb10`, an unfamiliar vtable-based object — not `GAME_WORLD`,
 not `STATIC_OPERATIONS`) two different ways (two distinct virtual
 calls, plus a plain field read at `+0x5a4` compared against another new
-global constant, `DAT_0066bdc0 == 10`) and, depending on the outcome,
+global constant, `0x66bdc0 == 10`) and, depending on the outcome,
 either dispatches through a selector-indexed callback array on `this`
 itself or defers. Reads like "is some external system ready/in a
 specific mode, and if so, fire a callback" — plausibly dialog or
 screen-transition adjacent, not simulation logic at all.
 
-**Bonus, confirmed in passing:** the entry call `FUN_00535740()` — cited
-in quirk #59 as an "orthogonal" bracket call on `FUN_00546620`, from an
+**Bonus, confirmed in passing:** the entry call `op_init@0x535740()` — cited
+in quirk #59 as an "orthogonal" bracket call on `session_pace_world@0x546620`, from an
 unrelated site — turns out to construct a blank/invalid `Operation`
 record. It writes exactly 20 bytes, `[0xffffffff, 0, 0, 0, 0]`, onto
 whatever address it's given via `ecx` (here, a *local stack variable*,
 not `this` — Ghidra's decompile elides that receiver too, showing a
-bare `FUN_00535740()`). `p3-lib`'s independently-authored
+bare `op_init@0x535740()`). `p3-lib`'s independently-authored
 `Operation::to_raw(&self) -> [u8; 0x14]` is exactly 20 bytes with the
 opcode packed into the first dword — `0xffffffff` is a clean "no
-opcode" sentinel. So `FUN_00535740` is a generic "construct an empty
+opcode" sentinel. So `op_init@0x535740` is a generic "construct an empty
 Operation" helper, not tick-specific, confirming quirk #59's
 "orthogonal" read from an independent source and call site.
 
@@ -2306,7 +2306,7 @@ comment name is a *lead*, not a citation, until the bytes back it up —
 the same discipline this campaign has already turned on its own past
 placeholder names (`count_a`/`econ_records` → `merchant_count`/
 `merchants`, quirk #61) and on Ghidra's own decompiler output (quirk
-#63, and again this session with `FUN_00535740`'s elided receiver).
+#63, and again this session with `op_init@0x535740`'s elided receiver).
 
 Not ported. `worldtick_hooks_t::fn_006127c0` stays `NULL`.
 
@@ -2315,18 +2315,18 @@ Not ported. `worldtick_hooks_t::fn_006127c0` stays `NULL`.
 > `afi @ 0x6127c0` (354-byte boundary confirmed). `/opt/src/ref/p3-lib/
 > p3-agent/src/{lib.rs,ffi.rs}` (`HOOK1_ADDRESS`, `calculate_game_time_orig`).
 > `/opt/src/ref/p3-lib/p3-api/src/operation.rs` (`Operation::to_raw`).
-> Full derivation: `findings/game-world-tick.md` §"`FUN_006127c0`".
+> Full derivation: `findings/game-world-tick.md` §"`battle_mgr_tick@0x6127c0`".
 
 ## 68. A freshly-shaped tick callee's `GAME_WORLD` sub-array starts on the exact byte where a *different session's* unrelated sub-object ends
 
-`FUN_0052d7d0` (case 4, 376 bytes) is a small per-tick callee, but its
+`expedition_town_daily@0x52d7d0` (case 4, 376 bytes) is a small per-tick callee, but its
 `this` pointer took a 3-instruction LEA chain to decode:
 `GAME_WORLD + 0xb10 + bucket8*0x2c`, where `bucket8` is a 0-14 index the
 dispatcher derives from the tick counter. Fifteen 44-byte slots, embedded
 directly in `GAME_WORLD`, one serviced every 8 ticks for roughly the
 first half of each day.
 
-`0xb10` rang a bell: quirk #64 (`FUN_00535450`, a *completely different*
+`0xb10` rang a bell: quirk #64 (`presence_daily@0x535450`, a *completely different*
 case-0 callee, RE'd in an earlier session) sized its own `GAME_WORLD`
 sub-object (`SUBOBJ`, at `+0xe8`) at exactly `0xa28` bytes — a `0xa00`
 per-town rolling history plus a `0x28` merchant-presence tracker.
@@ -2343,7 +2343,7 @@ The same session also re-hit the "reads `GAME_WORLD` through a
 fixed-address alias because `this` is a sub-object, not `GAME_WORLD`
 itself" shape quirk #65 already named — a third occurrence — and
 resolved it a little further: `GAME_WORLD` sits at the fixed VA
-`0x6de4a0` (already known), so `DAT_006de4b0`/`DAT_006de4b4` aren't a
+`0x6de4a0` (already known), so `0x6de4b0`/`0x6de4b4` aren't a
 mysterious *second* copy of `town_count`/`tick` at all, they're just
 `0x6de4a0+0x10`/`+0x14` written out as absolute addresses — arithmetic,
 confirmed by hand, not a new alias needing independent proof each time
@@ -2369,11 +2369,11 @@ Not ported. `worldtick_hooks_t::fn_0052d7d0` stays `NULL`.
 > zero stack args). `python3 struct.unpack` for the three `double`
 > divisor constants at `0x6739c0`/`0x6739c8`/`0x6739d0` (30.0/40.0/50.0).
 > Quirks #60/#64/#65 (this file, cross-referenced above). Full
-> derivation: `findings/game-world-tick.md` §"`FUN_0052d7d0`".
+> derivation: `findings/game-world-tick.md` §"`expedition_town_daily@0x52d7d0`".
 
 ## 69. A single confirmed call site proves a per-town mechanic structurally skips a third of the engine's own town roster
 
-`FUN_006349f0` (case 7's second callee, 597 bytes) has exactly one
+`prince_daily_tick@0x6349f0` (case 7's second callee, 597 bytes) has exactly one
 caller anywhere in the binary — `r2 /r 0x6349f0` says so directly,
 without needing a full-binary analysis pass. That caller passes `this =
 0x6df270_array + bucket8*0x1024`, where `bucket8` is `(tick&0xff)>>3`,
@@ -2383,10 +2383,10 @@ second pass. One call site, one index range, zero ambiguity: **this
 function can never run for a town indexed 32 or higher**, even though
 `GAME_WORLD+0x18`'s inline roster (quirk #63) has room for 40.
 
-Whatever `FUN_006349f0` schedules — the shape reads as "is it safe to
+Whatever `prince_daily_tick@0x6349f0` schedules — the shape reads as "is it safe to
 queue a new per-town special event without clashing with a same-category
 one nearby" (full derivation: `findings/game-world-tick.md`
-§"`FUN_006349f0`") — the bottom eight-or-so towns in a full 40-town
+§"`prince_daily_tick@0x6349f0`") — the bottom eight-or-so towns in a full 40-town
 roster structurally never get considered for it. Not a port bug, not a
 simplification — retail's own dispatch shape has this gap. A useful
 reminder that "single confirmed call site" is sometimes the whole
@@ -2394,21 +2394,21 @@ finding: no need to read the callee at all to know a real limitation
 exists, just the one place it's reached from.
 
 **The callee itself is a small tour of this campaign's own back
-catalog.** It rereads `slot+0x8` the same way `FUN_00633a90` (quirk #66)
+catalog.** It rereads `slot+0x8` the same way `town_side_tick@0x633a90` (quirk #66)
 does (a second, independent confirmation); it's the first documented
 *consumer* of `GAME_WORLD+0x0`/`+0x2` (day-of-month/year), which quirk
-#62 only ever showed being *written*; it calls `FUN_00535740` (quirk
+#62 only ever showed being *written*; it calls `op_init@0x535740` (quirk
 #59/#67's "blank Operation" helper) with a **third** distinct receiver
 (the slot's own base this time, suggesting the slot's first 20 bytes
 are themselves an embedded Operation record); it rereads `town+0x2d4`
 (quirk #68, this same session, one function earlier) for a single town
 instead of a sum; and it elides a `this`-pointer reload on a call to
-`FUN_00629c30` exactly the way quirk #63 first flagged, recurring for
+`siege_is_active@0x629c30` exactly the way quirk #63 first flagged, recurring for
 at least the fourth time now. On a clean run it builds and enqueues a
 genuine `Operation` — opcode `0x8e` (142), not present in `p3-lib`'s
 enum (highest named opcode there is `0x5b`) — through the already-
 identified `INSERT_INTO_PENDING_OPERATIONS` helper
-(`FUN_0054aa70`/`0x54aa70`, `p3-lib`'s own constant name, exact address
+(`op_submit@0x54aa70`, `p3-lib`'s own constant name, exact address
 match) bound to `STATIC_OPERATIONS`. Six separate prior findings, each
 touched by one mid-sized function.
 
@@ -2421,11 +2421,11 @@ Not ported. `worldtick_hooks_t::fn_006349f0` stays `NULL`.
 > `INSERT_INTO_PENDING_OPERATIONS_WRAPPER_ADDRESS == 0x54aa70` (exact
 > match, already cited `src/worldtick.h`). Quirks #59/#62/#63/#66/#67/
 > #68 (this file, cross-referenced above). Full derivation:
-> `findings/game-world-tick.md` §"`FUN_006349f0`".
+> `findings/game-world-tick.md` §"`prince_daily_tick@0x6349f0`".
 
 ## 70. A per-town flag bit that only makes sense next to a citation from six weeks of unrelated work: harbors freeze in winter
 
-`FUN_0051ba10` (case 3/7's shared callee, 927 bytes) opens with a tiny,
+`town_daily_update@0x51ba10` (case 3/7's shared callee, 927 bytes) opens with a tiny,
 fully byte-confirmed computation: read `GAME_WORLD`'s **month** byte
 (`ah` after loading the packed clock dword — `+0x1`, quirk #62), and if
 it's November, December, or January, set bit `0x2` of a per-*town* flags
@@ -2434,7 +2434,7 @@ field; any other month, clear it.
 That would be a one-line footnote on its own, except `archive/ROADMAP.md`'s
 subsystem map — written independently, in a completely different survey
 session, months of narrative time before this tick campaign started —
-already flags a *different* function, `FUN_004e4984`, as gating "ice/
+already flags a *different* function, `sched_run_season@0x4e4984`, as gating "ice/
 sailing-season logic against day-of-year ranges." Neither function cites
 the other; neither session that found them was looking for a
 connection. But "harbors freeze in winter" is such a specific, checkable
@@ -2444,11 +2444,11 @@ more than either would alone. Patrician 3 is a Hanseatic trading game;
 Baltic ports icing over three months a year is exactly the kind of
 mechanic a Hanseatic trading game would model.
 
-The rest of `FUN_0051ba10` — the actual per-town daily economic step
+The rest of `town_daily_update@0x51ba10` — the actual per-town daily economic step
 this flag lives inside — is deliberately NOT fully RE'd this session
 (927 bytes, ~23 unread callees; full derivation, including why this
 session stopped at a surface pass: `findings/game-world-tick.md`
-§"`FUN_0051ba10`"). Recorded now specifically because the ice-season
+§"`town_daily_update@0x51ba10`"). Recorded now specifically because the ice-season
 connection was worth catching before moving on, not because the
 function is finished.
 
@@ -2457,27 +2457,27 @@ Not ported. `worldtick_hooks_t::fn_0051ba10` stays `NULL`.
 > 📍 `docs/decompiled/by-address/51ba10.c`. This session's r2: `pdf @
 > 0x51ba10` (`cmp ah,2` / `cmp ah,0xa` at `0x51ba1c`/`0x51ba29`, byte-
 > level, not decompiler inference). `archive/ROADMAP.md`'s subsystem map
-> (`FUN_004e4984`, "ice/sailing-season," pre-existing, unrelated
+> (`sched_run_season@0x4e4984`, "ice/sailing-season," pre-existing, unrelated
 > session). Quirk #62 (`GAME_WORLD+0x1`, month). Full derivation:
-> `findings/game-world-tick.md` §"`FUN_0051ba10`".
+> `findings/game-world-tick.md` §"`town_daily_update@0x51ba10`".
 
 ## 71. A five-week-old survey guess conflated two accessors — three independent byte-level reads since then all agree it was wrong
 
 Quirk #11's struct-stride cheat sheet, seeded by the 2026-05-29
 subsystem survey, has carried one row unchanged since: `merchant / ship
 records | (via 0x530400) | 0x650`. This tick campaign has now
-byte-level-confirmed `FUN_00530400` three separate times, from three
+byte-level-confirmed `office_at@0x530400` three separate times, from three
 unrelated call sites, in three different sessions (quirks #63, #64, and
-again this session inside `FUN_0051ba10`) — every time, it's the same
+again this session inside `town_daily_update@0x51ba10`) — every time, it's the same
 14-byte bounds-checked **offices** accessor: `this=GAME_WORLD`, checks
 the index against `offices_count` (`+0x8`), returns into the array at
 `GAME_WORLD+0x74`, stride `0x44c`. Not `0x650`. Not merchants. Not ships.
 
 The `0x650` stride itself was never wrong — merchants really are
 `0x650` bytes apart, at `GAME_WORLD+0x78` (quirk #61). What was wrong is
-*how you get there*: `FUN_005303c0`, a completely different function,
-one this session's `FUN_004f7bb0` also calls a close address-neighbor
-sibling of (`FUN_005303b0`, unanalyzed). Two accessors, two arrays, two
+*how you get there*: `merchant_at@0x5303c0`, a completely different function,
+one this session's `merchant_daily@0x4f7bb0` also calls a close address-neighbor
+sibling of (`business_at@0x5303b0`, unanalyzed). Two accessors, two arrays, two
 strides — collapsed into one guessed row five weeks before the tools to
 check it byte-by-byte got pointed at this subsystem.
 
@@ -2485,9 +2485,9 @@ Worth recording less for the correction itself (fixed in place, quirk
 #11 above) than for the pattern: **a single preliminary label, once
 written down, doesn't get re-questioned just because later work
 happens to walk past it three times.** Each of the three prior sessions
-that touched `FUN_00530400` was focused on something else (the offices
+that touched `office_at@0x530400` was focused on something else (the offices
 array's own confirmation) and had no reason to check what quirk #11
-said about it. It took a fourth, unrelated function (`FUN_004f7bb0`)
+said about it. It took a fourth, unrelated function (`merchant_daily@0x4f7bb0`)
 calling a *neighbor* of the real merchant accessor to notice the
 cheat sheet and the tick campaign's own findings didn't agree — the
 same "an inferred label is a lead, not a citation" lesson quirk #67
@@ -2495,20 +2495,20 @@ already drew about an external project's naming, this time about the
 project's own five-week-old survey output.
 
 Not ported (a documentation-only correction; no `worldtick_hooks_t`
-change). Two more rows in the same table (`DAT_006dd7a4` "town detail
-buffer," `DAT_006df270` "ship entity array") are now also flagged
+change). Two more rows in the same table (`0x6dd7a4` "town detail
+buffer," `g_town_sides@0x6df270` "ship entity array") are now also flagged
 suspect by this session and quirk #66 respectively, not yet
 re-derived — noted in quirk #11's correction rather than fixed blind.
 
-> 📍 `docs/findings/game-world-tick.md` §"`FUN_004f7bb0`" (full
-> derivation). Quirks #61 (`FUN_005303c0`, the real merchant accessor),
-> #63/#64 (`FUN_00530400` == offices, first two confirmations), #66
-> (`DAT_006df270`'s own already-suspect label), #67 (the same lesson,
+> 📍 `docs/findings/game-world-tick.md` §"`merchant_daily@0x4f7bb0`" (full
+> derivation). Quirks #61 (`merchant_at@0x5303c0`, the real merchant accessor),
+> #63/#64 (`office_at@0x530400` == offices, first two confirmations), #66
+> (`g_town_sides@0x6df270`'s own already-suspect label), #67 (the same lesson,
 > applied to an external project instead of this one's own survey).
 
 ## 72. The every-tick "ship view" stepper interpolates a 1/32-granular value toward a once-per-tick sim target — and hands the whole `p3-lib` ships/convoy layout a five-field byte-exact confirmation
 
-`FUN_00613da0` (701 bytes, `__thiscall` on a `p3-lib`-unknown singleton
+`ship_view_tick@0x613da0` (701 bytes, `__thiscall` on a `p3-lib`-unknown singleton
 at `0x6e6220`, plain `ret`) is one of the tick dispatcher's four
 unconditional every-tick callees. Its core is a render-side smoothing
 pass over an intrusive `u16`-index linked list of per-ship view records:
@@ -2526,8 +2526,8 @@ fixed-timestep-sim / smooth-render split.
 Three details worth their own lines:
 
 1. **The divisor reuses the world-tick accumulator's own constants** —
-   `DAT_006dfbc4` (= `STATIC_OPERATIONS+0x8d4`, the mode-0 `ms_per_tick`)
-   when `DAT_006dfc1c == 0`, else the fixed `0xd2f` (3375 ms) by
+   `0x6dfbc4` (= `STATIC_OPERATIONS+0x8d4`, the mode-0 `ms_per_tick`)
+   when `0x6dfc1c == 0`, else the fixed `0xd2f` (3375 ms) by
    magic-number division (`0x36b06e71`). Note the asymmetry vs quirk
    #57's three-mode accumulator: speed mode 1 (turbo, 2 ms/tick) *also*
    falls into the `0xd2f` branch here, so the visual interpolation rate
@@ -2545,43 +2545,43 @@ Three details worth their own lines:
 3. **A status-driven side dispatch** (jump table, statuses `0`-`0xd`;
    the effective status is the convoy's when in one, except status 9
    keeps the ship's own target): statuses {0,1,4,5,6,7,0xa,0xc,0xd} zero
-   a display-state byte (`rec+0x12a`); {2,0xb} call `FUN_006135c0(id,0)`
-   and set it to 8; {3} calls `FUN_006132c0(id)`; {8,9} call
-   `FUN_006135c0(id,0)` and trigger a second full-list pass that sets
+   a display-state byte (`rec+0x12a`); {2,0xb} call `ship_view_depart@0x6135c0(id,0)`
+   and set it to 8; {3} calls `ship_view_dock@0x6132c0(id)`; {8,9} call
+   `ship_view_depart@0x6135c0(id,0)` and trigger a second full-list pass that sets
    `rec+0x12a = 0x18` on every ship whose status is 8/9; anything
    `>= 0xe` evicts the record (`this+0x2f3c` table slot = `0xffff`,
-   `FUN_00619330(slot)`). `p3-lib`'s `mod-scrollmap-render-all-ships`
+   `unit_set_remove@0x619330(slot)`). `p3-lib`'s `mod-scrollmap-render-all-ships`
    treats statuses `0xf`/`0x12` as "visible on the scrollmap," so the
    `>= 0xe` band living *outside* this list is consistent.
 
 Free identities that fell out of the `SHIPS` match: the two remaining
 completely-untouched every-tick callees now have named receivers —
-`FUN_00506720(tick)` runs on `ecx = 0x6dd7a0`, i.e. it is **the SHIPS
-class's own per-tick step**, and `FUN_004d85c0(tick)` runs on
+`ships_tick@0x506720(tick)` runs on `ecx = 0x6dd7a0`, i.e. it is **the SHIPS
+class's own per-tick step**, and `sched_run_due@0x4d85c0(tick)` runs on
 `ecx = 0x6dd73c`, `p3-lib`'s `SCHEDULED_TASKS_ADDRESS` /
-`MISSIONS_ADDRESS`. Also reconfirmed: `DAT_006de508` (quirk #11's towns
-row) is `GAME_WORLD+0x68`, and the list-rebuild method `FUN_006141d0`
+`MISSIONS_ADDRESS`. Also reconfirmed: `0x6de508` (quirk #11's towns
+row) is `GAME_WORLD+0x68`, and the list-rebuild method `ship_view_set_town@0x6141d0`
 (same class, `ret 8`) walks it at stride `0x9f8` = `p3-lib`'s
 `TOWN_SIZE`.
 
 Not ported — the view class has no runtime model yet (and depends on the
 missing ship/convoy data model); `worldtick_hooks_t::fn_00613da0` stays
-`NULL`. Deferred callees: `FUN_006135c0` (852B), `FUN_006132c0` (764B),
-`FUN_00619330` (201B), `FUN_005708f0` (64B — note its `this` is the
+`NULL`. Deferred callees: `ship_view_depart@0x6135c0` (852B), `ship_view_dock@0x6132c0` (764B),
+`unit_set_remove@0x619330` (201B), `0x5708f0` (64B — note its `this` is the
 *sub-object* `*(this+0x60)`, another elided-`ecx` Ghidra gap, quirk
-#63's pattern), `FUN_006141d0` (1728B rebuild), `FUN_00614080`.
+#63's pattern), `ship_view_set_town@0x6141d0` (1728B rebuild), `ship_view_frame@0x614080`.
 
-> 📍 `docs/findings/game-world-tick.md` §"`FUN_00613da0`" (full
+> 📍 `docs/findings/game-world-tick.md` §"`ship_view_tick@0x613da0`" (full
 > derivation + r2 byte checks). `p3-lib`: `p3-api/src/ships.rs`,
 > `ship.rs`, `data/convoy.rs`, `town/mod.rs`,
 > `mod-scrollmap-render-all-ships`. Quirks #11 (cheat-sheet row
-> resolved), #24 (`DAT_006dccf8` ms clock, the elapsed-time source),
+> resolved), #24 (`g_total_ms@0x6dccf8` ms clock, the elapsed-time source),
 > #57 (the accumulator constants this reuses), #63 (elided-`ecx`
 > pattern), #71 (the suspect flag this closes).
 
 ## 73. The second every-tick callee is the engine's general-purpose timer wheel — a sorted-linked-list priority queue whose opcode table maps ~46 subsystem handlers in one screenful
 
-`FUN_004d85c0` (1126 bytes, `__thiscall` on `0x6dd73c` — byte-verified
+`sched_run_due@0x4d85c0` (1126 bytes, `__thiscall` on `0x6dd73c` — byte-verified
 `mov ecx, 0x6dd73c` at `0x531019` — = `p3-lib`'s
 `SCHEDULED_TASKS_ADDRESS`) is the tick dispatcher's second unconditional
 every-tick callee, and it's not one subsystem's step at all: it's the
@@ -2597,7 +2597,7 @@ The container (derived here, beyond what `p3-lib` has): singleton
 `+0x8` = due-list head (u16), `+0xa` = free-list head (u16), `+0xc` =
 array size (u16; indexes `>= size` act as list terminators, so `0xffff`
 "just works"). The due list is kept **sorted ascending by due tick**;
-after a handler reschedules, `FUN_004d8dd0` (158B, fully read) re-sinks
+after a handler reschedules, `sched_resort_head@0x4d8dd0` (158B, fully read) re-sinks
 the head into position — an insertion-sort step, making the whole thing
 a poor-man's priority queue. Completed tasks are unlinked into the free
 list with opcode set to `0xffff` (plus a special case: completed
@@ -2614,19 +2614,19 @@ opcodes reschedule inline with now-familiar constants: `+0x700`
 `+= payload[+0xc]` (a per-task period, opcode `0x2c`).
 
 Cross-confirmations that fell out: opcode `0xd`'s handler is
-`FUN_004e4984` — the third independent corroboration of archive/ROADMAP.md's
+`sched_run_season@0x4e4984` — the third independent corroboration of archive/ROADMAP.md's
 "ice/sailing-season" citation (after quirk #70); opcode `0x1a` walks
-*all* merchants backwards via `FUN_005303c0` bounded by
-`DAT_006de4aa` = `GAME_WORLD+0xa` (quirk #61's accessor and count,
-byte-exact reuse); opcode `0x2c` throttles on `DAT_006de4b4` =
-`GAME_WORLD.tick` deltas and gates on `DAT_006df31c == 0` (pm88/pm89's
+*all* merchants backwards via `merchant_at@0x5303c0` bounded by
+`0x6de4aa` = `GAME_WORLD+0xa` (quirk #61's accessor and count,
+byte-exact reuse); opcode `0x2c` throttles on `0x6de4b4` =
+`GAME_WORLD.tick` deltas and gates on `0x6df31c == 0` (pm88/pm89's
 recurring sim-live gate, now seen from a third subsystem); opcode
-`0x14`'s survival is gated on `DAT_006dfc18` (`STATIC_OPERATIONS+0x928`,
+`0x14`'s survival is gated on `0x6dfc18` (`STATIC_OPERATIONS+0x928`,
 the "jump one day" one-shot flag from quirk #57); opcode `0x32` is
 `p3-lib`'s `SCHEDULED_TASK_OPCODE_ALDERMAN_MISSION`, exactly as their
 enum says; opcode `0x37` clears a bit in `merchant+0x608` (a
 per-merchant flag bitmask, new field). Enqueue pattern confirmed from
-`FUN_0053a2c0`: allocate/fill a task, set opcode, then call the pump
+`op_sched_event_12@0x53a2c0`: allocate/fill a task, set opcode, then call the pump
 immediately with the current tick.
 
 Note `p3-lib` carries a *second, conflicting* interpretation of the
@@ -2643,7 +2643,7 @@ fn_004d85c0` stays `NULL`. The opcode table is the port plan: each
 handler is an independently-shapeable, mostly-small function in the
 `0x4db330`-`0x4ecf64` band.
 
-> 📍 `docs/findings/game-world-tick.md` §"`FUN_004d85c0`" (container
+> 📍 `docs/findings/game-world-tick.md` §"`sched_run_due@0x4d85c0`" (container
 > derivation + the full opcode→handler table). `p3-lib`:
 > `p3-api/src/scheduled_tasks/`, `data/missions.rs` (the conflicting
 > view). Quirks #57 (`+0x928` flag), #61 (merchant accessor reuse),
@@ -2652,28 +2652,28 @@ handler is an independently-shapeable, mostly-small function in the
 
 ## 74. The daily weather/season task proves `GAME_WORLD+0x4` is the day-of-year — with hard calendar anchors: freeze processing runs Nov 29 - Feb 28
 
-`FUN_004e4984` (181 bytes) — the timer wheel's opcode-`0xd` handler
+`sched_run_season@0x4e4984` (181 bytes) — the timer wheel's opcode-`0xd` handler
 (quirk #73), and the function archive/ROADMAP.md + quirk #70 had already cited
 twice as "ice/sailing-season" from unrelated directions — turns out to
 be the **daily season/weather driver**, and it's tiny. It reads
-`DAT_006de4a4` (= `GAME_WORLD+0x4`, the field pm76 named `clockword`,
+`0x6de4a4` (= `GAME_WORLD+0x4`, the field pm76 named `clockword`,
 "day-of-year-like") as a `u16` and branches on absolute calendar
 windows:
 
-- day `< 0x3b` (59) or `> 0x14c` (332) → `FUN_004e45c4` (the freeze
+- day `< 0x3b` (59) or `> 0x14c` (332) → `sched_freeze_step@0x4e45c4` (the freeze
   step, 954B — walks all towns via `GAME_WORLD+0x68`/`+0x10`, reading
-  per-town state at `town+0x9bd`); otherwise `FUN_004f34a4` (192B, the
+  per-town state at `town+0x9bd`); otherwise `season_thaw_step@0x4f34a4` (192B, the
   thaw/normal step). Day 59 zero-indexed = March 1; day 332 = Nov 29 —
   i.e. **freeze processing runs ≈ Nov 29 through Feb 28**, exactly
   bracketing the Nov-Jan harbor-ice months quirk #70 found from the
   consumer side.
-- every 4th day (`day & 3 == 0`) → `FUN_004f3354` (330B).
-- gated on the sim-live check `DAT_006df31c == 0` (4th subsystem seen
+- every 4th day (`day & 3 == 0`) → `season_rotate_town@0x4f3354` (330B).
+- gated on the sim-live check `0x6df31c == 0` (4th subsystem seen
   using it): outside Apr 1-Nov 30 (`day < 0x5a || day > 0x14d`), every
-  3rd day → `FUN_004e43e4` (476B); inside it, every 3rd day →
-  `FUN_004e3f44` (708B) — a winter/summer pair of periodic weather
+  3rd day → `sched_spawn_winter_storm@0x4e43e4` (476B); inside it, every 3rd day →
+  `sched_spawn_summer_storm@0x4e3f44` (708B) — a winter/summer pair of periodic weather
   events, bodies unread.
-- unconditionally daily → `FUN_004f3264` (233B).
+- unconditionally daily → `season_update_storm_flags@0x4f3264` (233B).
 
 Then it reschedules itself: `task->due += 0x100` (exactly one day) and
 increments a day counter in its own payload (`task+0x8`) — confirming
@@ -2685,7 +2685,7 @@ inferred (pm76 live-watch correlation; pm81's ported
 `(tick >> 8) % 365`) but never anchored to gameplay meaning. Absolute
 season windows in a weather function are that anchor — this is a
 calendar field, full stop. It's also the same value case 3/7 of the
-tick dispatcher passes to `FUN_0051ba10` (its `param_1` is the
+tick dispatcher passes to `town_daily_update@0x51ba10` (its `param_1` is the
 day-of-year), which retroactively sharpens quirk #70's harbor-ice read.
 
 Not ported (the six step functions are unread; the freeze step needs
@@ -2695,13 +2695,13 @@ them exist.
 > 📍 `docs/decompiled/by-address/4e4984.c` (whole function quoted in
 > effect), `4e45c4.c` (surface only). Quirks #73 (the timer wheel it
 > lives in), #70 (harbor ice, the consumer side), #57 (`clockword`'s
-> first appearance), #69/#70/#73 (`DAT_006df31c` sim-live gate, 4th
+> first appearance), #69/#70/#73 (`0x6df31c` sim-live gate, 4th
 > sighting). `src/worldtick.h` §calendar (the ported day-of-year
 > derivation this confirms).
 
 ## 75. The winter-storm spawner has a genuine original-engine bug: it walks its template table with a `short*` increment, so 5 of its 6 records are never read aligned
 
-`FUN_004e43e4` (the every-3rd-day winter storm spawner, weather driver
+`sched_spawn_winter_storm@0x4e43e4` (the every-3rd-day winter storm spawner, weather driver
 quirk #74) iterates a template table at `0x6727d0` whose records are
 byte-for-byte coherent 14-byte structs `{s16 prob, day_lo, day_hi, x,
 y, dx, dy}` — six of them, ending exactly where float constants begin
@@ -2744,16 +2744,16 @@ authoritative spawn spec.
 
 ## 76. Weather rolls its dice on a stack-local RNG seeded from a game-state hash — determinism by construction, in a 1997-vintage idiom
 
-The freeze step and the chosen-town rotation (`FUN_004e45c4` /
-`FUN_004f3354`, weather family quirk #74/#75) don't use the CRT
+The freeze step and the chosen-town rotation (`sched_freeze_step@0x4e45c4` /
+`season_rotate_town@0x4f3354`, weather family quirk #74/#75) don't use the CRT
 `rand()` the spawners use, and don't share a global RNG either. Each
 constructs an 8-byte RNG object **on its own stack frame**
 (`lea ecx, [esp+X]` at every call site — Ghidra elides the receiver,
 quirk #63 pattern), seeds it from live game state, rolls a handful of
 numbers, and lets it die with the frame. The generator
-(`FUN_0046c320/340/350/380`) is a ror-1 LCG: `state = ror1(state *
+(`rng_ctor@0x46c320/340/350/380`) is a ror-1 LCG: `state = ror1(state *
 0xBB40E64D + 0xA205B063)`, `rand(n) = state % n`; the "destructor"
-`FUN_0046c330` is literally `ret`.
+`rng_dtor@0x46c330` is literally `ret`.
 
 The seeds are the tell: the freeze step sums four arbitrary town
 fields (`town[9]+0x304 + town[7]+0x31c + town[3]+0x2e0 +
@@ -2785,7 +2785,7 @@ state, no live capture needed.
 
 ## 77. Storms never move — the "drift" everyone expects doesn't exist; instead ships stall by having their own movement rewound, fraction-only
 
-**Found:** 2026-07-02 (pm95), reading `FUN_005053c0` — the every-8th-tick
+**Found:** 2026-07-02 (pm95), reading `ships_storm_tick@0x5053c0` — the every-8th-tick
 tail of the SHIPS per-tick step, which turned out to be the storm tick
 pm94 predicted ("storm drift/expiry expected in the SHIPS tick").
 
@@ -2801,7 +2801,7 @@ The mechanics a port must reproduce exactly:
 - **Neighbor scan via the x-sorted order list** (`entity+0xa/+0xc`,
   ascending `+0x1e`): walk prev while `x >= storm.x − 0x24`, next while
   `x <= storm.x + 0x24`, filter `|Δy| <= 0x24`. This list — spliced by
-  `FUN_0050ce50`, re-sorted by the movement step's `FUN_0050d0c0` bubble
+  `ships_order_splice@0x50ce50`, re-sorted by the movement step's `ships_order_resort@0x50d0c0` bubble
   pass — exists *for this scan*.
 - **Damage** (dist² < 0x310, i.e. 28 units): type 0 (late-summer)
   `health −= max_health >> 6`; type 2 (winter) `>> 5` (double); type 1
@@ -2820,8 +2820,8 @@ The mechanics a port must reproduce exactly:
   implementation is "undo, clamped", not "speed = 0".
 - **Avoidance is gated on a side-record**: only ships whose `+0x42`
   indexes a live record in the 0x10-stride pool at `SHIPS+0x0` (count
-  `+0xf2`) get the automatic detour (`FUN_00505290` → nav
-  `FUN_00447580`), with a re-detour latch in `ship+0x2` that the
+  `+0xf2`) get the automatic detour (`storm_avoid@0x505290` → nav
+  `nav_detour_storm@0x447580`), with a re-detour latch in `ship+0x2` that the
   movement step clears 72 units out. Which gameplay feature grants the
   record (captain? weather service?) is still unidentified.
 - Storm entity status is re-forced to 0x15 every storm tick, and the
@@ -2835,8 +2835,8 @@ The mechanics a port must reproduce exactly:
 
 ## 78. Ships wear out by clock, not by event: −1 HP every 4th tick at sea, an in-port aging counter that only starts a day after departure — and derelict AI ships sail home by enqueuing synced operations at themselves
 
-**Found:** 2026-07-02 (pm95), `FUN_00516cc0` (movement step) +
-`FUN_00506720` (the state machine).
+**Found:** 2026-07-02 (pm95), `ship_move_step@0x516cc0` (movement step) +
+`ships_tick@0x506720` (the state machine).
 
 Three time-based behaviors a port would plausibly get wrong:
 
@@ -2860,13 +2860,13 @@ Three time-based behaviors a port would plausibly get wrong:
    destination, else the owner's home town `merchant+0x19`; coordinates
    from the static town data's Anfahrt point) — but only every 64th
    tick, staggered per ship by `(tick ^ ship_id) & 0x3f == 0`, and only
-   while the sim-live gate `DAT_006df31c == 0` holds. The stagger means
+   while the sim-live gate `0x6df31c == 0` holds. The stagger means
    two peers' op queues stay identical but the recovery load is spread
    across the tick space.
 
 Also pinned here: player wrecks are never freed — status 0x11 ships
 owned by the local player get snapped to their town's harbor approach
-point (`FUN_00517170`) and persist with 0 health/crew, while AI wrecks
+point (`ship_wreck_snap@0x517170`) and persist with 0 health/crew, while AI wrecks
 are destroyed on the spot (with event 0x17 to any open ship-list UI).
 
 > 📍 `docs/decompiled/by-address/516cc0.c` (wear at the top, staggered
@@ -2875,7 +2875,7 @@ are destroyed on the spot (with event 0x17 to any open ship-list UI).
 
 ## 79. Town buy/sell prices are the exact integral under a piecewise-linear multiplier curve — with asymmetric level sets and a sell-side scarcity level that is a difficulty *variable*, not a constant
 
-The trade-window transaction price (`FUN_0052e1d0` sell, `FUN_0052e430`
+The trade-window transaction price (`price_sell@0x52e1d0` sell, `price_buy@0x52e430`
 buy — both `__thiscall` on the economy singleton `0x6de3d8`) is not a
 lookup or a simple slope. Each is:
 
@@ -2918,7 +2918,7 @@ displayed unit price) falls. It's the integral, not a spot price.
 
 ## 80. Buying past a town's stock is charged a flat 4× base, the town keeps a hard 1-barrel/1-load reserve, and buying its specialty good costs 15% extra
 
-Three buy-side (`FUN_0052e430`) rules an integral-only reading would miss,
+Three buy-side (`price_buy@0x52e430`) rules an integral-only reading would miss,
 each a deliberate faithful-reproduce target:
 
 1. **Overshoot pricing** (`0x52e4bf`): if `amount > stock`, the part
@@ -2945,13 +2945,13 @@ bit-1 "town buys" gate), stock only rises, and there's no specialty term.
 > 📍 r2 `pdf @ 0x52e430`. `findings/trade-window.md`. Ported:
 > `src/economy.c` (all three, host-tested). See quirk #79.
 
-## 81. `FUN_005182b0` stores the ship's load rounded UP to 200 but returns free hold from the un-rounded body count
+## 81. `ship_reweigh@0x5182b0` stores the ship's load rounded UP to 200 but returns free hold from the un-rounded body count
 
 The ship reweigh computes `body = quantized_cargo + pax*2000` (each ware
 already truncated to its unit; `pax` at +0x156 adds 2000 apiece), then does
 two things with it that a naive port would conflate:
 
-- it **stores** `ship+0x118` — the load the speed formula (`FUN_005170f0`)
+- it **stores** `ship+0x118` — the load the speed formula (`ship_speed@0x5170f0`)
   reads — as `round_up(body, 200)`, always a whole multiple of 200;
 - it **returns** the FREE hold as `capacity(+0x10) − hold_penalty(+0x11c) −
   body`, using the *un-rounded* `body`.
@@ -2974,7 +2974,7 @@ penalty.
 
 ## 82. The "buy Max" affordability solver buys NOTHING when its proportional estimate rounds below one whole unit
 
-`FUN_0052f3e0` (the buy-price inverse the op-2 handler invokes when a
+`price_buy_affordable@0x52f3e0` (the buy-price inverse the op-2 handler invokes when a
 merchant can't afford the requested amount) seeds an affordable quantity by
 proportional scaling — `amount = amount · budget / cost₀`, rounded DOWN to a
 whole barrel/load — then grows it back one unit at a time. But when that
@@ -2996,10 +2996,10 @@ re-derived secant. All arithmetic is 64-bit (`__allmul`/`__alldiv`) because
 
 ## 83. The CONVOY buy has its own inline affordability shrink — 32-bit, so it can overflow — instead of reusing the 64-bit solver the ship/office buys call
 
-The ship buy (`FUN_00537450`) and office buy (`FUN_0053d3c0`) both invoke
-`FUN_0052f3e0` (quirk #82) — a **64-bit** `__allmul`/`__alldiv` solver — when
+The ship buy (`op_ship_buy_goods@0x537450`) and office buy (`op_office_buy_goods@0x53d3c0`) both invoke
+`price_buy_affordable@0x52f3e0` (quirk #82) — a **64-bit** `__allmul`/`__alldiv` solver — when
 the merchant can't afford the whole amount. The **convoy** buy
-(`FUN_00539300`, buy branch) does NOT: it inlines its own shrink loop, and
+(`op_convoy_trade@0x539300`, buy branch) does NOT: it inlines its own shrink loop, and
 that loop does the proportional step in **32-bit signed** arithmetic:
 
 ```
@@ -3015,7 +3015,7 @@ Two ways this differs from the solver it declined to call:
 
 1. **Overflow.** `gold * amount` is a 32-bit `imul`, so a rich merchant
    buying a large quantity (`gold·amount ≥ 2³¹`) wraps to the low 32 bits and
-   the step goes haywire — the exact failure `FUN_0052f3e0` uses 64-bit math
+   the step goes haywire — the exact failure `price_buy_affordable@0x52f3e0` uses 64-bit math
    to avoid (quirk #82's closing note). Latent in normal play (convoys rarely
    pair huge gold with huge single-good demand) but it IS the original
    behavior, so the port replicates it with a defined `(int32_t)((uint32_t)
@@ -3037,7 +3037,7 @@ earlier members buy), so a convoy spends down its owner's purse ship by ship.
 
 ## 84. The trade window builds TWO synced-op families off the partner-type field — the six ported trade ops are only ONE of them
 
-The CTradeParchment key/click handler `FUN_004a8cf0` does not have a single
+The CTradeParchment key/click handler `ui_trade_window_handle_input@0x4a8cf0` does not have a single
 "buy/sell" path. It fans out on the partner-type field `window+0xf0` into
 three routing blocks that submit **two distinct op families**:
 
@@ -3060,7 +3060,7 @@ between a ship and its own office (Kontor), with no gold and no price curve** �
 which is why it only appears for the "you have an office here" partner modes
 (ship 0 / convoy 3 / office 5).
 
-`FUN_00538100` (opcode 8, decoded) is the ship↔office move: resolve the ship's
+`op_ship_transfer_goods@0x538100` (opcode 8, decoded) is the ship↔office move: resolve the ship's
 own office at the ship's current town (`0x5308a0(ship.owner, ship.town)`), then
 
 - **op+0xe != 0** — office → ship: clamp `amount` to the ship's free hold
@@ -3071,7 +3071,7 @@ own office at the ship's current town (`0x5308a0(ship.owner, ship.town)`), then
   (`ship+0x54+good*4`), drop it, add to the office (`0x4ff6f0`, carrying the
   ship's avg price `ship+0xb4+good*4`);
 
-then reweigh the ship (`0x5182b0` + `0x517770`). **0x1b** (`FUN_005396b0`) is the
+then reweigh the ship (`0x5182b0` + `0x517770`). **0x1b** (`op_convoy_transfer_goods@0x5396b0`) is the
 CONVOY variant — the same move distributed across the convoy's owner-filtered
 member ships (deposit dumps each member's whole hold in list order; withdraw
 fills each to a whole-unit multiple of its free hold). **0x09 is NOT a goods
@@ -3096,7 +3096,7 @@ to.
 window builds both with near-identical code, but they are NOT the same
 transaction — nor the same record layout. An op with opcode 8 is not "a ship
 trade" — do not route it through the ported `trade_op.c`. The initial pm96 read
-("`FUN_004a8cf0` builds a 16-byte op") saw only one family and missed this fork.
+("`ui_trade_window_handle_input@0x4a8cf0` builds a 16-byte op") saw only one family and missed this fork.
 
 > 📍 r2 `pdf @ 0x004a8cf0` (the three blocks) + `pdf @ 0x00538100` (opcode 8) +
 > `pdf @ 0x005396b0` (opcode 0x1b) + the jump table at `0x537030`. Block C
@@ -3109,13 +3109,13 @@ trade" — do not route it through the ported `trade_op.c`. The initial pm96 rea
 Quirk #84 found the trade window's second op family (the ship/convoy↔office
 warehouse transfer: opcodes 8, 9, 0x1b). pm101 guessed "9/0x1b are the
 convoy/multi variants" of the ship transfer 8. Decoding both proved that half
-wrong. **0x1b (`FUN_005396b0`) IS the convoy variant of 8** — same moneyless
+wrong. **0x1b (`op_convoy_transfer_goods@0x5396b0`) IS the convoy variant of 8** — same moneyless
 goods move, distributed across a convoy's owner-filtered members. **But 0x09
-(`FUN_00538210`) is a different subsystem entirely: the ship OUTFITTING
+(`op_ship_transfer_weapons@0x538210`) is a different subsystem entirely: the ship OUTFITTING
 transfer** — installing / removing *fittings* (cannons and upgrades, the
 `ship+0x13c` equipment slots) and *auxiliary units* (`ship+0x154`) against the
 office's fitting inventory (`office+0x124` per type) and aux pool
-(`office+0x2bc`), sized by the fitting weight table `DAT_00672cb4`.
+(`office+0x2bc`), sized by the fitting weight table `k_ship_weapon_weight@0x672cb4`.
 
 The tell is in the record: opcode 8/0x1b read amount@+4, partner@+8, good@+0xa,
 dir@+0xe. Opcode 9 reads a **town byte @+8 whose high bit is the direction**
@@ -3143,7 +3143,7 @@ it is its own thing.
 
 ## 86. The outfitting transfer clamps with an UNSIGNED compare of a SIGNED division — so an over-full ship reads as "unlimited hold"
 
-`FUN_00538210` (the ship outfitting transfer, opcode 9) sizes each fitting/aux
+`op_ship_transfer_weapons@0x538210` (the ship outfitting transfer, opcode 9) sizes each fitting/aux
 install against the ship's free hold: `count = min(count, free_hold / weight)`.
 The division is a signed `idiv` (free hold can be **negative** — an
 over-capacity ship), but the min is compiled as an **unsigned** compare
@@ -3173,7 +3173,7 @@ Two more oddities in the same handler:
 
 ## 87. The trade window's office/outfit mode (block A) moves 4 non-trade "supply" goods (ids 20..23) in a flat ×10 unit — and the warehouse handler DOES admit them
 
-`FUN_004a8cf0`'s block A (partner type **5**, `0x4a8f04`) is the parchment's
+`ui_trade_window_handle_input@0x4a8cf0`'s block A (partner type **5**, `0x4a8f04`) is the parchment's
 office/OUTFIT view for one ship. It has two sub-loops that share the `ebp` row
 counter, and both hold surprises:
 
@@ -3211,16 +3211,16 @@ counter, and both hold surprises:
   being outfitted (not an office-owner merchant).
 
 > 📍 r2 `pdf @ 0x004a8cf0` (block A `0x4a8f04..0x4a91d3`) + `px @ 0x69854c`;
-> Tick `FUN_004a81b0` cross-checked for the per-row Max arrays. Ported:
+> Tick `ui_trade_window_tick@0x4a81b0` cross-checked for the per-row Max arrays. Ported:
 > `src/trade_window.c` (`trade_window_build_office_goods_op` opcode 8 +
-> `trade_window_build_outfit_op` opcode 9), completing `FUN_004a8cf0`'s
+> `trade_window_build_outfit_op` opcode 9), completing `ui_trade_window_handle_input@0x4a8cf0`'s
 > op-derivation for all three blocks (C pm101, B pm104, A this session);
 > `src/warehouse.c` gate/`wh_unit` restored; host-tested. See
 > `findings/trade-window.md` §"The op-builder".
 
 ## 88. Every trade credits a saturating merchant "turnover" total and nudges a per-(merchant,town) FAVOUR float — a sale RAISES it, a purchase LOWERS it
 
-`FUN_004f8690` (post-SALE) and `FUN_004f8840` (post-BUY) are the bookkeeping
+`merchant_book_sale@0x4f8690` (post-SALE) and `merchant_book_purchase@0x4f8840` (post-BUY) are the bookkeeping
 tail EVERY one of the six trade Operations runs after the goods + gold move
 (ship/convoy/office × sell/buy — all five call sites confirmed, all pass the
 `flag` arg as 0). Both are `__thiscall` on `this` = merchant[owner] with stack
@@ -3281,11 +3281,11 @@ The runtime economy lives in three heap arrays hanging off the fixed `GAME_WORLD
 struct (`0x6de4a0`), all addressed `*(GAME_WORLD + off) + id*stride`:
 **towns** `+0x68` stride `0x9f8`, **offices** `+0x74` stride `0x44c`,
 **merchants** `+0x78` stride `0x650`; counts at `+0x10` (towns) / `+0xa`
-(merchants). The much-cited `DAT_006de508` is simply **`*(GAME_WORLD+0x68)`** —
+(merchants). The much-cited `0x6de508` is simply **`*(GAME_WORLD+0x68)`** —
 the towns pointer field, not a separate global (there is no absolute *store* to
 `0x6de508`; the write is `mov [this+0x68], eax` in the `this`-relative
 initializer, so the literal never appears — likewise the counts). The merchant
-accessor `FUN_005303c0` is a pure `id*0x650 + [gw+0x78]`.
+accessor `merchant_at@0x5303c0` is a pure `id*0x650 + [gw+0x78]`.
 
 The **offices are the trap**: unlike towns/merchants they are **not** a flat
 id-keyed array. They are a pool of `0x44c`-byte records organised as **one
@@ -3294,15 +3294,15 @@ singly-linked chain per town**, so an office is resolved by the pair
 index in the town record (`town+0x784`); each office's chain-next is `office+0x2ca`;
 the owner is `office+0x2c4`, town `office+0x2c6`. A "null index" sentinel at
 `GAME_WORLD+0x8` terminates a chain (`head`/`next` `>= sentinel` = end). The
-lookup `FUN_005308a0(GAME_WORLD, town, merchant, alloc_flag)` walks that chain;
+lookup `office_find@0x5308a0(GAME_WORLD, town, merchant, alloc_flag)` walks that chain;
 **all six trade Operations call it with `alloc_flag = 0`** (the read path). At
 most one office per merchant per town.
 
 The `alloc_flag != 0` path is a lazy grow-and-insert allocator that is
 **UI/state-entangled** — it reallocs the office block (per-slot ctor
-`FUN_004febb0`), threads a free list (`GAME_WORLD+0x7e`, `office+0x2c8`, distinct
+`office_ctor@0x4febb0`), threads a free list (`GAME_WORLD+0x7e`, `office+0x2c8`, distinct
 from the chain-next `+0x2ca`), and fires **local-player minimap office-marker
-draws** (`FUN_00590680`/`FUN_005891c0`, gated on the local player `[0x6dfc14]`
+draws** (`town_view_place_building@0x590680`/`town_view_set_build_progress@0x5891c0`, gated on the local player `[0x6dfc14]`
 + the live scrollmap `[0x6e51ac]`) plus a global side-table poke. New offices
 are a sim event (a merchant first opening a Kontor), never something the trade
 Op read path triggers — so the port omits it (documented boundary).
@@ -3315,12 +3315,12 @@ Op read path triggers — so the port omits it (documented boundary).
 ## 90. Save/`.rou` files share one bitstream-LZSS codec whose header sign picks compressed vs stored, and whose count/offset masks are one `2^n−1` table (not two)
 
 Every `.pat`/`.pst` save member and every `.rou` trade-route file is packed with
-the same routine, `FUN_006387e0` (@ 0x6387e0). Two load-bearing subtleties a
+the same routine, `lzss_decompress@0x6387e0` (@ 0x6387e0). Two load-bearing subtleties a
 naive port gets wrong:
 
 1. **The `int32` length header is signed and tri-state.** `> 0` = compressed
    (value = exact decompressed length); `< 0` = **stored** (`-header` verbatim
-   bytes follow); `== 0` = empty. The state loader `FUN_005476e0` *also* reads
+   bytes follow); `== 0` = empty. The state loader `save_game_load@0x5476e0` *also* reads
    the header itself for `malloc(header & 0x3fffffff)` (top two bits are codec
    flags) and only routes `header > 0` through the codec — but the codec
    function honours all three, so a faithful port must too.
@@ -3339,14 +3339,14 @@ prefix-free distance ranges. Ported: `src/savegame.{c,h}` `savegame_decompress`,
 host-tested against real `missav\*.pat`/`.pst` (`tests/test_savegame.c`, 39
 checks). Full chain + fixtures: `findings/save-game-format.md`.
 
-## 91. The saved price thresholds are DISCARDED on load — `FUN_00528070` re-derives all four bands from flags + consumption + production, and the save's town/class bytes rebuild two GAME_WORLD tables
+## 91. The saved price thresholds are DISCARDED on load — `town_update_price_thresholds@0x528070` re-derives all four bands from flags + consumption + production, and the save's town/class bytes rebuild two GAME_WORLD tables
 
-Two things the `.pat` towns block (`FUN_0052fb60` → per-town `FUN_0051b520`)
+Two things the `.pat` towns block (`game_world_read@0x52fb60` → per-town `town_read@0x51b520`)
 does that a naive "copy the record" port gets wrong:
 
 1. **The per-good price thresholds T[0..3] (`town+0x4f0`, 4×i32 × 24 slots)
-   are derived data.** Block A (`FUN_00527ac0`) copies the 0x180-byte
-   threshold region from the save — then immediately calls `FUN_00528070`
+   are derived data.** Block A (`town_economy_read@0x527ac0`) copies the 0x180-byte
+   threshold region from the save — then immediately calls `town_update_price_thresholds@0x528070`
    with `loaded = (T0[grain] > 1)`, which **overwrites every band**: base
    T0/T1 from a status-flag mask (`town+0x2c8`, masks `0x4000a10`/`0x1000`/
    `0x8`), scaled by (business + citizen consumption + 1) per good; supply
@@ -3357,12 +3357,12 @@ does that a naive "copy the record" port gets wrong:
    (`town+0x968 < 301`); and absolute floors 1000 (barrel-goods) / 10000
    (load-goods, the 0x672c14 table) with monotone band separation. So the
    bands the trade window prices against are a pure function of the loaded
-   *inputs*, not the saved threshold bytes. (The `DAT_006df270` bonus branch
-   inside it is dead on load — `FUN_0052fb60` frees + NULLs that array
+   *inputs*, not the saved threshold bytes. (The `g_town_sides@0x6df270` bonus branch
+   inside it is dead on load — `game_world_read@0x52fb60` frees + NULLs that array
    *before* the towns loop.)
 
 2. **The two 40-entry GAME_WORLD byte tables at +0x18 / +0x40 (absolute
-   `DAT_006de4b8` / `DAT_006de4e0`) are loaded twice.** The world header
+   `0x6de4b8` / `0x6de4e0`) are loaded twice.** The world header
    copies both 0x28-byte tables verbatim; then every town record re-writes
    its slot's entries from its own bytes (`gw[0x18+slot] = town+0x2c1` (town
    id), `gw[0x40+slot] = town+0x2c2` (class)) — the shipped saves agree 1:1,
@@ -3373,12 +3373,12 @@ does that a naive "copy the record" port gets wrong:
 Also of note: each town record and each of its five sub-blocks is preceded by
 one **tag byte** the reader skips blind (0x7f throughout the shipped saves),
 and the town list nodes' +0xc..+0x13 payload is **big-endian** (the only BE
-fields met in the format so far; `FUN_0050fd40` assembles them byte-wise).
+fields met in the format so far; `town_wall_node_read@0x50fd40` assembles them byte-wise).
 
-> 📍 `FUN_0052fb60` @ 0x52fb60 (towns/economy block), `FUN_0051b520`
-> @ 0x51b520 (town record), `FUN_00528070` @ 0x528070 (threshold recompute),
-> `FUN_00527ac0`/`FUN_0052df20`/`FUN_00525e30`/`FUN_0051ec10`/`FUN_0052a2b0`/
-> `FUN_00528870`/`FUN_00510070`/`FUN_0050fd40` (sub-blocks). Ported:
+> 📍 `game_world_read@0x52fb60` (towns/economy block), `town_read@0x51b520`
+> @ 0x51b520 (town record), `town_update_price_thresholds@0x528070` (threshold recompute),
+> `town_economy_read@0x527ac0`/`storage_read@0x52df20`/`town_tavern_read@0x525e30`/`town_buildings_read@0x51ec10`/`shipyard_read@0x52a2b0`/
+> `town_council_read@0x528870`/`town_business_read@0x510070`/`town_wall_node_read@0x50fd40` (sub-blocks). Ported:
 > `src/worldsave.{c,h}`, host-tested vs `missav\1.pat`+`2.pat`
 > (`tests/test_worldsave.c`, 1713 checks). Byte map:
 > `findings/save-game-format.md`.
@@ -3401,7 +3401,7 @@ Three structural traps in the `.pat` main-state walk beyond the towns block
    (while still copying `len*2`) — bug-compatible retail behaviour.
 
 2. **The inter-block "length" dwords are a discarded sentinel.**
-   `FUN_00549f40` reads a dword before each sub-block into a dead local;
+   `save_state_read@0x549f40` reads a dword before each sub-block into a dead local;
    v0x82 writers emit `0xAFFE` (German: monkey) there and in the version
    dword's low u16. They are *markers*, not lengths — but that makes the
    post-block cursor landing on `fe af 00 00` a byte-exact whole-block
@@ -3409,26 +3409,26 @@ Three structural traps in the `.pat` main-state walk beyond the towns block
 
 3. **GAME_WORLD embeds two more save-visible regions**: a 0xa00-byte blob
    at +0xe8 (+ 8 slot bytes at +0xae8, each non-0xff slot followed by a
-   0x28-byte block — `FUN_005351d0`, `this = gw+0xe8`), and the **inline
-   16 x 0x2c slot-object array at +0xb10** (`FUN_0052bbe0` per slot:
+   0x28-byte block — `presence_read@0x5351d0`, `this = gw+0xe8`), and the **inline
+   16 x 0x2c slot-object array at +0xb10** (`expedition_town_read@0x52bbe0` per slot:
    0x1c-byte head + u16 count + count x 0x10-byte intrusive-ring entries;
    modern saves load 15 slots, ver<0x81 additionally reads-and-discards 3
    into a stack temp). The +0xb10 array is the "15-slot array +
-   tick-expiring list" `FUN_0052d7d0`'s tick callee reads —
+   tick-expiring list" `expedition_town_daily@0x52d7d0`'s tick callee reads —
    game-world-tick.md's missing data model, now located and loaded (empty
    in every shipped fixture).
 
-> 📍 `FUN_004f4100`/`FUN_004f6fa0`/`FUN_004f6240`/`FUN_00534830` (merchant),
-> `FUN_004feff0` (office), `FUN_00633730`/`FUN_00627ad0` (townext + AI
-> trader), `FUN_005351d0`, `FUN_0052bbe0`, `FUN_00533da0`. Ported:
+> 📍 `merchant_read@0x4f4100`/`merchant_core_read@0x4f6fa0`/`merchant_base_read@0x4f6240`/`known_towns_read@0x534830` (merchant),
+> `office_read@0x4feff0` (office), `town_side_save_read@0x633730`/`siege_save_read@0x627ad0` (townext + AI
+> trader), `presence_read@0x5351d0`, `expedition_town_read@0x52bbe0`, `agreement_read@0x533da0`. Ported:
 > `src/worldsave.{c,h}` (tests/test_worldsave.c, 1881 checks). Byte map:
 > `findings/save-game-format.md`.
 
 ## 93. The `.pat` AI-player block is the pirate controller: a save byte picks the class (0x1e98 vs the 12 KB 0x2f24), units chain through a save-loaded next table, and the manager keeps a pirate↔prey ship-relation table replayed as dedup-updating registrations
 
-Found porting `FUN_00611ae0` (the sixth `.pat` sub-block) — the serialized
+Found porting `battle_mgr_save_read@0x611ae0` (the sixth `.pat` sub-block) — the serialized
 state of the **Class11 manager singleton @ 0x6e55d0**, the object
-`FUN_006127c0(1)` ticks every world tick (quirk #67). The shipped fixtures
+`battle_mgr_tick@0x6127c0(1)` ticks every world tick (quirk #67). The shipped fixtures
 identify the payload: missions 6/7 + tutorial 4 each carry ONE player object
 whose units control the scenario's PIRATE ships ("Pirat 1..3",
 "Fenrizwulf", "Flotte Minna", "Herr der Winde" — owner 0xff, state 0x12),
@@ -3449,7 +3449,7 @@ quirk #91 era).
 2. **Two unit chains thread through a save-loaded table.** The player
    stores two chain heads (+0x10 / +0x65c) and an n_all-sized u16 next
    table; each unit's first payload dword (unit+0x4, via the embedded
-   `FUN_006263d0` record) is the controlled SHIP index. Chain 1 = the
+   `battle_mover_save_read@0x6263d0` record) is the controlled SHIP index. Chain 1 = the
    pirate ships; chain 2 = CAPTURED merchant prizes (mission 7: ship 137
    "Grote Marie", owner merchant 32, state 0x14). A unit's armament class
    (unit+0x13c) is DERIVED on load from the live SHIPS array's 0x18
@@ -3459,16 +3459,16 @@ quirk #91 era).
 
 3. **The manager's +0xc30 table is replayed, not bulk-loaded** (ver >
    0x32): the save stores key → {u32 value, u8 flag} lists, and retail
-   re-inserts each pair through `FUN_00612a20`, which UPDATES the flag in
+   re-inserts each pair through `battle_mgr_note_pair@0x612a20`, which UPDATES the flag in
    place when the value is already present (growth: keys in 100-slot
    granules, lists in 10s). Mission 7 carries symmetric pirate↔prey ship
    links there (96/98 ↔ 136, flag 0xf5) — a ship-relation matrix.
 
-> 📍 `FUN_00611ae0` @ 0x611ae0 (call site 0x54a1a3, ecx = 0x6e55d0);
-> ctors `FUN_00603a70`/`FUN_00618f10`; deserializers `FUN_00604600`
-> (base) / `FUN_005fbf30` (extended prefix); unit `FUN_0061a880` +
-> `FUN_006263d0`; route `FUN_00602ef0` (ctor `FUN_00602a90`); regs
-> `FUN_00612a20`. Ported: `worldsave_aiplayers_read`
+> 📍 `battle_mgr_save_read@0x611ae0` (call site 0x54a1a3, ecx = 0x6e55d0);
+> ctors `battle_ctor@0x603a70`/`unit_set_ctor@0x618f10`; deserializers `battle_save_read@0x604600`
+> (base) / `battle_town_save_read@0x5fbf30` (extended prefix); unit `battle_unit_save_read@0x61a880` +
+> `battle_mover_save_read@0x6263d0`; route `battle_shot_save_read@0x602ef0` (ctor `battle_shot_ctor@0x602a90`); regs
+> `battle_mgr_note_pair@0x612a20`. Ported: `worldsave_aiplayers_read`
 > (`src/worldsave.{c,h}`; tests/test_worldsave.c). Full map:
 > `findings/save-game-format.md`.
 
@@ -3495,12 +3495,12 @@ view keeps the object alive throughout (rd-battle-manual, ships-convoys.md).
 
 ## 94. The last `.pat` sub-block is the NAMES block — 40 town names retail reads PAST, three 20-slot custom lists with a 0x17-char write clamp, and a christened-ship pool whose offset table is REBUILT on load; the final 0xAFFE is the file's last dword
 
-Found closing `FUN_00549f40` (the seventh sub-block, `FUN_00511e30` — the
+Found closing `save_state_read@0x549f40` (the seventh sub-block, `names_read@0x511e30` — the
 name-table singleton @ 0x6ddaa0):
 
 1. **The save's 40 town-name strings are dead data**: retail walks past
    them and re-derives the per-town global name pointers
-   (`DAT_006dd960`/`DAT_006dda00`) from the ASSET name pool through the
+   (`0x6dd960`/`0x6dda00`) from the ASSET name pool through the
    quirk-#91 slot→id table — the same read-past-never-store pattern as
    the gw+0xe4 node blobs.
 2. **The three '#'-terminated custom-name lists** land in the singleton's
@@ -3512,36 +3512,36 @@ name-table singleton @ 0x6ddaa0):
    1..3", "Seegurke", "Altes Fass"…) extends the name-id space
    (+0xdc = count+0x20) and its offset table is NOT saved — retail
    rebuilds it by walking the NULs (offsets[0]=0, table[count]=size).
-   The post-block `FUN_005131b0` resolver then re-canonicalizes every
+   The post-block `names_extra_read@0x5131b0` resolver then re-canonicalizes every
    ship's name-id against the pools, with a hardcoded legacy remap for
    ids 300/0x12d/0x12e/0x12f ("Adler der See"→2, "Altes Fass"→9,
    "Willeharm"→0x124, "Sturmwind"→0x107, "Windgurke"→0x125,
    "Klabauter"→0x88, "Seepott"→0xe1, "Susanna"→0x108 …) — patch-era
    compatibility baked into the loader.
-4. After the names block `FUN_00549f40` reads ONE more discarded marker
+4. After the names block `save_state_read@0x549f40` reads ONE more discarded marker
    dword and returns — and that 0xAFFE is byte-exactly the LAST dword of
    every decompressed `.pat` (12/12 fixtures): the main state has no
    trailing slack at all.
 
-> 📍 `FUN_00511e30` @ 0x511e30 (ecx = 0x6ddaa0 at the 0x54a1c8 call
-> site); resolver `FUN_005131b0` + generator `FUN_00512d40`; merchant
-> name-pointer pass `FUN_004f6420`/`FUN_004f6450`; post-load bring-ups
-> `FUN_005048c0`/`FUN_004d60b0` (cursor-neutral, unported). Ported:
+> 📍 `names_read@0x511e30` (ecx = 0x6ddaa0 at the 0x54a1c8 call
+> site); resolver `names_extra_read@0x5131b0` + generator `names_make_tavern@0x512d40`; merchant
+> name-pointer pass `merchant_first_name@0x4f6420`/`merchant_surname@0x4f6450`; post-load bring-ups
+> `ships_after_load@0x5048c0`/`route_pool_relink_ships@0x4d60b0` (cursor-neutral, unported). Ported:
 > `worldsave_names_read` (`src/worldsave.{c,h}`). Map:
 > `findings/save-game-format.md`.
 
 ## 95. The `.pst`'s "length bias" is a version check in disguise (leading dword + 0x50020000 == 0xb → the file starts `0b 00 fe af`), pre-0xb payloads are silently DISCARDED, and the live markers are the double-monkey 0xAFFEAFFE
 
-Found porting `FUN_0054da60` (the `.pst` second half — the serialized
+Found porting `stats_read@0x54da60` (the `.pst` second half — the serialized
 daily-merchant-walk / logbook singleton @ 0x6dfc90, quirk #61's
-`FUN_0054de90` consumer):
+`stats_daily@0x54de90` consumer):
 
-1. **pm108's ".pst length bias" decoded**: `FUN_0054da60` adds
+1. **pm108's ".pst length bias" decoded**: `stats_read@0x54da60` adds
    `0x50020000` to the stream's first dword and requires 0xb — so a valid
    live `.pst` begins `0b 00 fe af`: the same 0xAFFE writer sentinel
    (quirk #92) sitting over a u16 version field. Retail 1.51 writes 0xb.
 2. **Legacy versions are thrown away, not migrated**: anything != 0xb
-   takes `FUN_0054ddf0` — free every list and record, zero the header,
+   takes `stats_reset@0x54ddf0` — free every list and record, zero the header,
    never touch the payload. All five shipped tutorial members are v8, so
    retail loads the tutorials with an EMPTY logbook/news state; their
    `.pst` payload bytes are dead data on 1.51.
@@ -3559,23 +3559,23 @@ daily-merchant-walk / logbook singleton @ 0x6dfc90, quirk #61's
    blocks) + `AUTO.pst` (the only v0xb source). Both wired as optional
    content-agnostic test fixtures.
 
-> 📍 `FUN_0054da60` @ 0x54da60 (ecx = 0x6dfc90 @ 0x547b27); legacy reset
-> `FUN_0054ddf0`; list reader `FUN_0054d100`; record reader
-> `FUN_0054ccc0` + `FUN_0054c500` (0x6c memcpy); ctors `FUN_0054ca20`/
-> `FUN_0054d010`. Ported: `worldsave_pst_read` (`src/worldsave.{c,h}`).
+> 📍 `stats_read@0x54da60` (ecx = 0x6dfc90 @ 0x547b27); legacy reset
+> `stats_reset@0x54ddf0`; list reader `stats_town_list_read@0x54d100`; record reader
+> `stats_merchant_read@0x54ccc0` + `stats_entry_read@0x54c500` (0x6c memcpy); ctors `stats_merchant_init@0x54ca20`/
+> `stats_town_node_init@0x54d010`. Ported: `worldsave_pst_read` (`src/worldsave.{c,h}`).
 > Map: `findings/save-game-format.md`.
 
 ## 96. The daily economy tick is an office→merchant income pipe with a shared town/office `+0x2c6` that means different things per record type, a town timestamp packed into a field's high 3 bytes, and a monthly standing-decay float distinct from the trade favour
 
-`FUN_005315c0` (the case-0 once/day callee, quirk #63) + its cluster
-(`FUN_0052a020`/`00500820`/`005006f0`/`00529f90`/`004f9220`) — the daily
+`game_world_daily_economy@0x5315c0` (the case-0 once/day callee, quirk #63) + its cluster
+(`town_monthly_update@0x52a020`/`00500820`/`005006f0`/`00529f90`/`004f9220`) — the daily
 town/office economic tick, now fully RE'd and ported
 (`src/econ_tick.{c,h}`, `game-world-tick.md`). Four load-bearing subtleties
 a naive port gets wrong:
 
 1. **`+0x2c6` is polymorphic across the shared storage struct.** Town and
    office records share the leading `0x2c0` storage layout, but past it they
-   diverge — and `FUN_00500820` reads BOTH in one expression: `office+0x2c6`
+   diverge — and `office_daily_wages@0x500820` reads BOTH in one expression: `office+0x2c6`
    is a **byte town-index** (`towns[office+0x2c6]`), while the town it lands
    on has a **u16 per-unit rate** at *its own* `+0x2c6`. Same offset, two
    widths, two meanings. The daily office income is
@@ -3585,7 +3585,7 @@ a naive port gets wrong:
 
 2. **A town timestamp lives in a field's high 3 bytes; its low byte is
    reused as a weight — and the low byte is INCLUDED in the window
-   compare.** `FUN_00529f90`'s category-2 branch maintains a ~84-day
+   compare.** `town_ledger_add@0x529f90`'s category-2 branch maintains a ~84-day
    (`0x5400`-tick) windowed sum `town+0x6f4`, resetting when
    `tick > town+0x6f8 + 0x5400`. But `town+0x6f8` is packed: high 3 bytes =
    the last-update tick (day resolution — the low byte is the intra-day
@@ -3595,7 +3595,7 @@ a naive port gets wrong:
    compare uses the FULL dword, so the weight byte perturbs the boundary by
    up to 255 ticks (< 1 day) — faithful ports must keep it in the compare.
 
-3. **`FUN_004f9220` decays a DIFFERENT per-town float than the trade
+3. **`merchant_decay_mayor_standing@0x4f9220` decays a DIFFERENT per-town float than the trade
    favour.** It writes `merchant + 0x120 + town*0xc` (a float, minus 10.0
    for amount ≥ 1e6 else `amount*0.0001`); `trade_book.md`'s trade FAVOUR is
    `merchant + 0x124 + town*0xc` — the very next dword. The per-(merchant,
@@ -3604,7 +3604,7 @@ a naive port gets wrong:
    Don't conflate them.
 
 4. **Ghidra elides every `__thiscall` `this`-setup in the driver**, and the
-   weekly-office callee `FUN_005006f0` calls `FUN_00529f90` with
+   weekly-office callee `office_weekly@0x5006f0` calls `town_ledger_add@0x529f90` with
    `this = towns[office+0x2c6]` (the office's TOWN, not the office) — the
    ledger it writes (`+0x700`/`+0x704`/`+0x6f4`/`+0x6f8`) is town-resident.
    Only a byte-level read (not the decompile) shows the receiver.
@@ -3618,17 +3618,17 @@ Host-tested `tests/test_econ_tick.c` (49 checks, incl. the live
 missav\1.pat: 1480 gold/day of office income across 24 towns / 64 offices /
 37 merchants).
 
-> 📍 `FUN_005315c0` @ 0x5315c0 (driver) → `FUN_0052a020` @ 0x52a020 (monthly
-> town) / `FUN_00500820` @ 0x500820 (daily office) / `FUN_005006f0` @
-> 0x5006f0 (weekly office) / `FUN_00529f90` @ 0x529f90 (town ledger) /
-> `FUN_004f9220` @ 0x4f9220 (favour decay). Port: `src/econ_tick.{c,h}`.
+> 📍 `game_world_daily_economy@0x5315c0` (driver) → `town_monthly_update@0x52a020` (monthly
+> town) / `office_daily_wages@0x500820` (daily office) / `office_weekly@0x5006f0` @
+> 0x5006f0 (weekly office) / `town_ledger_add@0x529f90` (town ledger) /
+> `merchant_decay_mayor_standing@0x4f9220` (favour decay). Port: `src/econ_tick.{c,h}`.
 > Map: `findings/game-world-tick.md`. GAME_WORLD offsets: quirk #63.
 
 ## 97. The daily office-presence tracker's 8 buffers are heap pointers NOT in the save image, its distance-decay tops one above its own saturation ceiling, and its "free slot" test is `≥ merchant_count` (not `== 0xff`)
 
-`FUN_00535450` (the case-0 once/day callee, quirk #64) + its saturation
-helper `FUN_00535630` (quirk #65) + the accessors `FUN_00531b70`
-(town-distance matrix) / `FUN_00530400` (offices) — the per-player merchant
+`presence_daily@0x535450` (the case-0 once/day callee, quirk #64) + its saturation
+helper `presence_decay_town@0x535630` (quirk #65) + the accessors `town_distance@0x531b70`
+(town-distance matrix) / `office_at@0x530400` (offices) — the per-player merchant
 office-presence tracker, now RE'd and ported (`src/mtrack.{c,h}`,
 `game-world-tick.md`). It maintains, per tracked merchant, a per-town
 "consecutive days with no office in this town" byte counter, plus a 40-town
@@ -3641,7 +3641,7 @@ office-presence tracker, now RE'd and ported (`src/mtrack.{c,h}`,
    point to are saved **out-of-band**, one per non-`0xff` slot (`worldsave.c`
    `blk28[]`). So a port can't walk the buffers through the image — it must
    inline them (`slot_buf[8][0x28]`) and key each to `slot_index[i]`.
-   Retail's `malloc`(`FUN_0064f7b9`)/`free`(`FUN_0064f7e2`) then collapse to
+   Retail's `malloc`(`0x64f7b9`)/`free`(`0x64f7e2`) then collapse to
    "set the index sentinel" + "`memset(0x0f)` on reclaim" (a fixed array
    can't OOM, so the malloc-fail branch is dead) — behavior-identical.
 
@@ -3653,7 +3653,7 @@ office-presence tracker, now RE'd and ported (`src/mtrack.{c,h}`,
    encoded-subfield normalization; drop it and the ring stores stale bits.
 
 3. **The distance-decay tops at 16, one ABOVE the 15 saturation ceiling.**
-   `FUN_00535630` pulls each town's counter toward `(dist>>4)+1` (1..16) for
+   `presence_decay_town@0x535630` pulls each town's counter toward `(dist>>4)+1` (1..16) for
    towns near a present office, and clamps absent towns to 15. Since a
    missing/out-of-range matrix cell returns `0xff` → decayed `= 16`, and 16
    never beats the 15 clamp, the whole NULL/absent-matrix path degrades
@@ -3666,9 +3666,9 @@ office-presence tracker, now RE'd and ported (`src/mtrack.{c,h}`,
    The `0xff` empty-sentinel works only because `merchant_count ≤ 255`
    (`0xff` always compares ≥ it); the same predicate also reclaims a slot
    whose merchant index went stale past the count. And (quirk #65) Ghidra
-   elides the call-site `this`-reload before `FUN_00535630` — a provably dead
+   elides the call-site `this`-reload before `presence_decay_town@0x535630` — a provably dead
    `mov ecx,[esp+0x10]` the callee overwrites immediately; only a byte-level
-   read shows `FUN_00535630` is a plain 1-arg free function, not a method.
+   read shows `presence_decay_town@0x535630` is a plain 1-arg free function, not a method.
 
 Same unblock as quirk #96: the save-load campaign loads every input (the
 SUBOBJ image, the `blk28[]` buffers, and the `GAME_WORLD+0x6c` matrix), so
@@ -3677,19 +3677,19 @@ checks) — at mission-1 start exactly one merchant is active (the player,
 `merchant+8 == 0`), tracked with its office-towns reading 0 and every other
 town > 0.
 
-> 📍 `FUN_00535450` @ 0x535450 (driver) / `FUN_00535630` @ 0x535630
-> (saturate) / `FUN_00531b70` @ 0x531b70 (matrix) / `FUN_00530400` @
+> 📍 `presence_daily@0x535450` (driver) / `presence_decay_town@0x535630`
+> (saturate) / `town_distance@0x531b70` (matrix) / `office_at@0x530400` @
 > 0x530400 (offices). Port: `src/mtrack.{c,h}`, plumbing in
 > `src/worldstate.{c,h}`. Map: `findings/game-world-tick.md`. GAME_WORLD
 > offsets: quirks #63/#64.
 
 ## 98. MSVC6 `std::string` has a never-initialized allocator byte, and the ini cache's copy constructor copies it from stack temporaries — system-DLL stack garbage lands in ~150 heap records
 
-The game's own ini reader (`FUN_004be680`, scripts/*.ini through the CPR
+The game's own ini reader (`ini_parse_file@0x4be680`, scripts/*.ini through the CPR
 archive) caches sections and keys as `std::map` nodes of MSVC6
 `basic_string`s. A `basic_string` is `{allocator (1 byte, padded to 4),
 _Ptr, _Len, _Res}`; nothing ever initializes the allocator byte, and the
-node copy constructor `FUN_004c0640` copies it verbatim
+node copy constructor `std_pair_string_ctor@0x4c0640` copies it verbatim
 (`*(_BYTE *)a1 = *(_BYTE *)a2`). Its source is a stack temporary — so each
 node carries whatever byte an earlier call left at that stack slot. When
 that earlier call was into DirectDraw / user32 / D3D9, the value differs per
@@ -3702,8 +3702,8 @@ function of system-DLL internals. rhost neutralizes it at the root
 every external call runs on a separate system stack, so retail's stack only
 ever holds retail's own data.
 
-> 📍 `FUN_004c0640` @ 0x4c0640 (the copy, `++refcnt` at 0x4c067b),
-> `FUN_004be680` @ 0x4be680 (the parser). Evidence: `rhost.py det` dumps,
+> 📍 `std_pair_string_ctor@0x4c0640` (the copy, `++refcnt` at 0x4c067b),
+> `ini_parse_file@0x4be680` (the parser). Evidence: `rhost.py det` dumps,
 > 2026-10-23 (findings/in-process-retail-host.md §4).
 
 ## 99. MFC's handle maps hash the raw HWND / HMENU / HDC value, so their bucket layout is a function of the window session
@@ -3752,34 +3752,34 @@ DEVMODEA overwrites the return address.
 
 ## 101. Retail probes the SGL renderer and FreeLibrary()s it before loading it for real — `ddraw_Dll.dll` goes through a full DETACH and a fresh image
 
-`FUN_004bc010` (the gl.cfg / renderer check in InitInstance 0x463240)
+`sgl_load_settings@0x4bc010` (the gl.cfg / renderer check in InitInstance 0x463240)
 LoadLibraryA("ddraw_dll.dll"), resolves the 180 `sgl_*` slots
-(`FUN_004bad00`), queries the hardware, calls `sgl_ShotDown` (slot
-0x6da884) and `FreeLibrary` (`FUN_004bae80`); `sgl_boot_hardware`
+(`sgl_load@0x4bad00`), queries the hardware, calls `sgl_ShotDown` (slot
+0x6da884) and `FreeLibrary` (`sgl_unload@0x4bae80`); `sgl_boot_hardware`
 (0x4bc680) then loads it again. On Windows the second load is a fresh image
 (the first's static constructors / destructors ran): a host that keeps the
 DLL mapped across that FreeLibrary hands the second boot torn-down
 `.data` (an AV in an SGL list insert, 0x501c243). rhost refcounts its
 hand-mapped game DLLs and detaches + re-maps at zero, as Windows does.
 
-> 📍 `FUN_004bad00` / `FUN_004bae80` / `FUN_004bc010` / `FUN_004bc680`.
+> 📍 `sgl_load@0x4bad00` / `sgl_unload@0x4bae80` / `sgl_load_settings@0x4bc010` / `sgl_boot_hardware@0x4bc680`.
 
 ## 102. The frame limiter sleeps the rest of a 20 ms slice (50 fps), and the only live worker thread is a 5 s music fade-out that busy-polls timeGetTime
 
-`frame_limiter` `FUN_004bd180` (per main-loop body 0x4b8a40): elapsed =
+`frame_limiter` `frame_limiter@0x4bd180` (per main-loop body 0x4b8a40): elapsed =
 timeGetTime - base; if the frame took < 20 ms it `Sleep(20 - took)`, else
 `Sleep(1)`; `var_total_ms` accumulates the deltas. So on a fast machine the
 game runs at exactly 50 frames per second of wall time, and a virtual clock
 that advances only in Sleep() runs it at exactly 50 frames per virtual
 second.
 
-The one worker thread that runs in single-player is `FUN_00442090`
-(AfxBeginThread from `FUN_004429d0`, called by the load-game / new-game /
+The one worker thread that runs in single-player is `sound_mgr_fade_thread@0x442090`
+(AfxBeginThread from `sound_mgr_start_fade@0x4429d0`, called by the load-game / new-game /
 mission-load paths): it ramps the current music stream's volume down over
 5000 ms by busy-polling timeGetTime, then pauses + closes the stream and
 clears the music object's stream (+0x08) and thread (+0x120) fields. With a
 real thread, the frame on which those fields clear is OS scheduling. The
-network threads (`FUN_0054a980` / `0054b230`) run only in multiplayer; the
+network threads (`net_thread_main@0x54a980` / `0054b230`) run only in multiplayer; the
 SGL's and VTO.dll's `CWinThread` code is dead.
 
 > 📍 0x4bd180, 0x442090, 0x4429d0. rhost: fibers stepped at main's Sleep
@@ -3787,7 +3787,7 @@ SGL's and VTO.dll's `CWinThread` code is dead.
 
 ## 103. The trade price functions round to float32 at every stack spill; under the port's `-std=c11` an `f` literal is NOT a float32 on x87
 
-Read instruction by instruction (`FUN_0052e1d0` sell / `FUN_0052e430` buy;
+Read instruction by instruction (`price_sell@0x52e1d0` sell / `price_buy@0x52e430` buy;
 quirks #79/#80 have the model): per band the slope, the intercept, the
 segment-midpoint multiplier and the running area are each `fstp`'d to a
 dword stack slot (float32), the arithmetic between spills runs at retail's
@@ -3820,14 +3820,14 @@ MSVC6 rounds an x87 value only where it stores it, and the width of that store d
 function to function. Four sibling "running average price" folds show it (opcode bytes:
 `tools/analyze/x87_ops.py`):
 
-- `FUN_00517fe0` (ship add-cargo, total cost) and `FUN_005007a0` (office add-cargo): every
+- `ship_add_cargo@0x517fe0` (ship add-cargo, total cost) and `office_add_cargo@0x5007a0` (office add-cargo): every
   intermediate is `fstp m64`, so the arithmetic is effectively double and only the final average
   rounds to float32;
-- `FUN_005180c0` (ship stow-cargo, per-unit price): both ints are spilled `fstp m32`, and the
+- `ship_stow_cargo@0x5180c0` (ship stow-cargo, per-unit price): both ints are spilled `fstp m32`, and the
   weighted sum is stored INTO the record's average (float32) before
   `avg = f32(avg / f32(total))` — two float32 roundings;
-- `FUN_004ff6f0` (office stow-cargo): an m32 amount, then m64 partial sums;
-- `FUN_004f9220` (favour decay): m32 constants `10.0f` / `0.0001f`, and an m32 spill of the
+- `office_stow_cargo@0x4ff6f0` (office stow-cargo): an m32 amount, then m64 partial sums;
+- `merchant_decay_mayor_standing@0x4f9220` (favour decay): m32 constants `10.0f` / `0.0001f`, and an m32 spill of the
   amount.
 
 A port that writes any of these as one C expression is off by an ulp on 2–23% of inputs, under
@@ -3840,20 +3840,20 @@ and mirror them.
 
 ## 105. Retail reads uninitialized heap: the building-interior scene's mode `+0x1d30` is never initialized — on rhost's recycled heap the first building click wrote through a NULL frame array
 
-The building-interior scene object (per frame `FUN_005c94f0`; init `FUN_005c9d90` sets the mode from
+The building-interior scene object (per frame `ui_church_tick@0x5c94f0`; init `ui_church_set_page@0x5c9d90` sets the mode from
 its argument) has no constructor write to its mode dword `+0x1d30`. It is only written by init, by the
 close path (`0x5c94ac`: -1) and by two mode switches (`0x5cb08c`: 4, `0x5cb7a3`: 5). On a building's
-first frame, `FUN_005c94f0` checks `mode > 0` together with the animations option (settings `+0x16c`,
+first frame, `ui_church_tick@0x5c94f0` checks `mode > 0` together with the animations option (settings `+0x16c`,
 copied to `dword_6CC3E8+0x24`). If both hold, it plays the interior animation through the shared
-animation object `dword_6CC7F4` (ctor `FUN_0046afb0`: frame array `+4` = NULL, kind `+0x38` = 0xFF).
-Its idle path calls the frame loader `FUN_0046b110(kind 8)` directly, assuming the allocator
-`FUN_0046b710` ran in init. With a garbage mode, init never ran, and the loader stores the frame
+animation object `dword_6CC7F4` (ctor `building_animation_ctor@0x46afb0`: frame array `+4` = NULL, kind `+0x38` = 0xFF).
+Its idle path calls the frame loader `building_anim_load_frames@0x46b110(kind 8)` directly, assuming the allocator
+`building_anim_start@0x46b710` ran in init. With a garbage mode, init never ran, and the loader stores the frame
 through NULL: AV at `0x46b49d`.
 
 On the owner's Windows heap the field reads <= 0 (the game works). On rhost's arena (LIFO size-class
 reuse) the block's previous owner (`0x54f442`, frame 332 of new-game setup) had left a heap pointer
 there, so the owner's first `record` (campaign start, Lübeck, 13 May 1300, a click on the church)
-crashed. Separately, `FUN_005cbf30` frees the frames (`FUN_0046b0c0`) without resetting the kind
+crashed. Separately, `ui_tavern_free_graphics@0x5cbf30` frees the frames (`building_anim_free@0x46b0c0`) without resetting the kind
 (the other release site `0x5cd4f8` sets 0xFF): a second latent path to the same NULL store.
 
 rhost: uninit-fix (OpenSummoners' site D) zeroes every block retail is handed: the rh_heap arena
@@ -3886,7 +3886,7 @@ fld`) it still mismatched 264,187 / 1M (amounts past 2^24). Both together: 0 mis
 
 `ships_free_507FB0` unlinks a dying entity from the port list, else the sea list, else the per-town ship lists
 (town `+0x81c`, then `+0x81e`, town by town until one held it). The town loop starts at a local that the
-FLEET-owner branch (owner ≥ the merchant count: `FUN_00515f00` over the five slot chains) leaves at 5 — the slot
+FLEET-owner branch (owner ≥ the merchant count: `pirate_fleet_remove_ship@0x515f00` over the five slot chains) leaves at 5 — the slot
 loop counts a different register down and sets the local to 5 at entry. So a fleet ship moored in towns 0..4 is never
 unlinked from that town's list (its record goes onto the free list while still linked). Merchant-owned ships scan from
 town 0. Two more retail details of the destructor: the double-free check walks the MAIN free list (+0xe2) only — an
@@ -3902,15 +3902,15 @@ unlinks the ship, so `*cursor` already names the next one. Two cases neither unl
 a port flagged 0x4000200 (ice / blockade) with no autoroute (or 0x4000000) — route freed, `+0x37` := town, `+0x39` :=
 0xff, status 0xf — and the sinking marks (status 0xa / 0xb / 0x16 → 0x11, counter kept). So the same entity runs again
 at once: the held ship goes through `ship_move_step` a second time (townless now), the sinking ship is processed as a
-wreck in the same tick. Likewise a chase step `FUN_0050b030` that intervened leaves the cursor in place. rd-winter-ice
+wreck in the same tick. Likewise a chase step `convoy_follow_step@0x50b030` that intervened leaves the cursor in place. rd-winter-ice
 (Ladoga closed by ice, a ship parked on its approach point) shows the held state.
 
 > 📍 `src/ships.c` sea_walk; asm 0x506cc3 (the only `lea ebx,[esi+6]`), 0x506e96 / 0x5070cf (no cursor move).
 
 ## 109. The statistics history averages raw float BITS as integers, and never divides two float sums
 
-The daily statistics roll's 112-byte merchant entries (`FUN_0054c520` capture, `FUN_0054c810` add, `FUN_0054c940`
-average — docs/findings/game-world-tick.md §"FUN_0054de90"): three fields are copied from the merchant as raw float bits
+The daily statistics roll's 112-byte merchant entries (`stats_entry_capture@0x54c520` capture, `stats_entry_add@0x54c810` add, `stats_entry_average@0x54c940`
+average — docs/findings/game-world-tick.md §"stats_daily@0x54de90"): three fields are copied from the merchant as raw float bits
 (+0x08 ← merchant +0x484, +0x50 ← +0x470, +0x60 ← +0x474) and then summed as 32-bit INTEGERS and averaged with `idiv`
 (+0x50) / `div` (+0x60) — the week / month / year values of those fields are meaningless bit soup. +0x14 / +0x18
 (floats from +0x49c / +0x4a0) are summed as floats but the average never divides them: weekly / monthly entries hold
@@ -3922,14 +3922,14 @@ below retail's 0x3ce147af, which surfaced as 1-ulp divergences in 9 of 3,219 sha
 
 ## 110. A save → load cycle is not the identity: cargo is rounded DOWN to whole units, and four other fields change
 
-The save writer (`FUN_00549cc0` tree, src/worldwrite.c) serializes memory verbatim, but retail's loader re-derives
+The save writer (`save_state_write@0x549cc0` tree, src/worldwrite.c) serializes memory verbatim, but retail's loader re-derives
 fields after reading them, so a reloaded game differs from the one that was saved:
-- **ship cargo**: the loader's reweigh (`FUN_005182b0`, per live ship) does `amt -= amt % unit` (2000 / 200 barrel
+- **ship cargo**: the loader's reweigh (`ship_reweigh@0x5182b0`, per live ship) does `amt -= amt % unit` (2000 / 200 barrel
   goods / 10 for the four non-economy slots) on every cargo dword +0x54.., then recomputes the cargo value +0x114.
   Partial units a ship carries are LOST on load; several of the corpus's retail-written saves carry such cargo
   (e.g. `steady`, `flying`, `battlewon`).
-- **town price thresholds** +0x4f0..+0x670: recomputed from the stock / population (`FUN_00528070`).
-- **free building slots**: bytes 0/1 (the coords) of each free-chain entry := 0xff (`FUN_0051ec10`'s walk).
+- **town price thresholds** +0x4f0..+0x670: recomputed from the stock / population (`town_update_price_thresholds@0x528070`).
+- **free building slots**: bytes 0/1 (the coords) of each free-chain entry := 0xff (`town_buildings_read@0x51ec10`'s walk).
 - **the storm registry** (SHIPS +0x20, 16 × 0xc): each entry's +0xa u16 := 0.
 - the town +0x9b4 node list and the other pushed-at-head lists reverse their order at every load.
 Pointer values also go into the file verbatim (ship +0x24 route, pending-op +0x8 blob, scheduler +0x8 / +0xc) and are
@@ -3954,7 +3954,7 @@ citizen-mayor town (score 200) and takes slot 0 of the Diet.
 
 ## 112. The Diet's candidate list gives every town candidate rank 6 or 7 by a stale register
 
-The Diet's picker `FUN_00529700` (src/career.c career_diet_candidates) writes, for each of its four candidates, a row
+The Diet's picker `diet_candidates@0x529700` (src/career.c career_diet_candidates) writes, for each of its four candidates, a row
 of display bytes (title, rank, two name bytes). For a TOWN candidate (a citizen mayor) the rank byte is
 `6 + (alderman_town == edi)` (`0x5299a3..0x5299b3`: `cmp edx, edi; setz dl; add dl, 6`) — but `edi` is not the
 candidate's town: it is whatever the merchant loop above left in it, the home town (`merchant +0x19`) of the LAST
@@ -3968,7 +3968,7 @@ town row, from `towns + 255·0x9f8` — past the 25-town array (heap bytes). Bot
 
 ## 113. After a Diet a citizen Alderman's own mayor is never shown at rank 7
 
-`FUN_00529f20` (src/career.c career_town_placeholder_ranks), run by the Diet `0x4dbbd0` on every town, resets the
+`town_reset_citizen_ranks@0x529f20` (src/career.c career_town_placeholder_ranks), run by the Diet `0x4dbbd0` on every town, resets the
 four citizen placeholders' rank bytes (town `+0x6e4..+0x6e7` := 5, 5, 4, 4) and gives the citizen mayor's slot
 i = 3 − (mayor & 3) rank 6 — or 7 when the town is the Alderman's (`+0x2c0` == `0x6de52c+2`) AND `0x6de52c+1 == i`
 (`0x529f6a..0x529f74`: the RAW Alderman byte against the slot index). A citizen Alderman's byte is the placeholder
@@ -3980,7 +3980,7 @@ bytes 0..3, which are not citizens (a merchant mayor skips the slot entirely). T
 
 ## 114. The overland route's barns are placed from an uninitialized stack point
 
-When the last round of an Alderman overland route (scheduler type 50, kind 1) is delivered, `FUN_004eafe4`
+When the last round of an Alderman overland route (scheduler type 50, kind 1) is delivered, `sched_run_alderman_mission@0x4eafe4`
 (`0x4eb52d..0x4eb5bc`) places a barn (building type 0x27) in both towns by `0x4f9c80(town+0x7a4, &x, &y, 0x27, 0, 1)`
 then `0x521900(town, 0xff, x, y, 0x27, 0)`. `x` / `y` are two dwords of the handler's own frame (`[E−0x34]`,
 `[E−0x38]`, E = the return-address slot) that nothing in `0x4eafe4` writes first. `0x4f9c80` READS them as the start

@@ -4,8 +4,8 @@
 > **2026-05-24 update**: the `back_buffer + 0x48` hypothesis from the
 > previous session was FALSIFIED via Frida — the field IS set in both
 > retail and drop-in (= the wrapper's IDirectDrawSurface7 back buffer
-> at `DAT_050889b0`).  The actual blocker was that the *active
-> clipper* never got a rect, so `FUN_05001a90` (the rasterizer's clip
+> at `0x50889b0`).  The actual blocker was that the *active
+> clipper* never got a rect, so `0x5001a90` (the rasterizer's clip
 > validator) returned 0 for every FillSolidRect and secondary's buffer
 > stayed all-zero.  See "Resolution" section below.
 > Cross-references:
@@ -44,18 +44,18 @@ that dispatch to vtables.
 | `0x0506e980`    | active *source* surface object (read by Blt-family fns)   |
 | `0x0506e984`    | active *destination* surface object — `sgl_FillSolidRect`,|
 |                 | `sgl_ClearBuffer`, `sgl_Blt_RC` all dispatch through      |
-|                 | `(*DAT_0506e984)->vtable[N]` where N varies per call      |
+|                 | `(*0x506e984)->vtable[N]` where N varies per call      |
 | `0x05080b34`    | "default" / primary surface (index 0 of the surface stack)|
 | `0x05080b38`    | "secondary" surface (alias for `-1` and `-4`)             |
 | `0x05080b3c`    | current **active screen** — set by activate path; read by |
-|                 | `FUN_0500fd10` / `FUN_0500fd20` (which returns its `+0x6c`|
+|                 | `0x500fd10` / `0x500fd20` (which returns its `+0x6c`|
 |                 | field, the "back buffer" — alias for index `-3`)          |
 | `0x05080b40`    | "default screen" sentinel (used by `sgl_DestroyActiveScreen`) |
 
 ### Object hierarchy
 
 All "surface" objects (primary, secondary, back_buffer, screen) share
-a common base class (`PTR_FUN_05050ad0`, ctor `FUN_05012e60`).  The
+a common base class (`PTR_FUN_05050ad0`, ctor `0x5012e60`).  The
 base is ~0x48 bytes and contains the pixel-buffer descriptor:
 
 | offset | type     | role                                            |
@@ -79,39 +79,39 @@ base is ~0x48 bytes and contains the pixel-buffer descriptor:
 |-------------------|-------|--------------------|-----------------------------|--------------------------------------|
 | Screen            | 0x7c  | `PTR_FUN_050512b8` | `sgl_InitScreen`            | window + display mode binding (itself a surface) |
 | Clipper / RT      | 0x70  | `PTR_FUN_05050f64` | `sgl_GetRectClipper`        | render target with its own back buf  |
-| Back buffer       | 0x254 | `PTR_FUN_05050d70` | activate-screen ctor (`FUN_050167c0`) | offscreen surface; stored at Screen+0x6c |
-| Primary (`DAT_05080b34`)  | 0x70  | `PTR_FUN_05050ca0` | global init (FUN_0501c450) via `FUN_050162d0` | "primary" surface — index 0; **slot 1+24 are `ret` stubs** |
-| Secondary (`DAT_05080b38`)| 0x48  | `PTR_FUN_05050fc8` | global init (FUN_0501c450) via `FUN_0501bf30` | "secondary" surface — alias for indices `-1` and `-4`.  Stays zeroed until **`sgl_screen::activate` calls `secondary->Resize(w, h, 0)`** (vtable slot 5). |
-| Default screen (`DAT_05080b40`) | 0x7c | `PTR_FUN_05050e78` | global init (FUN_0501c450) via `FUN_05016790` | "default" screen sentinel used by `sgl_DestroyActiveScreen` |
-| Dispatch state (`DAT_0506e960`)| 0x40 | (none — plain class) | global init via `FUN_0501d720` | holds `active_source` (+0x20) and `active_dest` (+0x24) |
+| Back buffer       | 0x254 | `PTR_FUN_05050d70` | activate-screen ctor (`0x50167c0`) | offscreen surface; stored at Screen+0x6c |
+| Primary (`0x5080b34`)  | 0x70  | `PTR_FUN_05050ca0` | global init (0x501c450) via `0x50162d0` | "primary" surface — index 0; **slot 1+24 are `ret` stubs** |
+| Secondary (`0x5080b38`)| 0x48  | `PTR_FUN_05050fc8` | global init (0x501c450) via `0x501bf30` | "secondary" surface — alias for indices `-1` and `-4`.  Stays zeroed until **`sgl_screen::activate` calls `secondary->Resize(w, h, 0)`** (vtable slot 5). |
+| Default screen (`0x5080b40`) | 0x7c | `PTR_FUN_05050e78` | global init (0x501c450) via `0x5016790` | "default" screen sentinel used by `sgl_DestroyActiveScreen` |
+| Dispatch state (`0x506e960`)| 0x40 | (none — plain class) | global init via `0x501d720` | holds `active_source` (+0x20) and `active_dest` (+0x24) |
 
 **Where the buffer comes from.**  The base ctor zeroes `+0x18` (and
 the other surface fields).  The actual pixel buffer is allocated by
-`FUN_05013800` (**"Resize"** — base-class method).  It frees any old
+`0x5013800` (**"Resize"** — base-class method).  It frees any old
 buffer, sets width/height/stride/bpp, allocates `H * stride` bytes
-via `FUN_0501d5b0`, stores the pointer at `+0x18`, and zero-fills.
+via `0x501d5b0`, stores the pointer at `+0x18`, and zero-fills.
 
-Secondary's vtable slot 5 (`FUN_0501bf60`) is a Resize *thunk*:
-clamps W and H to a minimum of 0x20, calls `FUN_05013800` only if
+Secondary's vtable slot 5 (`0x501bf60`) is a Resize *thunk*:
+clamps W and H to a minimum of 0x20, calls `0x5013800` only if
 dimensions changed, returns 1.
 
 **The buffer is plugged in via screen activate.**  `sgl_screen::
-activate` (vtable slot 51 = `FUN_05024cb0`) is called by
+activate` (vtable slot 51 = `0x5024cb0`) is called by
 `sgl_InitScreen` near the end.  Among many other things it:
 
 1. Resolves the screen's own dimensions (`GetClientRect` in
    windowed mode, or from saved width/height fields in fullscreen).
-2. Calls `FUN_05026000(screen->back_buffer + 0x50, w, h)` — passes
+2. Calls `0x5026000(screen->back_buffer + 0x50, w, h)` — passes
    dimensions to the back-buffer's clipper-state sub-object.
 3. Calls `secondary->vtable[5](w, h, 0)` — **THE allocation site
    for secondary's pixel buffer**.  After this, secondary has a
    real `w * h * 4` byte buffer, width/height/stride/bpp all set,
    so subsequent `set_dest(secondary)` succeeds.
-4. Calls `FUN_05002c40(&local, DAT_050889ac)` to copy a buffer
-   descriptor from the global `DAT_050889ac` into the **screen
+4. Calls `0x5002c40(&local, 0x50889ac)` to copy a buffer
+   descriptor from the global `0x50889ac` into the **screen
    object's own** base-surface fields (+0x18..+0x28).  So the
    screen is *itself* a usable surface, backed by whatever the
-   wrapper DDRAW set up at `DAT_050889ac`.
+   wrapper DDRAW set up at `0x50889ac`.
 
 ### How `sgl_FillSolidRect` actually reaches pixels (corrected)
 
@@ -120,7 +120,7 @@ secondary's vtable handled the draws.  That's correct in detail but
 the *mechanism* is different from what was assumed:
 
 - `sgl_SetRenderDest(-1)` → `sgl_dispatch::set_dest(secondary)`
-  (`FUN_0501dbf0`).  This calls `secondary->vtable[1](0, 2)` —
+  (`0x501dbf0`).  This calls `secondary->vtable[1](0, 2)` —
   "AcquireAsDest".  On first call after activate, secondary has just
   been resized so width/height/bpp/buffer are all non-zero, the
   acquire returns 1, and `active_dest = secondary` sticks.
@@ -133,36 +133,36 @@ the *mechanism* is different from what was assumed:
   no-ops** — this was the original black-screen hypothesis.
 
 - `sgl_FillSolidRect(x, y, w, h)` → `active_dest->vtable[24](x, y, w, h)`.
-  Secondary's slot 24 (`FUN_05015330`) is a clipping wrapper:
-  stashes `this->[0x18]` (buffer base) to `DAT_0508d028` and
-  `this->[0x28]` (stride) to `DAT_0508d030`, validates clip via
-  `FUN_05001a90`, then loops calling `this->vtable[23]` (the
+  Secondary's slot 24 (`0x5015330`) is a clipping wrapper:
+  stashes `this->[0x18]` (buffer base) to `0x508d028` and
+  `this->[0x28]` (stride) to `0x508d030`, validates clip via
+  `0x5001a90`, then loops calling `this->vtable[23]` (the
   per-rect raw fill).
 
-- Secondary's slot 23 (`FUN_050152c0`) is the raw fill: stashes
-  the rect into more globals (`DAT_05063de0..ec`) then calls
-  `FUN_050921fb(stride_remainder, clip_left)` — the **actual
-  rasterizer**.  FUN_050921fb writes pixels at
+- Secondary's slot 23 (`0x50152c0`) is the raw fill: stashes
+  the rect into more globals (`0x5063de0..ec`) then calls
+  `0x50921fb(stride_remainder, clip_left)` — the **actual
+  rasterizer**.  0x50921fb writes pixels at
   `base + y*stride + x*4` directly into the buffer set by
-  `DAT_0508d028` (i.e. secondary's `+0x18`).
+  `0x508d028` (i.e. secondary's `+0x18`).
 
-  Branches on `DAT_0508d085` (= primary's `+0x37`, copied in by
+  Branches on `0x508d085` (= primary's `+0x37`, copied in by
   slot 24): 2 = modulate-by-color, 3 = additive-add, others (TBD)
   for other blend modes.
 
-- Secondary's slot 19 (`FUN_05014f50`) is Blt_RC.  Gets the active
-  *source* (`DAT_0506e980`) → calls source->vtable[3] with an
-  `AIM_IMAGE` to read pixel data, then loops `FUN_05014d80(this,
+- Secondary's slot 19 (`0x5014f50`) is Blt_RC.  Gets the active
+  *source* (`0x506e980`) → calls source->vtable[3] with an
+  `AIM_IMAGE` to read pixel data, then loops `0x5014d80(this,
   ...)` — the software blit worker — with the rect clipped by
-  `DAT_0506e314..320` (the active clip-rect globals set by slot 24
-  / `FUN_05001a90`).
+  `0x506e314..320` (the active clip-rect globals set by slot 24
+  / `0x5001a90`).
 
-- Secondary's slot 25 (`FUN_05015440`) is ClearBuffer: just
+- Secondary's slot 25 (`0x5015440`) is ClearBuffer: just
   saves/clears blend mode + 2D clip, then re-enters its own slot 24
   with `(0, 0, this->width, this->height)`.
 
 So the per-frame `sgl_ClearBuffer` + `sgl_FillSolidRect` calls hit
-secondary's raw rasterizer FUN_050921fb writing into secondary's
+secondary's raw rasterizer 0x50921fb writing into secondary's
 `+0x18` buffer — that's where our drop-in's draws land.  The
 end-of-frame `Blt_RC` composites secondary → screen back_buffer
 (see §"End-of-frame composite", TBD).
@@ -170,11 +170,11 @@ end-of-frame `Blt_RC` composites secondary → screen back_buffer
 Screen + Clipper sizes match retail's allocation pattern; the back
 buffer is the largest single allocation in the SGL surface graph.
 
-### `DAT_0506e984` writer (resolved)
+### `0x506e984` writer (resolved)
 
 The "0 writes / 100+ reads" mystery from the previous note: writes
 do exist, Ghidra just labeled them as `this+0x24` stores inside
-`FUN_0501dbf0` (now `sgl_dispatch::set_dest`).  The single writer is
+`0x501dbf0` (now `sgl_dispatch::set_dest`).  The single writer is
 that one function — it implements the acquire-or-fallback logic
 described above.  The decompile pseudo-C:
 
@@ -182,8 +182,8 @@ described above.  The decompile pseudo-C:
 void sgl_dispatch::set_dest(sgl_dispatch *this, surface *new_dest) {
     if (this->active_dest == new_dest) return;
     surface *saved_src = this->active_source;
-    this->active_source = primary();           // FUN_0500fcf0
-    register_on_list(this, primary());          // FUN_0501c2a0
+    this->active_source = primary();           // 0x500fcf0
+    register_on_list(this, primary());          // 0x501c2a0
     this->active_dest->vtable[2]();             // unbind OLD dest
     if ((new_dest->flags_at_0x34 & 0x20)
         || new_dest->vtable[1](0, 2) == 0) {    // acquire NEW dest
@@ -197,7 +197,7 @@ void sgl_dispatch::set_dest(sgl_dispatch *this, surface *new_dest) {
 
 ### Internal allocator
 
-`FUN_050419f6(size)` is the SGL DLL's general allocator (likely a thin
+`0x50419f6(size)` is the SGL DLL's general allocator (likely a thin
 wrapper around `HeapAlloc` / `operator new`).  Every object above goes
 through it.  Failure returns NULL — caller treats as fatal except
 where graceful degradation is documented (e.g. font-load failures).
@@ -214,12 +214,12 @@ Inside the DLL, this is a 32-byte forwarder:
 
 ```c
 void __cdecl sgl_FillSolidRect(p1, p2, p3, p4) {
-    (**(code **)(*DAT_0506e984 + 0x60))(p1, p2, p3, p4);
+    (**(code **)(*0x506e984 + 0x60))(p1, p2, p3, p4);
 }
 ```
 
 That's vtable slot `0x60/4 = 24` of whatever object is currently
-plugged into `DAT_0506e984` — the "active destination surface".
+plugged into `0x506e984` — the "active destination surface".
 
 `sgl_ClearBuffer(mode, color, depth)` does the same shape, slot
 `0x64/4 = 25`.  `sgl_Blt_RC(arg)` slot `0x4c/4 = 19`.  So our entire
@@ -245,12 +245,12 @@ Blt_RC(0)             → back_buffer::vtable[19](0)
 SwapBuffer(2)         → present
 ```
 
-`back_buffer::vtable[1]` (acquire, `FUN_05003700`) returns 1
+`back_buffer::vtable[1]` (acquire, `0x5003700`) returns 1
 unconditionally — just fills the optional out_image with
 `(buffer, _, w, h, stride)` from `this+0x18..+0x28`.  So set_dest(-3)
 **always succeeds**, no fallback to primary.
 
-`back_buffer::vtable[19]` (Blt_RC, `FUN_05003c50`) has **two
+`back_buffer::vtable[19]` (Blt_RC, `0x5003c50`) has **two
 branches** keyed on `source->flag_4` (= base class `+0x04`):
 
 - **Hardware path** (`source->flag_4 == 4`).  Calls the renderer
@@ -259,16 +259,16 @@ branches** keyed on `source->flag_4` (= base class `+0x04`):
   screen (flag_4=4) — the "compositor surfaces".
 - **Software path** (`source->flag_4 != 4`).  Used for our case,
   because **secondary has `flag_4 = 3`** (set by its ctor
-  `FUN_0501bf30`).  Body:
+  `0x501bf30`).  Body:
 
   ```c
   AIM_INIT(local_64);
-  if (FUN_05003660(this)) {          // lock dest pixels via this+0x48 (renderer)
-      FUN_05004090(source, local_64);     // get source pixel descriptor
-      FUN_05004090(this,   auStack_38);   // get dest   pixel descriptor
+  if (0x5003660(this)) {          // lock dest pixels via this+0x48 (renderer)
+      0x5004090(source, local_64);     // get source pixel descriptor
+      0x5004090(this,   auStack_38);   // get dest   pixel descriptor
       do {
-          FUN_05004120(this, clip_left, clip_top, ..., local_64); // SOFTWARE blit
-      } while (FUN_050019f0());
+          0x5004120(this, clip_left, clip_top, ..., local_64); // SOFTWARE blit
+      } while (0x50019f0());
       this+0x48->vtable[32](0);     // unlock dest
       this+0x18 = NULL;             // invalidate cached lock
       this+0x28 = NULL;
@@ -276,9 +276,9 @@ branches** keyed on `source->flag_4` (= base class `+0x04`):
   AIM_FREE(local_64);
   ```
 
-  The lock/unlock pair (`FUN_05003660` + `this+0x48->vtable[32]`)
+  The lock/unlock pair (`0x5003660` + `this+0x48->vtable[32]`)
   acquires the underlying DDraw / D3D9 surface for CPU write, copies
-  pixels via `FUN_05004120` (a generic copy-rect-with-format
+  pixels via `0x5004120` (a generic copy-rect-with-format
   conversion), then unlocks.  After unlock, the wrapper sees the
   modified surface and presents it on the next SwapBuffer.
 
@@ -297,13 +297,13 @@ candidates that survive:
 
 | line  | function                | what it actually writes                              |
 |-------|-------------------------|-------------------------------------------------------|
-| 10185 | FUN_0500fe50 (state save) | `puVar7[0x12] = DAT_0506e8a4` — into a 0x100-byte snapshot buffer, not a surface |
-| 11012 | FUN_05011220 (descriptor copy) | copies `+0x18` to `+0x48` of a different class (texture / unrelated) |
-| 26832 | sgl_screen::activate (FUN_05024cb0) | `screen->+0x48 = DAT_050889ac` — the SCREEN surface, not back_buffer |
-| 35741 | FUN_05030be4 (CreateThread wrapper) | thread-param array slot, unrelated     |
+| 10185 | 0x500fe50 (state save) | `puVar7[0x12] = 0x506e8a4` — into a 0x100-byte snapshot buffer, not a surface |
+| 11012 | 0x5011220 (descriptor copy) | copies `+0x18` to `+0x48` of a different class (texture / unrelated) |
+| 26832 | sgl_screen::activate (0x5024cb0) | `screen->+0x48 = 0x50889ac` — the SCREEN surface, not back_buffer |
+| 35741 | 0x5030be4 (CreateThread wrapper) | thread-param array slot, unrelated     |
 
 So the SGL DLL **never writes back_buffer's +0x48 anywhere**. The
-field is left at the explicit `0` that `FUN_05003630` (parent ctor)
+field is left at the explicit `0` that `0x5003630` (parent ctor)
 sets at line 1802.  Confirmed by:
 
 - back_buffer's vtable (PTR_FUN_05050d70) inspected slot-by-slot via
@@ -329,23 +329,23 @@ DirectDrawSurface7's well-known vtable exactly:
 
 | reader                 | reads `+0x48`->vtable[N] | DX7 IDirectDrawSurface7 method |
 |------------------------|--------------------------|---------------------------------|
-| FUN_05003660 (lock)    | slot 25 (offset 0x64)    | **Lock**                        |
-| FUN_050036d0 (unlock)  | slot 32 (offset 0x80)    | **Unlock**                      |
-| FUN_05003740 (Begin)   | slot 25 (offset 0x64)    | Lock (used again for begin path) |
-| FUN_050037e0 (End)     | slot 32 (offset 0x80)    | Unlock                          |
-| FUN_05003c50 (Blt_RC, hw) | slot 5 (offset 0x14)  | **Blt**                         |
+| 0x5003660 (lock)    | slot 25 (offset 0x64)    | **Lock**                        |
+| 0x50036d0 (unlock)  | slot 32 (offset 0x80)    | **Unlock**                      |
+| 0x5003740 (Begin)   | slot 25 (offset 0x64)    | Lock (used again for begin path) |
+| 0x50037e0 (End)     | slot 32 (offset 0x80)    | Unlock                          |
+| 0x5003c50 (Blt_RC, hw) | slot 5 (offset 0x14)  | **Blt**                         |
 
 So back_buffer's `+0x48` is unambiguously an `IDirectDrawSurface7*`
 — likely the wrapper-side back-buffer surface stored at
-`DAT_050889b0` after `FUN_05025340` calls
-`primary->GetAttachedSurface(... &DAT_050889b0)`.
+`0x50889b0` after `0x5025340` calls
+`primary->GetAttachedSurface(... &0x50889b0)`.
 
 ### Resolution (2026-05-24 capture run) — hypothesis FALSIFIED
 
 Ran `tools/frida/openmare-agent.js`'s `sgl_init_trace` against both
 retail and the drop-in.  The probe on `sgl_InitScreen` onLeave
-reads `DAT_05080b3c` → `screen+0x6c` → `+0x48`.  In both runs the
-value is non-NULL and equals `DAT_050889b0` (the wrapper's
+reads `0x5080b3c` → `screen+0x6c` → `+0x48`.  In both runs the
+value is non-NULL and equals `0x50889b0` (the wrapper's
 IDirectDrawSurface7 back buffer):
 
 | run     | screen     | back_buffer | bb+0x48 (renderer iface) | dds_backbuf @ +0x889b0 |
@@ -379,13 +379,13 @@ rasterizer.
 The drop chain:
 
 1. `sgl_FillSolidRect` → `active_dest->vtable[24]` =
-   `FUN_05015330` (secondary's slot 24, the "clip-and-fill"
+   `0x5015330` (secondary's slot 24, the "clip-and-fill"
    dispatcher).
-2. `FUN_05015330` calls `FUN_05001a90(rect)` to validate the clip,
+2. `0x5015330` calls `0x5001a90(rect)` to validate the clip,
    then loops `vtable[23]` (raw fill) for each clipped sub-rect.
-3. `FUN_05001a90` with `DAT_0506e898 == 3` (clipping mode 3) calls
+3. `0x5001a90` with `0x506e898 == 3` (clipping mode 3) calls
    `active_clipper->vtable[11](rect)` first; if that returns 0,
-   `FUN_05001a90` returns 0 → outer loop doesn't execute → no draw.
+   `0x5001a90` returns 0 → outer loop doesn't execute → no draw.
 4. Our active clipper was an empty render target (just allocated
    via `sgl_GetRectClipper`, never populated).  Vtable[11] on an
    empty clipper returns 0.
@@ -394,10 +394,10 @@ Two fixes layered together resolve it:
 
 - Call `sgl_AddClipRect_4i(0, 0, w, h)` once per frame after
   `sgl_SetActiveClipper(rt)` — gives the clipper at least one
-  rect so its iterator yields data and `FUN_05001a90`'s mode-2
+  rect so its iterator yields data and `0x5001a90`'s mode-2
   path succeeds.
 - Drop our drop-in's per-FillSolidRect `Set2dClippingMode(3)` bracket
-  down to mode 2.  Mode 3 in `FUN_05001a90` adds the
+  down to mode 2.  Mode 3 in `0x5001a90` adds the
   `vtable[11](rect)` test that returns 0 for our single full-window
   clip rect.  Mode 2 takes the simpler "iterator only" path and
   matches our state.
@@ -436,15 +436,15 @@ observed all-zero `sgl_GrabScreen` output.
 
 `sgl_SetRenderDest(int idx)` and `sgl_SetRenderSource(int idx)` take
 either a positive surface pointer (cast to int) OR a negative
-sentinel.  Translation lives in `FUN_0500fd30`:
+sentinel.  Translation lives in `0x500fd30`:
 
 | sentinel | resolves to                                            |
 |----------|--------------------------------------------------------|
-| `-4`     | `DAT_05080b38` (secondary surface)                      |
-| `-3`     | `*(DAT_05080b3c + 0x6c)` (current screen's back buffer) |
-| `-2`     | `DAT_05080b3c` (current screen object itself)           |
-| `-1`     | `DAT_05080b38` (same as `-4`)                           |
-| `0`      | `DAT_05080b34` (primary)                                |
+| `-4`     | `0x5080b38` (secondary surface)                      |
+| `-3`     | `*(0x5080b3c + 0x6c)` (current screen's back buffer) |
+| `-2`     | `0x5080b3c` (current screen object itself)           |
+| `-1`     | `0x5080b38` (same as `-4`)                           |
+| `0`      | `0x5080b34` (primary)                                |
 | positive | the pointer itself                                      |
 
 So retail's end-of-frame composite — `SetRenderSource(-1)` +
@@ -452,7 +452,7 @@ So retail's end-of-frame composite — `SetRenderSource(-1)` +
 into the current screen's back buffer" followed by `SwapBuffer(2)`
 which presents that back buffer.
 
-The inverse `FUN_0500fd80(surface_ptr)` translates a pointer back to
+The inverse `0x500fd80(surface_ptr)` translates a pointer back to
 its sentinel index (used internally for save/restore).
 
 ## Where the WS_POPUP / desktop-size takeover lives (open carry-forward)
@@ -460,15 +460,15 @@ its sentinel index (used internally for save/restore).
 RE'd 2026-05-26 (partial — empirical confirmation deferred).  The
 window hijack our drop-in suffers (`sgl_InitScreen` turns our 800×600
 caption window into a WS_POPUP borderless surface sized to the
-desktop) is the work of `FUN_05024cb0` — `sgl_screen::activate`,
+desktop) is the work of `0x5024cb0` — `sgl_screen::activate`,
 vtable slot 51 of the Screen class.  That's the same function our
-existing notes already point to as "where DAT_05080b3c gets set and
+existing notes already point to as "where 0x5080b3c gets set and
 the back buffer gets allocated"; it does double duty.
 
 The exact block (`docs/decompiled-sgl/all.c` ~line 26772–26783):
 
 ```c
-// Inside FUN_05024cb0, after the mode-set chain succeeded:
+// Inside 0x5024cb0, after the mode-set chain succeeded:
 if (*(int *)(screen + 0x50) != 0) {            // fullscreen flag
     uVar6 = GetWindowLongA(screen->hwnd, GWL_STYLE);
     if ((uVar6 & 0xff30ffff) != uVar6) {        // anything to clear?
@@ -496,9 +496,9 @@ field *should* be 0 and the gate should fail (= no hijack).
 between sgl_InitScreen's entry and `activate`'s read.  Three plausible
 candidates:
 1. `sgl_InitScreen` ignores the user's `fullscreen` arg and reads from
-   a global (e.g. `DAT_05080bd8`, which is also checked at line 26760
+   a global (e.g. `0x5080bd8`, which is also checked at line 26760
    right above).
-2. A previous run's screen left global cache `DAT_050889d0 != 0`,
+2. A previous run's screen left global cache `0x50889d0 != 0`,
    which forces the outer "fields changed" branch even when the
    *current* screen says windowed.
 3. The wrapper `ddraw.dll` (our `ddraw_Dll.dll`) is itself a SHIM that
@@ -528,7 +528,7 @@ window_probe.py`):
 
 So **retail intentionally runs fullscreen-borderless**: screen+0x50=1
 because retail itself passes fullscreen=1, and the WS_POPUP takeover
-in `FUN_05024cb0` does exactly what it's documented to do.  The
+in `0x5024cb0` does exactly what it's documented to do.  The
 drop-in passes fullscreen=0, so the gate at line 26749
 (`if (*(int *)(param_1 + 0x50) != 0)`) should be skipped and the
 takeover should NOT fire.
@@ -538,8 +538,8 @@ Possible mechanisms:
 1. Wrapper `ddraw.dll` (= `ddraw_Dll.dll`) forwards into MS's
    `ddraw.dll`'s exclusive cooperative-level path regardless of the
    windowed flag — Windows then enforces the popup-borderless surface.
-2. A second SGL DLL function (one of `FUN_05025030`,
-   `FUN_050250e0`, `FUN_05025270`, `FUN_05025340` — the mode-set
+2. A second SGL DLL function (one of `0x5025030`,
+   `0x50250e0`, `0x5025270`, `0x5025340` — the mode-set
    chain that runs BEFORE the WS_POPUP block) does its own resize
    under a different gate.
 3. The drop-in is calling `sgl_InitScreen` with a `flags` arg whose
@@ -565,7 +565,7 @@ window_probe.py --drop-in`, with the user visually confirming
 | HWND.rect                     | `(0, 0)–(1920, 1080)`                   |
 
 **Outcome: hypothesis #2 confirmed** — `screen+0x50 == 0`, the
-activate-time gate at FUN_05024cb0+~0x102 is SKIPPED, but the window is
+activate-time gate at 0x5024cb0+~0x102 is SKIPPED, but the window is
 already WS_POPUP / desktop-sized by the time `sgl_InitScreen` returns.
 The takeover happens **downstream of the activate gate**.  That
 matches the long-standing PROGRESS 2026-05-25 observation that
@@ -586,9 +586,9 @@ NOT the writer.  A single-byte patch there would do nothing.
    then enforces popup-borderless at the API level — independent of
    the GWL_STYLE on the HWND.
 2. Less likely but possible: one of the mode-set helpers that runs
-   BEFORE the activate gate inside `FUN_05024cb0` itself sets the
-   popup style — `FUN_05025030`, `FUN_050250e0`, `FUN_05025270`, or
-   `FUN_05025340`.  Cheaper to hook the wrapper's CreateDevice first
+   BEFORE the activate gate inside `0x5024cb0` itself sets the
+   popup style — `0x5025030`, `0x50250e0`, `0x5025270`, or
+   `0x5025340`.  Cheaper to hook the wrapper's CreateDevice first
    and see if forcing `Windowed=TRUE` fixes it; if not, fall back to
    instrumenting those four.
 
@@ -619,27 +619,27 @@ Body, slightly simplified:
 
 ```c
 Screen *sgl_InitScreen(hwnd, fullscreen, flags, dims) {
-    get_current_screen();                       // = FUN_0500fd10
+    get_current_screen();                       // = 0x500fd10
     if (dims == NULL) {
         // default to 640x480x16x60Hz
-        dims = &DAT_05080eec;
+        dims = &0x5080eec;
         dims[0] = 0x280;  // 640
         dims[1] = 0x1e0;  // 480
         dims[2] = 0x10;   // 16 bpp
         dims[3] = 0x3c;   // 60 Hz
     }
-    // gl.cfg overrides via DAT_05080bec/bf0/bf4/bf8
-    if (DAT_05080bec) dims[0] = DAT_05080bec;
-    if (DAT_05080bf0) dims[1] = DAT_05080bf0;
-    if (DAT_05080bf8) dims[2] = DAT_05080bf8;
-    if (DAT_05080bf4) dims[3] = DAT_05080bf4;
+    // gl.cfg overrides via 0x5080bec/bf0/bf4/bf8
+    if (0x5080bec) dims[0] = 0x5080bec;
+    if (0x5080bf0) dims[1] = 0x5080bf0;
+    if (0x5080bf8) dims[2] = 0x5080bf8;
+    if (0x5080bf4) dims[3] = 0x5080bf4;
 
     Screen *s = SGL_alloc(0x7c);
     if (!s) return NULL;
-    init_screen_obj(s);                          // = FUN_05024630
+    init_screen_obj(s);                          // = 0x5024630
     s->vtable[0xbc](hwnd, flags);                // bind HWND + flags
     s->vtable[0xc4](&stack_local);               // get dimensions back
-    flush_or_kick();                             // = FUN_05020ba0
+    flush_or_kick();                             // = 0x5020ba0
     int ok = s->vtable[0xcc]();                  // activate this screen
     if (!ok) {                                   // — same call as sgl_SwitchActiveScreen
         // restore previous screen + release new one
@@ -650,8 +650,8 @@ Screen *sgl_InitScreen(hwnd, fullscreen, flags, dims) {
 ```
 
 The vtable[0xcc] call is the exact same one `sgl_SwitchActiveScreen`
-uses.  Activation is where `DAT_05080b3c` gets set and the screen's
-back buffer (0x254-byte object) gets allocated (see `FUN_050167c0`
+uses.  Activation is where `0x5080b3c` gets set and the screen's
+back buffer (0x254-byte object) gets allocated (see `0x50167c0`
 for the body).
 
 ## No-ops worth knowing
@@ -672,9 +672,9 @@ useful**; we can keep it for retail fidelity but it's not load-bearing.
 
 ```c
 int sgl_Set2dClippingMode(int mode) {
-    int prior = DAT_0506e898;
-    DAT_0506e898 = mode;
-    DAT_0508d084 = (mode != 0);     // "clipping enabled" boolean
+    int prior = 0x506e898;
+    0x506e898 = mode;
+    0x508d084 = (mode != 0);     // "clipping enabled" boolean
     return prior;
 }
 ```
@@ -683,20 +683,20 @@ So mode 0 = clipping disabled.  Modes 1/2/3 = clipping enabled with
 the mode value as a discriminator elsewhere (likely consumed inside
 the rasterizer when computing the active clip rect).  This matches
 the per-frame finding from 2026-05-24: without `Set2dClippingMode(1)`
-or `(2)`, the rasterizer drops every draw because `DAT_0508d084` is
+or `(2)`, the rasterizer drops every draw because `0x508d084` is
 0 — the same global lots of internal blit paths check before doing
 work.
 
 ## Action items
 
-1. **Find `DAT_0506e984`'s writer.**  Open `openmare-sgl.gpr` in the
+1. **Find `0x506e984`'s writer.**  Open `openmare-sgl.gpr` in the
    Ghidra GUI, jump to address `0x0506e984`, examine the "Reference
    to" list.  Almost certainly one of the C++ constructors / activate
    paths writes this, and Ghidra didn't surface it as a global write
    because of how it inlined the C++ this-pointer arithmetic.
 
 2. **Survey the per-export vtable slots.**  For every `sgl_*` that
-   forwards through `*DAT_0506e984`, record the vtable index it
+   forwards through `*0x506e984`, record the vtable index it
    uses.  Then dump the vtable at runtime to see which concrete
    functions sit at each slot.  That gives us the surface interface.
 
@@ -725,5 +725,5 @@ work.
   1×UpdateSurface + 1×StretchRect + 4×SetTexture per frame).  That
   pattern is the SGL DLL's offscreen→swap-chain composite, not user
   draws.  Whatever our drop-in is asking SGL to do, the answer is
-  always "draw nothing" — consistent with `DAT_0506e984` pointing
+  always "draw nothing" — consistent with `0x506e984` pointing
   at a no-op vtable.

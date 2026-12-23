@@ -17,7 +17,7 @@
 > **Status (pm73, 2026-07-01):** the **blit-dispatch `kase` is now also
 > exonerated** — water statically proven to dispatch the exact same case 12 as
 > land (the confirmed-faithful palette-copy kernel), via a SAFE static
-> disassembly of the dispatch fn (`FUN_05014050`) + the already-proven EXE-side
+> disassembly of the dispatch fn (`0x5014050`) + the already-proven EXE-side
 > blit hook, with **no live hook on the dispatch instruction itself** (that was
 > tried first and reliably crashed retail — see "pm73" below, a documented
 > negative result). This closes the **entire per-tile/per-dispatch draw path**:
@@ -163,7 +163,7 @@ draws the studio proxy is blind to). Four checks, each closing one candidate:
 1. **Loaded palette is GRAY, not teal — (b) is REFUTED.** The palette pointer
    at the surface's documented `+0x1c` (`ddraw-dll.md`) is NULL until first
    bind, so read it off the kernel's "active palette" global
-   (`DAT_0506e980`-adjacent, `ddraw_Dll.dll+0x8d034`) at the first tile blit
+   (`0x506e980`-adjacent, `ddraw_Dll.dll+0x8d034`) at the first tile blit
    that binds `wasser_neu.aim` instead. Result: mean RGB **(96.2, 97.1,
    110.5)** — R≈G, B moderately higher, the same blue-gray shape as the
    port's already-confirmed load **(90.2, 95.8, 104.8)**. Nowhere near teal
@@ -264,7 +264,7 @@ nix develop --command r2 -q -c 'af @ 0x05014050; pdf @ 0x05014050' \
   "/mnt/c/GOG Games/Patrician 3/ddraw_Dll.dll"
 ```
 
-`FUN_05014050` (the function `blit_source_probe.py` already names as the
+`0x5014050` (the function `blit_source_probe.py` already names as the
 dispatch host) computes the case index (`eax`) from exactly four inputs, in
 this priority order:
 
@@ -304,7 +304,7 @@ land:   blend=1  flags=0x1030027  b37=1  bpp=1  (blit_source_probe.py, pm69)
 ```
 
 `flags` differs — `0x1030027` vs `0x1000027`, bits 16–17 — but **those bits are
-never read by `FUN_05014050`** (only bits 0–3 and 15 are tested). Both values
+never read by `0x5014050`** (only bits 0–3 and 15 are tested). Both values
 satisfy `flags&7==7`, both have `ConstantColor==-1` (matches pm72's all-white-
 constant-color finding), both have `blend==1` (confirmed across all 30
 samples), and both bind an active palette (confirmed both at load and blit
@@ -340,7 +340,7 @@ locking the **full 1280×1024 screen surface** (`LockTexture(-4, &rect, mode=
 3)`, surface code `-4` = screen) every frame from 339 onward — i.e., it had
 been hiding in plain sight in data this project already had.
 
-Traced the call: on a successful lock it calls `FUN_0059e8e0` (Ghidra
+Traced the call: on a successful lock it calls `water_ripple_apply_to_surface@0x59e8e0` (Ghidra
 decompile at `docs/decompiled/by-address/59e8e0.c`), which — per the
 decompiled C — does an **in-place per-pixel RGB rewrite directly on the
 locked screen buffer** (`param_1` = the locked buffer pointer cached from the
@@ -350,12 +350,12 @@ pixel, it samples **two neighboring entries of a terrain-height-like array**
 (`in_ECX`-relative, iterated `*(in_ECX+0x2c)` times from `in_ECX+0x36`),
 derives a slope delta `iVar8 = height[next] − height[cur]`, and rewrites all
 three channels as `clamp(channel − iVar8, 0, 255)` via a lookup table
-(`DAT_006e52c7`). This is a genuine, real, previously-undocumented **per-frame
+(`g_ripple_clamp@0x6e52c7`). This is a genuine, real, previously-undocumented **per-frame
 CPU relief/slope-shading pass** over the rendered screen — exactly the shape
 of a "global tint" candidate.
 
-**Ruled out by checking the table's own initializer** (`FUN_0059d940`, the
-owning object's ctor — `docs/decompiled/all.c:227136-227151`): `DAT_006e52c7`
+**Ruled out by checking the table's own initializer** (`water_ripple_ctor@0x59d940`, the
+owning object's ctor — `docs/decompiled/all.c:227136-227151`): `g_ripple_clamp@0x6e52c7`
 is filled `table[i] = i` for `i` in `[0,256)` then `table[i] = 0xff` for `i`
 in `[256,512)` — a **plain saturating clamp**, `clamp(x,0,255)`, with **no
 color information of its own** (the same table is reused completely
@@ -394,19 +394,19 @@ iterations to get a clean signal:
    signal: 23 events total across the whole window, no cap hit. Two sources,
    both already-understood:
    - The minimap build's own `StretchBitmapRect`/`DrawBitmapRect` (frame 337
-     only, `ret=0x59cfc0`/`0x59d041` — matches the documented `FUN_0059ceb0`
+     only, `ret=0x59cfc0`/`0x59d041` — matches the documented `town_minimap_build@0x59ceb0`
      pipeline, `findings/ingame-minimap.md`).
    - A previously-uncharacterized but **not new** call site: `ret=0x58680e`,
      repeating roughly every 4 frames from 337 through 417, identical args
      each time (`StretchBitmapRect` 272×155 → 4369×2497 at a large negative
      offset). `0x58680e` is already on record in `findings/ingame-minimap.md`
-     as part of the `FUN_00586550`/`draw_layer` family driving the **main-
+     as part of the `scroll_buffer_draw_bitmap@0x586550`/`draw_layer` family driving the **main-
      view RT**'s tile blits (37,879/frame, that doc's own measurement) — so
      this isn't a new code path, just a rarer invocation of it. Cross-
      referencing the bound source handle against this run's (cap-raised
      5000) `water_load_name` log identified it precisely: `iso\towns\0.aim`
      — the documented minimap overview asset. The containing function
-     (`FUN_005866a0`, decompiled — `docs/decompiled/by-address/5866a0.c`) is
+     (`scroll_buffer_stretch_bitmap@0x5866a0`, decompiled — `docs/decompiled/by-address/5866a0.c`) is
      a generic flag-gated **4-way wraparound/tiling stretch helper** (clips
      and stretches the same source into 4 offset positions to handle a
      scrolling viewport crossing a tile-wrap boundary) — i.e. minimap/main-
@@ -432,7 +432,7 @@ all show `flags=0x1000027` (`flags&7==7`, the branch `wasser_neu.aim`'s
 *blit-time* flags `0x1000027` confirmed dispatches to case 12), but
 `Werft_Wasser_gross_TP.aim`/`Werft_Wasser_klein_TP.bmp` show
 `flags=0x1000021` — `flags&7==1`, which would dispatch a **different**
-branch of `FUN_05014050` entirely (priority-4, the sub-branching one, not
+branch of `0x5014050` entirely (priority-4, the sub-branching one, not
 yet examined). These are shipyard-interior assets (`images/Gebaeude_innen/
 Werft/…`), almost certainly a different screen than the open-water terrain
 this finding is about (M2's "town interior screens" milestone, unstarted) —
@@ -449,7 +449,7 @@ capturing new data first. `40` total `water_lock` samples had only ever been
 attributed to **two** call sites by `ret` address (`0x5889e7` relief-shading,
 `0x5861db` the CPU clear) — a full tally by `(ret, w, h, pitch)` surfaced
 **three more, never examined**: `0x59ca1c`/`0x59cfe3` (2+1 samples, 257×226 —
-turned out to be the already-known minimap build, `FUN_0059ceb0`/pm73's own
+turned out to be the already-known minimap build, `town_minimap_build@0x59ceb0`/pm73's own
 `0x59cfc0` neighborhood) and **`0x5894ff`** (1 sample, 36×23 — a small
 palettized lock, unidentified, but too small to be a terrain-wide mechanism).
 
@@ -553,7 +553,7 @@ unexamined call sites for free.
   sampled blit, not once per handle like the palette/flags/b37 dump.
 - **Dispatch case-selection function, static read (pm73, no live hook):**
   `nix develop --command r2 -q -c 'af @ 0x05014050; pdf @ 0x05014050'
-  "<gamedir>/ddraw_Dll.dll"` — `FUN_05014050`, the function
+  "<gamedir>/ddraw_Dll.dll"` — `0x5014050`, the function
   `blit_source_probe.py` already names as the dispatch host. Confirmed the
   retail game-dir copy and the `--render-town` port load the byte-identical
   file (`sha1sum`); RVAs carry over unchanged between the two. **Do not

@@ -15,7 +15,7 @@
 > ⚠️ **REVISION 2026-06-02 — the cursor rationale below is partly wrong.** P0's
 > runtime probe (done — see §P0) proves the SGL secondary is **already 32-bpp**
 > (pitch 3200 = 800×4), *not* 16-bpp. The blown-out cursor is NOT a secondary-
-> format problem; it's that **`sgl_DrawBitmapRect`'s blit worker (`FUN_05014740`)
+> format problem; it's that **`sgl_DrawBitmapRect`'s blit worker (`0x5014740`)
 > has no RGBA source-alpha *lerp* — index 3 is additive**, and retail draws the
 > cursor through the DLL's internal C2DAnimation blit (it never calls the
 > worker). So "own a 32-bpp secondary" would NOT fix the cursor by itself; the
@@ -26,8 +26,8 @@
 
 ## Why this, not the wrapper-coercion
 
-The SGL secondary (`DAT_05080b38`) is a **plain CPU pixel buffer** the SGL DLL
-allocates in `Resize` (`FUN_05013800`): `+0x18` base, `+0x24` bytes/pixel,
+The SGL secondary (`0x5080b38`) is a **plain CPU pixel buffer** the SGL DLL
+allocates in `Resize` (`0x5013800`): `+0x18` base, `+0x24` bytes/pixel,
 `+0x28` stride. Its 16-bpp comes from the screen's display format, which the
 GOG ddraw→D3D9 wrapper reports as **R5G6B5 in windowed mode** (banding-proven).
 Coercing just the wrapper's surface leaves the present path (wrapper's D3D9
@@ -57,8 +57,8 @@ rasterizer (it draws into a CPU buffer — no GPU dependency) and own only:
   (a) **dest secondary is 32-bpp** — `+0x20/0x22` = 800×600, pitch `+0x28` =
   3200 (= 800×4), format byte `+0x34` = `0x40` (`&0x20`=0, not palettized);
   (b) cursor texture `+0x37` = 3, dims 40×40, pitch 0xa0 (32-bit RGBA);
-  (c) `DAT_0508d085` = the copied source blend byte (3);
-  (d) **retail never calls the worker** `FUN_05014740` at all (45 s windowed
+  (c) `0x508d085` = the copied source blend byte (3);
+  (d) **retail never calls the worker** `0x5014740` at all (45 s windowed
   loose probe at the menu → 0 calls) — retail blits the cursor via the SGL DLL
   internal C2DAnimation path. **Verdict:** the own-device "make the secondary
   32-bpp" angle does NOT fix the cursor (the secondary is already 32-bpp). The
@@ -69,7 +69,7 @@ rasterizer (it draws into a CPU buffer — no GPU dependency) and own only:
   CPU-composite into the secondary CPU buffer). User deferred 2026-06-02.
   *(Original P0 note retained below for context.)*
   ⚠️ P1 (done 2026-05-29) **falsified the "16-bpp secondary" premise.** The
-  secondary's `Resize` (`FUN_05013800`) only ever sets `bpp_byte = 4`
+  secondary's `Resize` (`0x5013800`) only ever sets `bpp_byte = 4`
   (32-bpp, the `format_flags & 0x20 == 0` path) or `1` (8-bpp palettized,
   `0x20` set) — **there is no 16-bpp Resize path**, and activate calls
   `secondary->Resize(w,h,0)` → **the SGL secondary CPU buffer is 32-bpp.**
@@ -80,14 +80,14 @@ rasterizer (it draws into a CPU buffer — no GPU dependency) and own only:
   borrowed buffer), or the `sgl_GrabScreen(2,…)` target is not the secondary.
   **Before any device build, hook with Frida at the cursor blit and read:**
   (a) the dest surface's `+0x24` bpp_byte, (b) the cursor texture's `+0x37`,
-  (c) `DAT_0508d085`, (d) which surface `sgl_GrabScreen(2,0)` reads. This
+  (c) `0x508d085`, (d) which surface `sgl_GrabScreen(2,0)` reads. This
   decides whether the own-device path even addresses the failure, or whether
   it's a blend-mode / borrowed-primary issue with a far smaller fix.
 - **P1 — secondary bpp origin. ✅ DONE (see P0):** Resize is 32/8-bpp only;
   secondary is 32-bpp. The 16-bpp is NOT the secondary.
 - **P2 — per-frame Screen/surface vtable slots.** Survey which slots SGL
-  calls on the active screen (`DAT_05080b3c`) + active dest
-  (`DAT_0506e984`) during one composited frame (the present path:
+  calls on the active screen (`0x5080b3c`) + active dest
+  (`0x506e984`) during one composited frame (the present path:
   `Blt_RC` slot 19, `FillSolidRect` 24, `ClearBuffer` 25, plus `SwapBuffer`
   / `GrabScreen`). Runtime vtable dump via Frida. That's the contract our
   owned objects must satisfy.
@@ -110,14 +110,14 @@ windowed swap chain under WSLInterop **without** the GOG wrapper.
 
 **Inc 2 — own Screen + 32-bpp secondary.** Construct the Screen (0x7c) +
 back_buffer (0x254) + secondary (0x48, **bpp=4**) + primary, using the SGL
-DLL's own ctors where they're standalone (`FUN_05024630` screen,
-`FUN_0501bf30` secondary, …) or our equivalents. Resize the secondary to
+DLL's own ctors where they're standalone (`0x5024630` screen,
+`0x501bf30` secondary, …) or our equivalents. Resize the secondary to
 800×600×32. Verify via a direct rasterizer poke (`sgl_FillSolidRect` +
 `sgl_GrabScreen`) that the grabbed secondary is **32-bpp (no R5G6B5
 banding)**.
 
 **Inc 3 — install our Screen as active.** Intercept `sgl_InitScreen` (or
-`sgl_attach_window`) so SGL adopts our Screen (`DAT_05080b3c`) instead of the
+`sgl_attach_window`) so SGL adopts our Screen (`0x5080b3c`) instead of the
 wrapper-routed one; skip the GOG wrapper's window/device takeover entirely.
 Verify the title screen still renders (BG + menu) into our 32-bpp secondary.
 

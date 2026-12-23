@@ -38,10 +38,10 @@ Our drop-in already renders (1)+(2) (see `winmain-and-bootstrap.md` +
   feather cursor. The actual menu pixels are the **external** instance
   `0x6cc5d0` (the BG). Treat the old "scene[0] = title content" reading as
   superseded.
-- **`FUN_0043d030` is NOT the title/main-menu event dispatcher** (archive/ROADMAP.md
+- **`ui_menu_tick_items@0x43d030` is NOT the title/main-menu event dispatcher** (archive/ROADMAP.md
   M1 card was wrong). Its `in_ECX` is a CMainFrame *in gameplay*: 8
   convoy/screen-tab slots each carrying a town index (`+0x1c4`, masked to
-  town count `DAT_006de4b0`), a modal dialog at `+0x4cd4` (`vtable[0x11c]`),
+  town count `0x6de4b0`), a modal dialog at `+0x4cd4` (`vtable[0x11c]`),
   a single/multiplayer flag `+0x20c`, and save-game scan at `+0x5664`. It's
   the in-game **multi-convoy tab** handler, reached during play — not the
   menu. **Confirmed empirically 2026-06-02 (pm11):** a `--call-trace` hook on
@@ -208,8 +208,8 @@ Exit mask. This validates the colormap-as-hit-test before any port code.
 
 > **This section's root-cause claim was WRONG and is superseded.** The
 > engine does **not** consume the physical OS cursor / `GetCursorPos`. It
-> reads the logical mouse globals `DAT_006dab50`(x)/`DAT_006dab48`(y),
-> written by `OnMouseMove` (`FUN_004c0d30`, the WM_MOUSEMOVE message-map
+> reads the logical mouse globals `g_mouse_x@0x6dab50`(x)/`g_mouse_y@0x6dab48`(y),
+> written by `OnMouseMove` (`app_main_window_on_mouse_move@0x4c0d30`, the WM_MOUSEMOVE message-map
 > handler). Replay now drives both hover and clicks **without touching the
 > physical mouse**: pin the globals + `SendMessage(WM_MOUSEMOVE)` for moves
 > + `PostMessage` for clicks. **Verified**: gold hover tracks the cursor;
@@ -232,7 +232,7 @@ stream via `Send/PostMessageA`. For the main menu this reproduces
 
 Root cause: the engine consumes the **physical OS cursor**, not message
 lparams — it calls `GetCursorPos`/`SetCursorPos` itself and clamps
-`DAT_006dab50/48` to screen bounds (`FUN_004bccc0`). `PostMessage`/
+`g_mouse_x@0x6dab50/48` to screen bounds (`set_display_mode@0x4bccc0`). `PostMessage`/
 `SendMessage` injection never moves the OS cursor, so every mouse-driven
 hit-test (hover *and* click) sees the stationary real cursor.
 
@@ -315,31 +315,31 @@ Anchored on the known `OnMouseMove` pfn `0x4c0d30` at `.rdata` `0x671084`:
 
 | Win32 msg | handler pfn |
 |-----------|-------------|
-| `0x200` WM_MOUSEMOVE  | `FUN_004c0d30` (OnMouseMove — writes mouse globals `DAT_006dab50/48`) |
-| `0x201` **WM_LBUTTONDOWN** | **`FUN_004c0c20`** (OnLButtonDown) |
-| `0x202` WM_LBUTTONUP  | `FUN_004c0c60` |
-| `0x204` WM_RBUTTONDOWN | `FUN_004c0ca0` |
-| `0x205` WM_RBUTTONUP  | `FUN_004c0ce0` |
+| `0x200` WM_MOUSEMOVE  | `app_main_window_on_mouse_move@0x4c0d30` (OnMouseMove — writes mouse globals `g_mouse_x@0x6dab50/48`) |
+| `0x201` **WM_LBUTTONDOWN** | **`0x4c0c20`** (OnLButtonDown) |
+| `0x202` WM_LBUTTONUP  | `0x4c0c60` |
+| `0x204` WM_RBUTTONDOWN | `0x4c0ca0` |
+| `0x205` WM_RBUTTONUP  | `0x4c0ce0` |
 
 ### The dispatch chain
 
 ```
-OnLButtonDown  FUN_004c0c20 (0x4c0c20):
+OnLButtonDown  0x4c0c20 (0x4c0c20):
     [0x6dcbc1] |= 3                        ; input-state flag
     x = [0x6dab50]; y = [0x6dab48]         ; the logical mouse globals
     [0x6bed74] = x; [0x6bed78] = y         ; (a separate last-mouse latch)
-    FUN_004b9320(this=0x6da5f0, flags, x, y)   ; this = the scene/screen ctx global
+    ui_screen_list_on_left_down@0x4b9320(this=0x6da5f0, flags, x, y)   ; this = the scene/screen ctx global
 
-FUN_004b9320 (0x4b9320, a thin forwarder):
+ui_screen_list_on_left_down@0x4b9320, a thin forwarder):
     if ([this+0x10] == 0) return           ; gate: no active screen
     screen = [this+0xc]                    ; current screen object (heap)
     subobj = [screen+8]                    ; the screen's input sub-object
     subobj->vtable[0x13c](flags, x, y)     ; ← the per-screen OnLButtonDown
 
-vtable[0x13c] for the active screen  →  FUN_004b5d60  (base-CView OnLButtonDown)
+vtable[0x13c] for the active screen  →  ui_screen_on_left_down@0x4b5d60  (base-CView OnLButtonDown)
 ```
 
-`vtable[0x138]` = `FUN_004b5a90` (move), `vtable[0x140]` = `FUN_004b5fa0` (up)
+`vtable[0x138]` = `ui_screen_draw_tooltip_at@0x4b5a90` (move), `vtable[0x140]` = `ui_screen_on_left_up@0x4b5fa0` (up)
 sit beside it — the base-`CView` mouse trio.
 
 ### The menu screen's input object is the **static** object at `0x6cc434`
@@ -354,18 +354,18 @@ screen = 0x0f6475d4 (heap)   subobj = 0x006cc434 (STATIC)   vtable = 0x0066ccf8
 
 The sub-object base `0x6cc434` is the missing key: **every "`0x6cc***` global"
 the mem-dump oracle found is a field of this one object**, reached via the
-`this` register (`esi`) inside `FUN_004b5d60` — which is exactly why none of
+`this` register (`esi`) inside `ui_screen_on_left_down@0x4b5d60` — which is exactly why none of
 them have an immediate code reference (verified: `/x` finds zero immediates into
-`0x6cc***`). Cross-checked against `FUN_004b5d60`'s own writes:
+`0x6cc***`). Cross-checked against `ui_screen_on_left_down@0x4b5d60`'s own writes:
 
 | oracle global | = subobj `0x6cc434` + | confirmed by |
 |---------------|----------------------|--------------|
 | `0x6cc488` active screen W | `+0x54` | (oracle) |
-| `0x6cc558` last-click X | `+0x124` | `FUN_004b5d60`: `mov [esi+0x124], arg_x` |
-| `0x6cc55c` last-click Y | `+0x128` | `FUN_004b5d60`: `mov [esi+0x128], arg_y` |
+| `0x6cc558` last-click X | `+0x124` | `ui_screen_on_left_down@0x4b5d60`: `mov [esi+0x124], arg_x` |
+| `0x6cc55c` last-click Y | `+0x128` | `ui_screen_on_left_down@0x4b5d60`: `mov [esi+0x128], arg_y` |
 | `0x6cc6c0` clicked-item idx | `+0x28c` | (oracle; written deeper in child dispatch) |
 
-`FUN_004b5d60` is the **generic container `OnLButtonDown`**: it stores the click
+`ui_screen_on_left_down@0x4b5d60` is the **generic container `OnLButtonDown`**: it stores the click
 coords (`+0x124`/`+0x128`), then hit-tests/dispatches the screen's **child
 controls** — an array at `subobj+0x94` (stride `0x10`: `{ptr, x, y, …}`), using
 the focused-child index `+0xc8` and the child vtable slots `[+0x38]` (hit-test),
@@ -411,15 +411,15 @@ screen=0x..(heap) subobj=0x6cc434 vtable=0x66ccf8
   children: arr=NULL count=0 focused=-1 captured=-1
 ```
 
-`arr=NULL count=0` ⇒ the base-CView container handler `FUN_004b5d60`
+`arr=NULL count=0` ⇒ the base-CView container handler `ui_screen_on_left_down@0x4b5d60`
 (`vtable[0x13c]`) finds no focused child, no capture, no children, and falls
 straight through to its **tail call** `this->vtable[0x18](&pt, mode)` — the
-menu screen's *own* `OnLButton*` override. (`FUN_004b5a90` @ `vtable[0x138]`,
+menu screen's *own* `OnLButton*` override. (`ui_screen_draw_tooltip_at@0x4b5a90` @ `vtable[0x138]`,
 which I'd guessed was the hover driver, is actually the generic control
 border/focus-rect **draw** — it shares the `+0x120/+0x121` flag fields with
 `0x4b5d60` but does no hit-testing.)
 
-### `FUN_0042f9b0` — the menu's own `OnLButton*` (primary `vtable[0x18]`)
+### `ui_title_on_mouse@0x42f9b0` — the menu's own `OnLButton*` (primary `vtable[0x18]`)
 
 `__thiscall(this=0x6cc434, CPoint *pt, int mode)`, `ret 8`. Called from both
 container handlers' tails: `0x4b5d60` (down) passes `mode=1`, `0x4b5fa0` (up)
@@ -432,7 +432,7 @@ if (!(pt->x < 0x1ab /*427*/ && pt->y > 0xba /*186*/)) goto clear;   // → 0x42f
 item = ((u8*)this[+0x27c])[ pt->y * this[+0x2c] + pt->x ];          // +0x27c=colormap base, +0x2c=stride
 this[+0x28c] = item;                       // = 0x6cc6c0  (current item under cursor)
 if (mode==1 && this[+0x2b5]==0 && item<8) {                        // L-DOWN on a fresh valid item
-    FUN_00443150(0x1f40,0,0,-1,0x40,0,0); // UI click SFX
+    sound_mgr_play_effect@0x443150(0x1f40,0,0,-1,0x40,0,0); // UI click SFX
     this[+0x2b5] = 1;  this[+0x290] = item;                         // +0x290 = pressed item
 }
 if (mode==-2 && item==this[+0x290] && item<8) {                    // L-UP over the SAME item
@@ -447,7 +447,7 @@ So a full **press-and-release over the same item** sets the activate latch
 finally explains the mem-dump oracle's "clicked-item global" (engine never
 absolute-addresses it; it's `[this+0x28c]`).
 
-### `FUN_0042f4f0` — the dispatcher (menu `vtable[0x12c]`)
+### `ui_title_on_frame@0x42f4f0` — the dispatcher (menu `vtable[0x12c]`)
 
 The menu's per-step "process" method (referenced at vtable `0x66ccf8 + 0x12c`
 = `0x66ce24`). Pumped by the parent (title/app) loop; returns a negative
@@ -461,10 +461,10 @@ if ((u32)item > 7) goto clear;              // 255 / no item
 switch (item) jmp dword[item*4 + 0x42f960]; // ← 8-entry jump table
 ```
 
-Each case calls the **scene-push primitive** `FUN_004b90e0(ctx=0x6da5f0,
+Each case calls the **scene-push primitive** `ui_screen_list_push@0x4b90e0(ctx=0x6da5f0,
 controller, sceneId)` then runs that sub-controller modally
 (`controller->vtable[0x34](0/1)` enter, loop `controller->vtable[0x120]()`
-until it returns −2), then pops back with `FUN_004b9150`.
+until it returns −2), then pops back with `ui_screen_list_remove@0x4b9150`.
 
 ### The item → (controller, sceneId) table  (jump table @ `0x42f960`)
 
@@ -472,8 +472,8 @@ until it returns −2), then pops back with `FUN_004b9150`.
 |-----:|--------------|---------|--------------------|------------------------|
 | 0 | Tutorial    | `0x42f5a9` | `[0x6d9594]` | `[0x66e0b8]` = 10 |
 | 1 | Campaign    | `0x42f639` | `[0x6cbb6c]` | `[0x66e0bc]` = 11 |
-| 2 | Single Game | `0x42f6b2` | `[0x6d1c7c]` = `FUN_00496c90()` | `[0x66e09c]` = 3 |
-| 3 | Multiplayer | `0x42f75b` | `[0x6cbb94]` = `FUN_00436ad0()` | `[0x66e0a4]` = 5 |
+| 2 | Single Game | `0x42f6b2` | `[0x6d1c7c]` = `ui_new_game_ctor@0x496c90()` | `[0x66e09c]` = 3 |
+| 3 | Multiplayer | `0x42f75b` | `[0x6cbb94]` = `ui_menu_ctor@0x436ad0()` | `[0x66e0a4]` = 5 |
 | 4 | Load Game   | `0x42f7db` | `[0x6cbb7c]` | `[0x66e0a8]` = 6 |
 | 5 | Options     | `0x42f873` | `[0x6cbdf0]` | `[0x66e098]` = 2 |
 | 6 | Credits     | `0x42f8e4` | `[0x6cbaa4]` | `[0x66e0b4]` = 9 |
@@ -482,7 +482,7 @@ until it returns −2), then pops back with `FUN_004b9150`.
 Item 7 (Exit) just returns the exit code −5 — it never pushes a scene. This
 matches the port (`src/menu.c` wires only Exit) and the empirically-confirmed
 quit-on-Exit. The two init-time controllers (`0x6d1c7c`, `0x6cbb94`) are built
-in the menu's resource-init `FUN_0042ecc0` (which also loads `Hauptmenu`/
+in the menu's resource-init `ui_title_load@0x42ecc0` (which also loads `Hauptmenu`/
 `Titel0`, the cursor keys `0x3e8e/0x3e9e/0x3e9f`, and `scripts\Stadtauswahl.ini`
 — the city-selection config used by the **Single Game** path, sceneId 3). The
 other five controller globals are 0 at init and are built lazily / by other
@@ -490,14 +490,14 @@ paths.
 
 ### Scene push / pop primitives (reusable)
 
-- `FUN_004b90e0(this=sceneMgr 0x6da5f0, controller)` — **push**: calls
-  `controller->vtable[0xd4]()` (enter) + `FUN_004b2210(1)` +
+- `ui_screen_list_push@0x4b90e0(this=sceneMgr 0x6da5f0, controller)` — **push**: calls
+  `controller->vtable[0xd4]()` (enter) + `ui_view_set_force_draw@0x4b2210(1)` +
   `controller->vtable[0x15c]()`, then `AddTail(controller)` onto the active-
   scene list at `[0x6da5f0+0xc]`, then drains pending mouse messages
   (`PeekMessageA 0x200..0x209`). This is the engine's "activate screen X".
-- `FUN_004b9150(this=sceneMgr, controller)` — **pop**: unlinks the node whose
+- `ui_screen_list_remove@0x4b9150(this=sceneMgr, controller)` — **pop**: unlinks the node whose
   `+8` == controller from the list, calls `controller->vtable[0xd4]()` +
-  `vtable[0x160]()`, restores SGL render targets (`DAT_006dcd20[]`).
+  `vtable[0x160]()`, restores SGL render targets (`g_clip_region@0x6dcd20[]`).
 
 ### Menu subobj `0x6cc434` field map (this session)
 
@@ -512,7 +512,7 @@ paths.
 | `+0x2b4` | `0x6cc6e8` | **activate latch** (set on L-UP over same item) |
 | `+0x2b5` | `0x6cc6e9` | was-pressed flag |
 
-Constructor/destructor: `FUN_0042eab0` / `FUN_0042eb30` (set primary vtable
+Constructor/destructor: `ui_title_ctor@0x42eab0` / `ui_title_dtor@0x42eb30` (set primary vtable
 `0x66ccf8` + secondary `+0x288` = `&PTR_DAT_006c7ccc`). Decode came from r2 —
 `0x42f9b0`, `0x42f980`, `0x42f4f0` and `0x4b5d60` are **absent from the Ghidra
 export** (gaps); cite them by VA.

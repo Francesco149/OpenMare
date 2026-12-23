@@ -12,7 +12,7 @@
 >
 > ### What it actually was (pm69's "back_buffer object 32-bit" was the wrong lever)
 >
-> pm69 localized the 565 to the **16-bit back_buffer** (`*(DAT_05080b3c)+0x6c`)
+> pm69 localized the 565 to the **16-bit back_buffer** (`*(0x5080b3c)+0x6c`)
 > and proposed making that object 32-bit. But the back_buffer **object** is
 > `bpp=2 / fmt=7` in **BOTH** retail and the port (existing SGLFMT logs), so the
 > object depth can't be the differentiator. The real surface is the **DirectDraw
@@ -24,18 +24,18 @@
 > | **fullscreen=0** (old) | **16** | `f800 / 07e0 / 001f` (565) | 100 % |
 > | **fullscreen=1** (fix) | **32** | `ff0000 / ff00 / ff` (888) | **1.0 %** |
 >
-> The 2D render (the 32-bit **secondary**, `DAT_0506e984`) is already 888-faithful
+> The 2D render (the 32-bit **secondary**, `0x506e984`) is already 888-faithful
 > (native capture ~1.2 %), and the end-of-frame composite is **byte-identical**
-> between port and retail (EXE `FUN_004b8ff0`: `SetRenderSource(-1)` /
+> between port and retail (EXE `end_of_frame@0x4b8ff0`: `SetRenderSource(-1)` /
 > `SetRenderDest(-3)` / `Blt_RC(0)` / `SwapBuffer(2)`). So the ONLY truncation was
-> `back_buffer::Blt_RC` (`FUN_05003c50`→`FUN_05004120`→`AIM_CONVERT_RAW`) packing
+> `back_buffer::Blt_RC` (`0x5003c50`→`0x5004120`→`AIM_CONVERT_RAW`) packing
 > the 888 secondary into the **16-bit ddsurf** — dest format read from the surface
-> (`FUN_05004090`). Make the ddsurf 32-bit and the truncation is gone.
+> (`0x5004090`). Make the ddsurf 32-bit and the truncation is gone.
 >
 > ### Why fullscreen=1 is the knob
 >
-> Retail **always** passes fullscreen=1 (`DAT_006dcb90`). That drives the SGL
-> mode-set (`FUN_050250e0`) to `SetDisplayMode(w,h,bpp=screen+0x60)` under an
+> Retail **always** passes fullscreen=1 (`0x6dcb90`). That drives the SGL
+> mode-set (`0x50250e0`) to `SetDisplayMode(w,h,bpp=screen+0x60)` under an
 > **EXCLUSIVE** DDraw cooperative level, so the wrapper materialises a **32-bit
 > (888)** DirectDraw back surface. Retail's *windowing* comes entirely from the
 > wrapper override — **`bbfmt-retail` proves retail at fullscreen=1 +
@@ -81,8 +81,8 @@ does not re-derive it.
 
 ## What the grab actually reads
 
-`sgl_GrabScreen(fmt, name)` (`ddraw_Dll.dll` @ `0x501a390`) → `FUN_0500fd20`
-returns `*(DAT_05080b3c + 0x6c)` = the active screen's **back_buffer** surface,
+`sgl_GrabScreen(fmt, name)` (`ddraw_Dll.dll` @ `0x501a390`) → `0x500fd20`
+returns `*(0x5080b3c + 0x6c)` = the active screen's **back_buffer** surface,
 and calls its `vtable[0x34]` (save-to-BMP). So the grab is the SGL back_buffer,
 not the D3D9 present backbuffer directly. Both port and retail grab via the
 identical path (port calls `sgl_GrabScreen` directly; retail's built-in
@@ -114,7 +114,7 @@ port vs retail at INGAME:
    its 800×600 menu screen, yet retail is 888 — the field is not the depth
    selector we assumed; treat `screen+0x60` readings as unreliable for this.)
 5. **Texture storage bpp** — a loaded texture's surface is `bpp_byte=4`
-   (32-bit, `stride=w*4`) in the port (`FUN_05013500`: non-palettized →
+   (32-bit, `stride=w*4`) in the port (`0x5013500`: non-palettized →
    `iStack_420=4`). So texture storage is 32-bit; the 565 is in the *values*
    stored there. (The CPU buffer `+0x18` is freed/NULL after GPU upload, so it
    can't be sampled in-port post-load.)
@@ -156,7 +156,7 @@ path differs between port and retail.**
   ```
 
   The 2D blit **destination** (`active_dest` = the secondary surface,
-  `DAT_0506e984`/`DAT_05080b38`) is **bpp=4 / fmt=4 (32-bit) in BOTH**.
+  `0x506e984`/`0x5080b38`) is **bpp=4 / fmt=4 (32-bit) in BOTH**.
 - Port composite VALUES (LockRect on the `UpdateSurface` source) = **100 %**
   565; retail = ~5–7 %. So the blit writes 565 into a 32-bit dest **in the port
   only**, from 888 textures, with byte-identical surface descriptors.
@@ -164,7 +164,7 @@ path differs between port and retail.**
 **Therefore the 565 is NOT a format/decode difference at all.** With every
 surface descriptor and the decoded texture identical, the only thing left is the
 **blit routine that gets selected** (the SGL 2D rasterizer dispatches a
-per-surface blend/copy routine — `FUN_05014740` reads the dest `+0x37` and
+per-surface blend/copy routine — `0x5014740` reads the dest `+0x37` and
 indexes a routine table; see `sgl-renderer.md` §blend-mode) **or a global
 render-mode flag set during SGL init that the port's bring-up leaves at a
 16-bit-output default.** Screen `+0x60` bpp is NOT it (port@16 still 565;
@@ -172,16 +172,16 @@ retail@16 is 888 — identical bpp, opposite output).
 
 ## Update 3 — the blit fork DECODED: terrain uses a runtime-GENERATED point kernel; the generator bakes the output format (2026-06-19, pm69)
 
-Static decode of the whole `FUN_05014740`→`FUN_05014050` dispatch (real SGL DLL
+Static decode of the whole `0x5014740`→`0x5014050` dispatch (real SGL DLL
 `vendor/original/ddraw_Dll.dll`, base `0x05000000`). This pins the 565 to **the
 runtime-generated ASSEG blit kernel**, not to loader flags or surface descriptors.
 
-**The vtable[15] entry `FUN_05014740`** (`this`=DEST surface, `edi`=`[0x506e980]`
+**The vtable[15] entry `0x5014740`** (`this`=DEST surface, `edi`=`[0x506e980]`
 =active SOURCE texture) copies SOURCE fields into the blitter's working globals:
 `[0x508d085] = byte[src+0x37]` (blend mode), `[0x508d034] = dword[src+0x1c]`,
-`[0x508d024]=src buf`, `[0x508d02c]=src pitch`, then calls `FUN_05014050`.
+`[0x508d024]=src buf`, `[0x508d02c]=src pitch`, then calls `0x5014050`.
 
-**The worker `FUN_05014050`** maps the blend mode `[0x508d085]` to a switch index
+**The worker `0x5014050`** maps the blend mode `[0x508d085]` to a switch index
 (`0/1/2/3/5`→cases; everything else → **case 0**, the opaque path) and dispatches
 a 22-entry jump table (`@0x05014354`). Opaque terrain = case 0:
 
@@ -200,9 +200,9 @@ case 0:  test byte[src+0x34], 0x10        ; bit 0x10 of the SOURCE format flags
   runtime-generated, zeros statically) — the per-format point kernel.
 
 **Both port AND retail take the ASSEG path.** Terrain's `+0x34` bit 0x10 comes
-*only* from the texture-load flags arg (`FUN_05013500`: `+0x34 = arg_46c`;
-`FUN_05013350` forwards the loader's `arg_74h` verbatim to it). The EXE computes
-those flags in **`FUN_0054f330`**: `flags = (colorkey ? 7 : 3)` — bit 0x10
+*only* from the texture-load flags arg (`0x5013500`: `+0x34 = arg_46c`;
+`0x5013350` forwards the loader's `arg_74h` verbatim to it). The EXE computes
+those flags in **`sprite_texture_load@0x54f330`**: `flags = (colorkey ? 7 : 3)` — bit 0x10
 (`=16`) is **never set**. The port replicates this exactly
 (`worldrender.c:209` `(key?4:0)+3 = 7`). So **both pass 7, bit 0x10 clear, →
 both `je ASSEG`** before the `+0x1c` test even matters. Same DLL, same kernel
@@ -234,7 +234,7 @@ not the per-process difference.
 
 **Which kernel terrain uses (decoded):** terrain `.let` sprites load **bpp=1
 palettized**, `blend=1`, magenta key `0x00ff00ff`, `+0x34` flags `0x1030027`
-(`&7 == 7`). In `FUN_05014050` blend `1` → the `cl==1` arm → `(src+0x34 & 7)==7`
+(`&7 == 7`). In `0x5014050` blend `1` → the `cl==1` arm → `(src+0x34 & 7)==7`
 + white constant-color → **case 1 → kernel `0x50931ff`**. That kernel
 (`0x50931ff`→`0x509352d` loop) reads the source **32-bit** (`dword[esi+ebp*4]`),
 compares each px to the color key, and does a faithful **32-bit keyed copy**
@@ -273,7 +273,7 @@ any native capture's textures + composite and reports 565-signature per resource
 
 ### Puzzle RESOLVED by a live blit probe (pm69) — source is palettized indices, the kernel truncates 888→565
 
-`tools/analyze/blit_source_probe.py` hooks `FUN_05014050` in the running port
+`tools/analyze/blit_source_probe.py` hooks `0x5014050` in the running port
 (`--render-town`, no retail replay — safe) and dumps the blit source the kernel
 actually reads. Result for every terrain blit (`blend=1`, `+0x37=1`,
 `flags=0x1030027`, `bpp=1`):
@@ -282,7 +282,7 @@ actually reads. Result for every terrain blit (`blend=1`, `+0x37=1`,
   index bytes (`b6 b6 b6 …`, `00 … 37`, `e6 e6 …`), confirming `+0x24=1`. So the
   earlier "case-1 = 32-bit copy `0x50931ff`" ID was **WRONG** — terrain does a
   **palette-lookup** blit, and the `dword[esi+ebp*4]` kernels (`0x50931ff`,
-  `0x5093235`) are *not* the terrain path. (`FUN_05014050`'s case math must land
+  `0x5093235`) are *not* the terrain path. (`0x5014050`'s case math must land
   elsewhere; the byte-read + palette-lookup kernel is still un-disassembled, but
   no longer needs to be for the diagnosis.)
 - **The palette (`[0x508d034]`=`src+0x1c`) is 888** — land atlas (1024²)
@@ -312,7 +312,7 @@ measured (see headline box).
 
 ### Update-4 next experiment (the fix target)
 
-Either the live `FUN_05014050` probe above, OR a **retail ingame native
+Either the live `0x5014050` probe above, OR a **retail ingame native
 capture** (same proxy): if retail's rid-7 palette is also 888 but its composite
 is 888, the delta is purely the palette-apply output format — then diff the two
 runs' SGL screen/format state for the global. (Retail native ingame needs the
@@ -335,24 +335,24 @@ origin in `sgl_InitScreen` is the port's missing/мis-set init step.
 
 ## Update-2 next experiment (SUPERSEDED by Update 3 — kept for context)
 
-1. **Hook the blit worker** `FUN_05014740` (and the routine-table dispatch it
+1. **Hook the blit worker** `0x5014740` (and the routine-table dispatch it
    indexes off `+0x37`) in both port and retail; log which concrete blit/copy
    routine address is chosen for the composite blit. If they differ, walk back
    to what selects it.
 2. **Diff the SGL init sequence.** The port's bring-up (`src/main.c`:
    `sgl_InitHardware` → CreateWindow → `sgl_InitScreen` →
    `sgl_SetScreenDimensions` → `AddClipRect`) is leaner than retail's. Trace
-   retail's full SGL init call list (esp. `FUN_0501c450` global init, the
-   mode-set chain `FUN_05025030/0e0/270/340`, and anything that writes the
-   render-mode / blit-routine globals like `DAT_0505f73c`, `DAT_05080b6e`,
-   `DAT_05080acc`) and find the step the port skips or mis-orders that leaves
+   retail's full SGL init call list (esp. `0x501c450` global init, the
+   mode-set chain `0x5025030/0e0/270/340`, and anything that writes the
+   render-mode / blit-routine globals like `0x505f73c`, `0x5080b6e`,
+   `0x5080acc`) and find the step the port skips or mis-orders that leaves
    the rasterizer in a 565-output mode.
 
 ## Current best hypothesis (UNCONFIRMED) + the decisive next experiment
 
 The 565 is introduced when the SGL **decodes/blits texels** — either the texture
 decode (AIM → surface) quantizes to 565, or the 2D blit worker
-(`FUN_05014740`, format-dispatched on the dest `+0x37`/`+0x24`/`+0x25`) writes
+(`0x5014740`, format-dispatched on the dest `+0x37`/`+0x24`/`+0x25`) writes
 through a 16-bit path — into what is ultimately a 32-bit surface, leaving the
 565 signature. Since the InitScreen bpp doesn't move it and `AIM_SETVENDOR` is a
 stub, the selector is some **other SGL global / init step the port's bring-up
@@ -368,7 +368,7 @@ the suspended-spawn before first run), and:
    decoded `AIM_IMAGE` depth for the same texture in port vs retail.
 2. Compare the port's vs retail's full SGL bring-up call sequence
    (`sgl_InitHardware`, `sgl_InitScreen`, the mode-set chain
-   `FUN_05025030/0e0/270/340`, `FUN_0501c450` global init) for the step that
+   `0x5025030/0e0/270/340`, `0x501c450` global init) for the step that
    sets the render/decode depth.
 3. If AIM decode depth tracks the D3D device's displayed format, find where the
    SGL queries it and why the port's windowed device reports differently.
@@ -385,8 +385,8 @@ the suspended-spawn before first run), and:
   - one-shot `SGLFMT:` probe (screen → `+0x6c` back_buffer fields) at frame ≥335.
 - `src/winhook.c` `patch_pp` logs `BackBufferFormat`.
 
-> 📍 SGL: `sgl_GrabScreen` `0x501a390`, `FUN_0500fd20`, build worker
-> `FUN_05013500` (`+0xb0` of surface vtable `0x05050ad0`), `FUN_05013350`
+> 📍 SGL: `sgl_GrabScreen` `0x501a390`, `0x500fd20`, build worker
+> `0x5013500` (`+0xb0` of surface vtable `0x05050ad0`), `0x5013350`
 > (`&0x10040` → AIM native-load vs convert). Wrapper `DDRAW.dll` @ `0x18000000`.
 > Runs: `runs/fmt-retail-fs/`, `runs/fmt-port/`, `runs/bbfmt-*`.
 > Supersedes the §565 note in [`ingame-ui-frame.md`](ingame-ui-frame.md).

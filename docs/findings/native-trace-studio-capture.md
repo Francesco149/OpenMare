@@ -52,20 +52,20 @@ removed). The replay loads the real, unpatched DLL and re-issues the export
   AND a spurious full-surface fill. A **re-entrancy depth counter** (SGL renders
   single-threaded) emits ONLY at the outermost hook; the nested fill is suppressed
   (the real `ClearBuffer` reproduces it on replay).
-- **`sgl_SetClipRect_4i(l,t,r,b)` writes the 2D clip-rect global `DAT_0506e758..764`**
-  directly (RVA `0x6e758/75c/760/764`). The clip-intersect `FUN_05001a90` reads it
+- **`sgl_SetClipRect_4i(l,t,r,b)` writes the 2D clip-rect global `0x506e758..764`**
+  directly (RVA `0x6e758/75c/760/764`). The clip-intersect `0x5001a90` reads it
   (mode 1 = use it; mode 3 = intersect clipper ∩ it) and writes the effective clip
-  to `DAT_0506e314..320`. **Mode 2 uses the active CLIPPER object's rect**
-  (`DAT_0506e92c`, set by `sgl_ResetClipper`+`sgl_AddClipRect_4i`), not the global.
+  to `0x506e314..320`. **Mode 2 uses the active CLIPPER object's rect**
+  (`0x506e92c`, set by `sgl_ResetClipper`+`sgl_AddClipRect_4i`), not the global.
   - The replay clip is pinned by emitting the clipper rect (full-DEV for the menu;
     the engine sets the screen clipper once to the whole screen) + the live clip-rect
     global + the mode. Per-widget sub-rect clippers (in-game HUD viewport) need the
     live clipper-OBJECT rect read back — P1.
-  - **Do NOT read the effective clip `0x6e314..320` post-call:** `FUN_05001a90`
+  - **Do NOT read the effective clip `0x6e314..320` post-call:** `0x5001a90`
     early-returns without rewriting it on some paths, so it goes STALE (observed: a
     backdrop blit picking up the previous frame's 41×41 cursor clip).
-- Blit live-state globals: source `DAT_0506e980`, constant color `DAT_0506e93c`,
-  color key `DAT_05080acc`, 2d clip mode `DAT_0506e898`. The blit also reads the
+- Blit live-state globals: source `0x506e980`, constant color `0x506e93c`,
+  color key `0x5080acc`, 2d clip mode `0x506e898`. The blit also reads the
   SOURCE texture's own `+0x8` colorkey, `+0x37` blend, `+0x34` flags — all captured
   by `snap_tex` and restored on replay.
 
@@ -152,7 +152,7 @@ confirmed 1:1**, this looked like a real regression — plausibly the pm70 565 f
   **every single call reads `dst_surf` as NULL** and bails at the first check.
 
 The mechanism: `sgl_blit_alpha` locates the SGL DLL's internal globals via
-`sgl_module_base() + RVA` (e.g. `DAT_0506e984` at RVA `0x6e984`, the "active
+`sgl_module_base() + RVA` (e.g. `0x506e984` at RVA `0x6e984`, the "active
 dest surface" pointer — pm40's `sgl_module_base()` addition). `sgl_module_base()`
 just returns `g_sgl_dll`, the `HMODULE` from the port's own
 `LoadLibraryA("ddraw_Dll.dll")` (`src/sgl.c`). **Under the trace-studio proxy,
@@ -190,7 +190,7 @@ is the wrong one.
   check this section first, then verify with a direct standalone run (recipe
   above) if in doubt.
 
-**Not fixed.** A real fix means the proxy mirroring `DAT_0506e984` (a
+**Not fixed.** A real fix means the proxy mirroring `0x506e984` (a
 *live-changing* global, not a one-time value) from the real DLL into the same
 RVA in its own module image — plausible (the proxy already tracks
 `g_orig_base` and could sync it every `SetRenderDest`/frame) but nontrivial and

@@ -7,8 +7,8 @@
 >   **CScreenList C2DAnimation scenes** (scene[0] = mouse cursor, scene[1] =
 >   text cursor; `+0x1e8` = scene-pointer table, `+0x214` = active index) —
 >   already mapped in `findings/winmain-and-bootstrap.md`. The init
->   (`FUN_004b8940`) builds 2 inline scenes; the per-frame draw is
->   `vtable[0x27]`=`FUN_004ad540`→`FUN_004ad680`, a single-blit-per-channel
+>   (`ui_screen_list_load_cursors@0x4b8940`) builds 2 inline scenes; the per-frame draw is
+>   `vtable[0x27]`=`anim2d_draw@0x4ad540`→`anim2d_draw_frame@0x4ad680`, a single-blit-per-channel
 >   loop with **no second shadow pass**.
 > - The cursor **shadow is baked into `feder0003.tga`'s alpha** (40×40 RGBA;
 >   user-confirmed visually). `+0x228` is the views' **render-enable flag**,
@@ -39,42 +39,42 @@
 ## The object model (from the decompile)
 
 Central per-frame object = the scene/state singleton (`in_ECX` of
-`FUN_004b8a40`; related to `DAT_006d1c7c`). Relevant layout:
+`main_loop_body@0x4b8a40`; related to `g_ui_new_game@0x6d1c7c`). Relevant layout:
 
-| offset | meaning (main_loop_body `FUN_004b8a40`) |
+| offset | meaning (main_loop_body `main_loop_body@0x4b8a40`) |
 |---|---|
 | `+0x08` | head of a singly-linked **view list**: node = `{next, ?, view*}` |
 | `+0x10` | active-view count (`>0` gates the per-frame view dispatch) |
 | `+0x0c` | active document/view holder (`*(+0xc)+8` = current view*) |
 | `+0x1e8[idx]` | **cursor-object array** (vtable objects) |
 | `+0x1f0[idx*0xc]` | cursor hotspot offset (subtracted from mouse pos) |
-| `+0x208/+0x20c` | last-drawn cursor x/y (move detection vs `DAT_006dab50/48`) |
+| `+0x208/+0x20c` | last-drawn cursor x/y (move detection vs `g_mouse_x@0x6dab50/48`) |
 | `+0x214` | active cursor index |
-| `+0x228` (byte) | "draw extra cursor layer" flag (drives `vtable+0x130/+0x134` + `FUN_004bb440`) |
+| `+0x228` (byte) | "draw extra cursor layer" flag (drives `vtable+0x130/+0x134` + `sgl_finish_3d@0x4bb440`) |
 | `+0x229` (byte) | "suppress DispatchMessage" flag |
 
-View object vtable slots seen per frame (in `FUN_004b8a40` + `FUN_004b57c0`):
+View object vtable slots seen per frame (in `main_loop_body@0x4b8a40` + `ui_screen_draw_children@0x4b57c0`):
 `+0x60` (set clip/region), `+0x98`(arg 0xffffffff), `+0x9c`(cursor draw at
 pos), `+0xa0`(cursor blit at &pos), `+0xc8`/200(should-render? → char),
 `+0xd4`(**invalidate self → `+0xd8` dirty-rect, NOT a gold draw — quirk #27**),
 `+0xdc`, `+0xf4`, `+0xf8`, `+0x130`, `+0x134`. Full slot→VA table in
 `findings/menu-render-callgraph.md` §"CView object model — Inc-0 RE foundation".
 
-Per-view render `FUN_004b57c0` (244 B) is a **recursive scene-graph walk**:
+Per-view render `ui_screen_draw_children@0x4b57c0` (244 B) is a **recursive scene-graph walk**:
 child array `in_ECX[0x25]`, count `[0x30]`, 0x10 stride; selected index
-`[0x35]`; recurse via `FUN_004b96c0`. Node whose index == `[0x35]` gets
-`vtable+0xd4` (gold). Other view types exist (e.g. `FUN_004ad680` = a
+`[0x35]`; recurse via `ui_view_draw_into_buffers@0x4b96c0`. Node whose index == `[0x35]` gets
+`vtable+0xd4` (gold). Other view types exist (e.g. `anim2d_draw_frame@0x4ad680` = a
 grid/table panel with cell-border line draws) — port per-type as reached.
 
 ## Increment plan (each independently verifiable)
 
 **Inc 0 — RE foundation (this is the gate). ✅ DONE 2026-06-02 (pm4).**
 Done: (a) cursor-object class = `C2DAnimation` (vtable `0x006702f0`, ctor
-`FUN_004acdd0`), embedded inline at scene `+0x20`/`+0xf8`; (b) **view base
+`anim2d_ctor@0x4acdd0`), embedded inline at scene `+0x20`/`+0xf8`; (b) **view base
 vtable `0x0066ccf8` fully enumerated** (byte-verified slot→VA table) + the
 view object data layout; (c) construction = `CWinApp::InitInstance`
-(`FUN_00463240`) → `FUN_004b8940` builds the cursor array; the interactive
-`+0x8` menu view-list is stood up by the title→menu state **`FUN_0043d030`**
+(`app_init_instance@0x463240`) → `ui_screen_list_load_cursors@0x4b8940` builds the cursor array; the interactive
+`+0x8` menu view-list is stood up by the title→menu state **`ui_menu_tick_items@0x43d030`**
 (NOT at title-init — the title `+0x8` view is the inert static `0x6cc434`).
 Full writeup: `findings/menu-render-callgraph.md` §"CView object model —
 Inc-0 RE foundation". **Key correction (quirk #27):** the dispatched
@@ -101,47 +101,47 @@ Ported, all byte-verified against `vendor/original/Patrician3.exe` with r2:
   [`l+=,t+=,r-=,b-=`] + empty-on-negative-edge), `+0xc8` should-render
   (`0x4b2200` = `+0x48` flag);
 - dims/clip accessors (`+0x40/+0x44/+0x48/+0x60`) + post-draw (`+0xdc`);
-- the **walk** `view_render_children` (`FUN_004b57c0`) +
-  `view_render_node` (`FUN_004b96c0`): render gate = `should_render` **OR**
-  the `+0x0c` force flag (`FUN_004b2220`, newly RE'd); the **selected**
+- the **walk** `view_render_children` (`ui_screen_draw_children@0x4b57c0`) +
+  `view_render_node` (`ui_view_draw_into_buffers@0x4b96c0`): render gate = `should_render` **OR**
+  the `+0x0c` force flag (`ui_view_get_force_draw@0x4b2220`, newly RE'd); the **selected**
   child gets `invalidate()`'d (the quirk-#27 gold trigger); children
   positioned at `parent_origin + node delta`.
 
 **Deferred (needs a live ddraw trace, not more static RE):** the terminal
-pixel raster `FUN_004b1980 → FUN_004bb140` (indirect jump into the SGL
+pixel raster `ui_view_add_clip@0x4b1980 → sgl_add_clip_rect_r@0x4bb140` (indirect jump into the SGL
 renderer) is abstracted behind a **raster sink** (NULL default — production
 behaviour unchanged, no callers yet). The exact screen-space rect math in
 `view_base_blit` matches the decompile but its pos/origin accumulation
 awaits the trace. Also not yet done: building the actual `+0x8` view list
 at the scene singleton and calling `view_render_children` from the
-per-frame loop (`FUN_004b8a40`) — that wiring is part of Inc-3 (the menu
+per-frame loop (`main_loop_body@0x4b8a40`) — that wiring is part of Inc-3 (the menu
 view node has to exist before the list has anything in it).
 
 **Inc 3 — menu view + selected-index gold (fixes gaps #1, #2).**
 **RE DONE 2026-06-02 (pm5)** — `findings/main-menu-scene-state.md`. The
 menu model is now fully located (no longer "owns the node class" guesswork):
-- The scene object (`FUN_0043d030`) holds **8 items** in per-item parallel
+- The scene object (`ui_menu_tick_items@0x43d030`) holds **8 items** in per-item parallel
   arrays; **`+0x204[i]` is the selection bitfield** (bit 0x80 = selected;
   bit 0x02 = activated). Selected-index writer = the `&= 0x7f` / `|= 0x80`
   swap. Each item owns **two `CView` sub-objects** (A `+0x1c14`, B `+0x2354`,
   stride `0xe8`) = the normal/gold text layers.
 - **The gold is a discrete visibility toggle, not a `+0xd4` state machine.**
-  `+0xcc` = `FUN_004b21a0` sets the view's `+0x48` visible flag and, on
+  `+0xcc` = `ui_view_set_visible@0x4b21a0` sets the view's `+0x48` visible flag and, on
   change, calls `+0xd4` (invalidate) **and** sets `+0x0c` (force-render) —
   i.e. `+0xcc` is the single writer that drives the exact Inc-2 hooks. Show
   gold layer / hide normal layer = the swap.
 - **Open question RESOLVED: the fade is CPU-side, in the view's own anim
   draw — no ddraw trace needed.** `+0xcc(0)` (hide) kicks a fade-*out* via
   the teardown `+0xa8` (`0x4b2360` → `+0x2c(1|3)` anim-mode), and the view
-  base draw `+0x9c` (`0x42f280`) steps the anim channel by `DAT_006dccf0`,
-  gated once-per-interval by `0x4c78b0` (`DAT_006dccf8`) — the ~23-frame
+  base draw `+0x9c` (`0x42f280`) steps the anim channel by `g_now_ms@0x6dccf0`,
+  gated once-per-interval by `0x4c78b0` (`g_total_ms@0x6dccf8`) — the ~23-frame
   ramp. **Inc-4 target**, not a ddraw dependency.
 
 **Inc-3 PORT — Phase A (scene model). ✅ DONE 2026-06-02 (pm7).**
 Landed `src/menu_scene.{c,h}` on top of Inc-2's `src/view.c`: the 8 items ×
 two base-`CView` layers (A `+0x1c14` = normal, B `+0x2354` = gold — roles +
 exact `set_visible(0/1)` args **byte-verified statically** from
-`FUN_0043d030` `0x43d141`–`0x43d191`, no Frida hook needed), the selection
+`ui_menu_tick_items@0x43d030` `0x43d141`–`0x43d191`, no Frida hook needed), the selection
 swap `menu_scene_set_selected` (the four `set_visible` calls in retail's
 new-then-old order + the `+0x204` bit-`0x80` swap), and the per-frame walk
 `menu_scene_render` → `view_render_children`. Host-tested
@@ -163,7 +163,7 @@ snaps off (no fade) — Phase B should keep `menu.c`'s fade for the hide
 direction or land alongside Inc-4 so the ~23-frame ramp isn't regressed.
 
 **Inc 4 — generalize.**
-Port additional view types (grid/table `FUN_004ad680`, etc.) as later
+Port additional view types (grid/table `anim2d_draw_frame@0x4ad680`, etc.) as later
 screens reach them. The object model now carries forward.
 
 ## Verification loop (every increment)

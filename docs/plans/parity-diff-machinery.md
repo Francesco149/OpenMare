@@ -74,9 +74,9 @@ everywhere:
 - `--call-trace <path>` + `--call-trace-frames`; `call_trace_begin_frame(N)`
   / `end_frame()` around the per-frame dispatch in `main.c` (mirror the
   frame counter). Same JSONL schema as the agent.
-- Annotate the already-ported chain: winmain/bootstrap (`FUN_0064be10`,
-  `FUN_00655732`, `FUN_00463240`, `FUN_004b70c0`, `FUN_004b8a40`,
-  `FUN_004bd180`, `FUN_004b8ff0`), renderer bring-up, the M1 menu path.
+- Annotate the already-ported chain: winmain/bootstrap (`0x64be10`,
+  `0x655732`, `app_init_instance@0x463240`, `ui_screen_message_loop@0x4b70c0`, `main_loop_body@0x4b8a40`,
+  `frame_limiter@0x4bd180`, `end_of_frame@0x4b8ff0`), renderer bring-up, the M1 menu path.
 
 ### Diff (`tools/analyze/call_trace_diff.py`, `call_trace_view.py`)
 - Per (anchor-aligned) frame: **overlap** / **retail-only** (= unported fn
@@ -102,7 +102,7 @@ everywhere:
   port status. (Direct analogue of openrecet's HOUSE shop_table unblock.)
 - OpenMare first targets: the menu/scene globals (`CMainFrame` fields, the
   scene array at `+0x1e8/+0x1f0`), the mouse globals already mapped
-  (`DAT_006dab50/48`), and SGL secondary-surface state.
+  (`g_mouse_x@0x6dab50/48`), and SGL secondary-surface state.
 
 ## Phase 3 — render/state-trace diff (`tools/analyze/render_diff.py`)
 - Retail already emits `--sgl-trace` / `--d3d9-trace` / `--ddraw-trace`

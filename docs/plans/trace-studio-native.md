@@ -81,16 +81,16 @@ bypassing the exports — so it would replay blank. The robust fix: hook the
 active-dest surface's vtable where EVERY draw funnels (exports, scene-graph, AND
 `DrawText`'s per-glyph blits — which also retires the pixel-delta text hack):
 - secondary vtable @ RVA `0x50fc8` (sgl_surface, `PTR_FUN_05050fc8`):
-  - slot **15** `FUN_05014740` — blit (8 args: sx,sy,dx,dy,sw,sh,dw,dh).
-  - slot **24** `FUN_05015330` — FillSolidRect (4 args: x,y,w,h).
-  - slot **25** `FUN_05015440` — ClearBuffer (2 args: mode,color).
+  - slot **15** `0x5014740` — blit (8 args: sx,sy,dx,dy,sw,sh,dw,dh).
+  - slot **24** `0x5015330` — FillSolidRect (4 args: x,y,w,h).
+  - slot **25** `0x5015440` — ClearBuffer (2 args: mode,color).
   Patch these slots (VirtualProtect → save original → install a `__thiscall`
   interceptor). At each, read the LIVE state the blit uses and emit a
   SELF-CONTAINED op (no inherited-state shadow needed):
-  - active source `DAT_0506e980` (RVA `0x6e980`) → snapshot (snap_tex) → resid.
-  - constant color `DAT_0506e93c` (`0x6e93c`); colorkey `DAT_05080acc` (`0x80acc`).
-  - clip rect `DAT_0506e314..320` (`0x6e314/318/31c/320`); 2d-clip-mode
-    `DAT_0506e898` (`0x6e898`); source blend byte `+0x37`.
+  - active source `0x506e980` (RVA `0x6e980`) → snapshot (snap_tex) → resid.
+  - constant color `0x506e93c` (`0x6e93c`); colorkey `0x5080acc` (`0x80acc`).
+  - clip rect `0x506e314..320` (`0x6e314/318/31c/320`); 2d-clip-mode
+    `0x506e898` (`0x6e898`); source blend byte `+0x37`.
   Emit the EXISTING ops (SetRenderSource resid + SetConstantColor + SetColorKey +
   SetClipRect_4i + Set2dClippingMode + StretchBitmapRect/FillSolidRect/ClearBuffer)
   so the REPLAY is ~unchanged (replay loads the real, unpatched DLL → real blit).

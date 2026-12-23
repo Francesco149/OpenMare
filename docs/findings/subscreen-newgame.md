@@ -11,7 +11,7 @@ It is the first hop off the resting main menu (`findings/main-menu.md`
 playthrough reaches after the menu: `MAIN_MENU → SUBSCREEN(this) → INGAME`.
 
 > **Identity correction (2026-06-10).** pm12 tagged scene 3 as the
-> *Stadtauswahl* (city-selection) map because `FUN_0042ecc0` loads
+> *Stadtauswahl* (city-selection) map because `ui_title_load@0x42ecc0` loads
 > `scripts\Stadtauswahl.ini` near the Single-Game controller. **That was a
 > mis-attribution** — verified against retail (studio `newgame-subscreen`):
 > scene 3 is the **Game-settings** dialog above. The Hanse **city map**
@@ -20,18 +20,18 @@ playthrough reaches after the menu: `MAIN_MENU → SUBSCREEN(this) → INGAME`.
 
 ## Dispatch — how the menu reaches it (recap of pm12)
 
-The menu's per-step dispatcher `FUN_0042f4f0` (menu `vtable[0x12c]`) consumes
+The menu's per-step dispatcher `ui_title_on_frame@0x42f4f0` (menu `vtable[0x12c]`) consumes
 the activate latch and jump-tables the item (`0x42f960`). Item 2's case
 (`0x42f6b2`) pushes the **Single-Game controller** as a modal scene:
 
 ```
 scene_push(ctx=0x6da5f0, controller=[0x6d1c7c], sceneId=[0x66e09c]=3)
-  = FUN_004b90e0 ; AddTail onto the active-scene list, run vtable[0x120]
-                 ; until -2, then FUN_004b9150 pops it
+  = ui_screen_list_push@0x4b90e0 ; AddTail onto the active-scene list, run vtable[0x120]
+                 ; until -2, then ui_screen_list_remove@0x4b9150 pops it
 ```
 
-- **controller** `[0x6d1c7c]` = `FUN_00496c90()` — built at menu resource-init
-  (`FUN_0042ecc0`). A large C++/MFC object (vtable `0x66f6c8`, first slot
+- **controller** `[0x6d1c7c]` = `ui_new_game_ctor@0x496c90()` — built at menu resource-init
+  (`ui_title_load@0x42ecc0`). A large C++/MFC object (vtable `0x66f6c8`, first slot
   `0x49a9a0`; the ctor builds a long chain of sub-objects at
   `+0x168/+0x2e8/+0x470/…/+0x1b40`). **We do not reconstruct it** — that's the
   linked tail (archive/PLAN.md §3). As with the in-game chrome we render the screen's
@@ -113,7 +113,7 @@ replays the **full** new-game path on its own (MAIN_MENU → SUBSCREEN → INGAM
   the coordinate space the replay's client coords arrive in). The setting
   FIELDS are still unported, so a click on them is deliberately inert.
 - **Start handler (port side).** Retail runs the Single-Game controller's Start
-  handler — the new-game orchestrator **`FUN_00498760`** (`findings/save-load.md`)
+  handler — the new-game orchestrator **`ui_new_game_on_frame@0x498760`** (`findings/save-load.md`)
   — which loads the world and pushes the in-game scene. We don't reconstruct
   that MFC object; `src/main.c enter_ingame_from_subscreen()` loads the **same**
   world via the ported reader (`worldload_town`, **town 0 = Lübeck**, the

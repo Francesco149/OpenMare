@@ -10,7 +10,7 @@ C:\\om-rhost): the siblings' pool on the same box is never touched.
 
 Used by `rd` (RD_HOST=bunker, or auto: win → bunker → wine) and `rhost.py … --target bunker`.
 ssh: ONE multiplexed connection (ControlMaster, ControlPersist 2h) carries every command, rsync and session forward —
-bunker's sshd refuses connections past `MaxStartups 10:30:100`. Host: RHOST_BUNKER (default root@10.0.10.58).
+bunker's sshd refuses connections past `MaxStartups 10:30:100`. Host: RHOST_BUNKER (default bunker).
 """
 import argparse
 import fcntl
@@ -31,7 +31,7 @@ ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, os.path.join(ROOT, "tools", "rhost"))
 import rhost  # noqa: E402
 
-HOST = os.environ.get("RHOST_BUNKER", "root@10.0.10.58")
+HOST = os.environ.get("RHOST_BUNKER", "bunker")
 W = "/var/lib/om-bunker"
 PY = f"{W}/gcroots/python/bin/python3"
 POOL = f"{PY} {W}/bin/pool.py"

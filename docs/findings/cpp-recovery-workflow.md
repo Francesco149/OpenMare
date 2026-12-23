@@ -98,7 +98,7 @@ For many functions at once, **drop them into the
 
 `ddraw_Dll.dll` is heavily vtable-driven — `sgl_FillSolidRect`,
 `sgl_ClearBuffer`, `sgl_Blt_RC`, and dozens of others all dispatch
-through `*DAT_0506e984` (the "active dest renderer" global).  We have
+through `*0x506e984` (the "active dest renderer" global).  We have
 not yet recovered the vtable shape.
 
 Order of operations when we do:

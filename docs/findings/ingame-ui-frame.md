@@ -61,7 +61,7 @@ mapped from the live `runs/minimap/build-trace` blit log):
 - **Carved detail square** (y 353–600): ✅ PORTED (pm38, empty state). The
   town-detail / context sub-view's nothing-selected background is a **single
   opaque 260×247 blit of `images/sidemenu/HauptscreenE.bmp`** at (panel+24,353),
-  drawn once at town-load by the generic widget-bg helper `FUN_00440b20`
+  drawn once at town-load by the generic widget-bg helper `ui_menu_base_draw@0x440b20`
   (ret `0x440c3e`) — *not* a `GAMESCREEN0` anim and *not* root `HauptscreenE.bmp`
   (that one is 246×210; the **sidemenu** one is the 260×247 carved-square wood).
   We replicate it as a static chrome blit (`build_chrome` piece F); port meanAbs
@@ -102,7 +102,7 @@ mapped from the live `runs/minimap/build-trace` blit log):
   quirk #22; user-confirmed 2026-06-04). The complete decode is in
   §"Tool-button row" below. In one line: it's **6 alpha icon-glyphs from
   `images/menu01.tga` (TEX16037)**, drawn **once at town-load** (frame 339 only,
-  via the *chrome* blit channel `ret 0x4ad829` — **not** `FUN_00551f70`, which
+  via the *chrome* blit channel `ret 0x4ad829` — **not** `sprite_def_draw_shadow@0x551f70`, which
   is the world-space NPC sprite path; the pm38 "they go through `0x551ffb`" note
   was a wrong guess, now corrected). Each is a 32×32 cell at `dy=269`,
   `dx = panel+33 + k·41` (k=0..5). Render is blocked because the glyphs sit on a
@@ -159,7 +159,7 @@ Every right-panel screen draw on a steady in-game frame, top→bottom (source di
 | 600  | 996  | 284×424 | HauptscreenE1280 (ship relief)          | 0x4ad829  | ✅ E |
 
 (Correction to the pm38 footnote: the tool-button icons do **not** draw via
-`FUN_00551f70`/dest=-4. They draw straight to the **screen** surface (ctx=-1)
+`sprite_def_draw_shadow@0x551f70`/dest=-4. They draw straight to the **screen** surface (ctx=-1)
 through the chrome channel `ret 0x4ad829`, once at town-load — they were simply
 missing from the earlier *steady-frame* read because the toolbar is a one-time
 composite that only fires on the town-load frame (339), not every frame. The
@@ -241,36 +241,36 @@ The class was RE'd while chasing the lip:
   The only data xref to `0x4af4f0` is **vtable `0x670430` slot `+0x9c`** — the
   "full animated draw" slot of the documented view object model
   (`menu-render-callgraph.md`), in the vtable that immediately follows the
-  C2DAnimation one. Ctor `FUN_004af090` carries the RTTI string
+  C2DAnimation one. Ctor `ui_anim_button_ctor@0x4af090` carries the RTTI string
   **`CAnimButton`** (`0x6bb574`) and installs `0x670430` (alt ctor
-  `FUN_004af170`).
+  `ui_anim_button_dtor@0x4af170`).
 - **`Draw` (`0x4af4f0`, `__thiscall`, 4 stack args, `ret 0x10`):** rect from
   `this+0x14/0x18` (origin) + `this+0x2c/0x30` (extent); early-outs on
   `vtbl+0xc8` (visible?) and `sgl_IsRectInClippingRegion`; picks a frame index
   by **state**: `this+4==3 && this+0xdc≠−1 → 0`, `this+4==2 && this+0xe4≠−1 →
   0`, else `(this+0xac, this+0xa8)`; resolves the texture handle via
-  `FUN_004c5870(&this+0x94, i, j)` = **`texcol->handles[col][frame]`** (cached
+  `gfx_texture_set_get@0x4c5870(&this+0x94, i, j)` = **`texcol->handles[col][frame]`** (cached
   to `this+0xb0`); then `sgl_SetRenderSource(handle)`,
   `sgl_SetRenderDest(arg)`, **`sgl_SetConstantColor(this+0xe8)`** (ctor inits
   `−1` = white; no restore after), `0x4bbb20(handle, &rect)` (dims),
   `sgl_DrawBitmapRect(0, 0, dx, dy, w, h)`, dest restored.
 - **The texcol subobject (`this+0x94`)** is filled by the **`[TEXCOL%u]`
-  loader `FUN_004c58d0`**: reads `Count`, **`UseAlpha` (default 1!)**,
-  `UseColorKey` (default 0, key `0xffffff` via `FUN_004bb850`), `UseFiltering`
+  loader `tex_collection_load@0x4c58d0`**: reads `Count`, **`UseAlpha` (default 1!)**,
+  `UseColorKey` (default 0, key `0xffffff` via `sgl_set_color_key@0x4bb850`), `UseFiltering`
   (default 0); expands each `FileMask%u` wildcard and loads every matching
-  file with `FUN_004bca00(name, flags)` where
+  file with `load_memory_texture@0x4bca00(name, flags)` where
   `flags = (UseFiltering?0x10:0) | (UseColorKey?7:0) | (UseAlpha?3:0)` —
-  `FUN_004bca00` = swap archive to `DAT_006dccc8` + **`sgl_LoadMemoryTexture
+  `load_memory_texture@0x4bca00` = swap archive to `g_archive@0x6dccc8` + **`sgl_LoadMemoryTexture
   (name, flags)`** (`[0x6da990]`) + restore. So every default TEXCOL texture
   loads with **flags 3**, the exact call our font loader already used.
 - **The anim stepper (`vtbl+0xf4` pre-render = `0x4af600`, also a Ghidra-gap
   fn):** `if (this+0xc8 == 0) idle` (just re-resolve the handle); else
   `period = this+0xd0`; period 0 → `frame(+0xa8)++` every tick, else
-  `steps = round((DAT_006dccf8 − this+0xd4) / period)` (virtual ms),
+  `steps = round((g_total_ms@0x6dccf8 − this+0xd4) / period)` (virtual ms),
   `frame += steps`, re-anchor `+0xd4`. When `frame ≥ framecount(+0xcc)`:
   decrement repeat `+0xc8`, or if exhausted switch to the **queued program**
   `{col ← +0xb8, repeat ← +0xc0, period ← +0xc4}` (zeroed after),
-  `+0xcc = FUN_004c5850(col)` (frame count), `frame = 0`. Resolved handle
+  `+0xcc = gfx_texture_set_frame_count@0x4c5850(col)` (frame count), `frame = 0`. Resolved handle
   cached at `+0xb4`. `vtbl+0x98` (Update) just forwards to `vtbl+0x9c`
   (Draw) with `(arg,0,0,0)`.
 - **The two top-bar instances (pm42b geometry; anim models corrected pm45):**
@@ -293,7 +293,7 @@ The class was RE'd while chasing the lip:
   period}`) for the stepper's wrap to swap in. `repeat 0` (with `total_ms
   0`) = **set static frame** `start` — the stepper idles. Companion
   `SetStaticFrame(0x4af970)`. Sibling callers found: the sidemenu roll
-  open/close (`FUN_00440e50/0ed0`: col 0, `2·DAT_006cbd98` ms over
+  open/close (`ui_menu_base_roll_open@0x440e50/0ed0`: col 0, `2·g_menu_roll_ms@0x6cbd98` ms over
   framecount·2/100 repeats).
 - **The coin's real schedule (pm45, `runs/animbtn2/animbtn_trace.jsonl`) —
   corrects pm42b's "glints continuously":** the GAMESCREEN0 builder fires
@@ -341,9 +341,9 @@ icon blits, excluded from earlier traces by the right-panel x-filter).
 
 ### The draw chain
 
-- **`FUN_004285c0`** (`0x4285c0`, GAMESCREEN0 vtable draw, 1628 B) draws all
+- **`ui_game_screen_draw@0x4285c0`** (`0x4285c0`, GAMESCREEN0 vtable draw, 1628 B) draws all
   top-bar text each frame: `sgl_SetConstantColor(0xff000000)` once, then per
-  string → **`FUN_004c1780`** (`0x4c1780`, the font-slot **DrawString**
+  string → **`gfx_font_draw@0x4c1780`** (`0x4c1780`, the font-slot **DrawString**
   method, `__thiscall(slot, dest, x, y, str, mode)`): `prior =
   sgl_SetRenderDest(dest)`; `sgl_SetFont(slot+0x98)`; `sgl_SetTextMode(mode)`;
   `sgl_DrawText(x, y, str)`; restore dest. (Trace `ret 0x4c17c8` = the
@@ -351,13 +351,13 @@ icon blits, excluded from earlier traces by the right-panel x-filter).
   ([GAMESCREEN0] `TopFontID=2` → tiepolo_black20) at **y=3**
   (`TopBarYSpacing=3`), dest −1.
 - **Alignment = `sgl_SetTextMode`**: the SGL DLL DrawText impl
-  (`FUN_0500edb0`) adjusts the x anchor — `mode==2 → x −= width`,
+  (`0x500edb0`) adjusts the x anchor — `mode==2 → x −= width`,
   `mode==3 → x −= width/2`, anything else = left (retail passes 1; 0 and 1
   draw identically). Per-glyph advance = width byte, or the kerning table
   when the font has one.
-- **Invalidation, not draw**: the four small helpers `FUN_00428c70/d40/e00/f50`
+- **Invalidation, not draw**: the four small helpers `ui_game_screen_invalidate_money@0x428c70/d40/e00/f50`
   compute each string's screen rect (same widget-anchored math) and pass it to
-  `FUN_004b9650` (per-render-target clip/dirty registration). Retail's
+  `screen_add_dirty_rect@0x4b9650` (per-render-target clip/dirty registration). Retail's
   per-frame chrome repaint is clipped to those dirty rects — that's how text
   changes without re-blitting the whole bar. The port repaints everything per
   frame, so plain paint order replaces the whole mechanism.
@@ -368,7 +368,7 @@ icon blits, excluded from earlier traces by the right-panel x-filter).
 |----------------|-------------------------------------------|------|---------------------|
 | money "10.007" | `panel + 32 + 30 − 2 = 1056` (coin right edge − 2) | 1 (left) | inline buf `this+0x123c`, value `this+0x7c0` — an odometer, quirk #49 |
 | date "12.Jul 1345" | `panel + 252 + 2 = 1250` (hourglass x + 2) | 2 (right) | ptr `this+0x1260` |
-| town "Luebeck" | `panel/2 = 498` (chrome-A width / 2)       | 3 (center) | `DAT_006dda00[town_idx]` (global town-name table) |
+| town "Luebeck" | `panel/2 = 498` (chrome-A width / 2)       | 3 (center) | `0x6dda00[town_idx]` (global town-name table) |
 | population "1831" | `40 + 32 = 72` (einwohner icon right edge) | 1 (left) | ptr `this+0x2630` |
 | kontor count "1" | `944` (kontor icon left edge)            | 2 (right) | ptr `this+0x262c` |
 
@@ -379,7 +379,7 @@ scene's static frame.)
 
 Money/date formatting: the live formatter (German thousands-dots, the
 `%d.%s %d` date) was unfound in the static decompile for a long time (Ghidra
-gaps — the reset `FUN_00423720` only snprintf's `"%i"`). **pm46: the money
+gaps — the reset `ui_game_screen_reset_topbar@0x423720` only snprintf's `"%i"`). **pm46: the money
 side is now fully empirical-spec'd and LIVE in the port** — the odometer
 rule (each `MoneyUpdateMS` update adds the largest `10^k+7` fitting the
 remaining gap; full roll `runs/moneyroll/` lands exactly on the 30 000 start
@@ -392,12 +392,12 @@ depends on the virtual clock (turbo `10.007` vs real-time `~29.398` at the
 anchor) — comparison captures must match harness flags, not just the seed.
 
 **The date's `%u.%s %u` formula is now found too, and LIVE in the port
-(pm81)** — not from this screen's own code, but from `FUN_005310d0`
+(pm81)** — not from this screen's own code, but from `calendar_update_date@0x5310d0`
 (`GAME_WORLD`'s tick→calendar recompute, `docs/findings/game-world-tick.md`
-§"`FUN_005310d0`"): `day = tick_of_year - MONTH_CUMDAYS[month] + 1`, `month`
+§"`calendar_update_date@0x5310d0`"): `day = tick_of_year - MONTH_CUMDAYS[month] + 1`, `month`
 via a 13-entry cumulative-days table (no leap years — `TICKS_PER_YEAR` is
 exactly `365*TICKS_PER_DAY`), `year = tick / TICKS_PER_YEAR`, month name
-from a 12-entry `"Jan\0Feb\0…"` pointer table (`DAT_006c0d04`). Ported as
+from a 12-entry `"Jan\0Feb\0…"` pointer table (`0x6c0d04`). Ported as
 `gameworld_date_from_tick()` (`src/worldtick.{c,h}`) + `topbar_fmt_date()`
 (`worldrender.c`), replacing the old hardcoded `TOPBAR_DATE` string;
 reproduces byte-identical `"12.Jul 1345"` at the new-game tick (host-tested

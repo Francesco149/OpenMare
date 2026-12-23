@@ -10,7 +10,7 @@
 > §"Op-2 handler" below). Prior:
 > 2026-07-03 (pm106 — the TOWN-SIDE BOOKKEEPING ported, closing
 > the trade transaction's last two seams: `src/trade_book.{c,h}` =
-> `FUN_004f8690` (sale) + `FUN_004f8840` (purchase), the accumulators EVERY
+> `merchant_book_sale@0x4f8690` (sale) + `merchant_book_purchase@0x4f8840` (purchase), the accumulators EVERY
 > trade Op runs after goods+gold move — a saturating merchant "turnover" total
 > plus a per-(merchant,town) FAVOUR float (a sale RAISES it, a purchase LOWERS
 > it), weighted by three town demand fields + a 20×3 per-good weight table
@@ -18,7 +18,7 @@
 > carrying `record_sale`/`record_purchase` callbacks (all six ops book flag 0);
 > host-tested (trade_book 40, full suite green). Quirk #88. See §"The town-side
 > bookkeeping". Prior:
-> pm105 — block A of `FUN_004a8cf0` ported, COMPLETING
+> pm105 — block A of `ui_trade_window_handle_input@0x4a8cf0` ported, COMPLETING
 > the parchment's op-derivation for all three blocks. Block A (partner type 5,
 > the office/OUTFIT view for one ship) has two builders in `src/trade_window.c`:
 > `trade_window_build_office_goods_op` (opcode 8 — a 4-good PROVISION transfer;
@@ -33,7 +33,7 @@
 > (trade_window 125). Quirk #87. See §"The op-builder". Prior:
 > pm104 — the WAREHOUSE-transfer OP-BUILDER ported:
 > `src/trade_window.c trade_window_build_transfer_op` = block B of
-> `FUN_004a8cf0`, the ship(0)/convoy(3) warehouse mode → the moneyless goods
+> `ui_trade_window_handle_input@0x4a8cf0`, the ship(0)/convoy(3) warehouse mode → the moneyless goods
 > transfer op (opcode 8 ship / 0x1b convoy). Turns a resolved (good, column)
 > click into the exact op `warehouse.c` consumes: `(type==0)?8:0x1b` opcode, two
 > directions (WITHDRAW office→ship dir 1 + free-hold clamp reading sell_max;
@@ -45,7 +45,7 @@
 > Tick's field layout). See §"The op-builder". Prior:
 > pm103 — the ship OUTFITTING transfer ported:
 > `src/outfitting.{c,h}` = the warehouse family's THIRD op (opcode 9,
-> `FUN_00538210`), installing/removing FITTINGS + AUXILIARY units against the
+> `op_ship_transfer_weapons@0x538210`), installing/removing FITTINGS + AUXILIARY units against the
 > office's fitting inventory — a fourth `op_make_outfit` record layout,
 > `op_dispatch` routes `OP_XFER_FIT`; host-tested; quirk #86. The second op
 > family (quirk #84) is now COMPLETE (8 + 9 + 0x1b all ported). Prior:
@@ -56,14 +56,14 @@
 > and found to be the ship OUTFITTING transfer, NOT a goods/convoy variant —
 > quirk #85 (corrects pm101). See §"Two op families". Prior:
 > pm101 — the OP-BUILDER ported: `src/trade_window.{c,h}`
-> = block C of `FUN_004a8cf0`, the primary buy/sell click → the exact synced
+> = block C of `ui_trade_window_handle_input@0x4a8cf0`, the primary buy/sell click → the exact synced
 > op the window submits (opcode select + qty→units + packing), host-tested by
 > round-tripping through `op_dispatch`. Same session: `op_dispatch`'s six
 > opcodes VERIFIED against the dispatcher jump table `0x537030`, and the
 > parchment's SECOND op family discovered — see §"Two op families". Quirk #84.
 > pm100 — the OP-QUEUE transport ported:
-> `src/op_queue.{c,h}` (submit `FUN_0054aa70`/`FUN_00543f10` + the trade
-> slice of dispatch `FUN_00535760`) carries the six trade ops from submit to
+> `src/op_queue.{c,h}` (submit `op_submit@0x54aa70`/`op_block_append@0x543f10` + the trade
+> slice of dispatch `op_dispatch@0x535760`) carries the six trade ops from submit to
 > the ported handlers; the whole window→submit→dispatch→transaction path is
 > now reachable in the drop-in. pm99 — the CONVOY + OFFICE trade variants
 > ported, completing the trade-transaction family in `src/trade_op.{c,h}`;
@@ -93,10 +93,10 @@ open path, the window's class map, and two new runtime data-model anchors
 Two *coexisting* mechanisms; both matter for the port:
 
 1. **Message-map edge**: `WM_KEYDOWN` → MFC map entry `0x670fb0` →
-   `FUN_004c0be0`: `keystate[vk] |= 3`, `0x6dd598 = 1`, then
-   `FUN_004b92e0(scene_ctx 0x6da5f0)` → ACTIVE screen subobj
-   `vtable[+0x1c]` = OnKeyDown. (`WM_KEYUP` → `FUN_004c0ba0`:
-   `keystate[vk] &= ~2`, `FUN_004b9300` → `vtable[+0x20]`.)
+   `0x4c0be0`: `keystate[vk] |= 3`, `0x6dd598 = 1`, then
+   `ui_screen_list_on_key_down@0x4b92e0(scene_ctx 0x6da5f0)` → ACTIVE screen subobj
+   `vtable[+0x1c]` = OnKeyDown. (`WM_KEYUP` → `0x4c0ba0`:
+   `keystate[vk] &= ~2`, `ui_screen_list_on_key_up@0x4b9300` → `vtable[+0x20]`.)
    - **The keystate table `0x6dcbc0`** is indexed by VK code, one byte
      each: **bit0 = pressed-edge** (consumed by pollers), **bit1 =
      currently-down** (cleared on keyup). The mouse buttons live in the
@@ -112,13 +112,13 @@ Two *coexisting* mechanisms; both matter for the port:
 
 ### CGameScreen (the INGAME screen)
 
-- Name string `CGameScreen` @ `0x69638c`; ctor `FUN_00422fc0`; vtable
-  **`0x66c8a0`**; OnKeyDown = `vtable[+0x1c]` = **`FUN_004247a0`** (1364 B,
+- Name string `CGameScreen` @ `0x69638c`; ctor `ui_game_screen_ctor@0x422fc0`; vtable
+  **`0x66c8a0`**; OnKeyDown = `vtable[+0x1c]` = **`ui_game_screen_on_key_down@0x4247a0`** (1364 B,
   Ghidra-gap; r2 it). First forwards to the focused child
-  (`FUN_004b6b80`: child array `+0x94` stride 0x10, focused idx `+0xc4`,
+  (`ui_screen_on_key_down@0x4b6b80`: child array `+0x94` stride 0x10, focused idx `+0xc4`,
   child vtable `+0xc4` accepts-gate / `+0x1c` OnKeyDown — same container
   protocol as the mouse path), then switches: ESC (options/close),
-  Ctrl+digits (ship groups, via `FUN_004885a0` selection → `FUN_004f5500`),
+  Ctrl+digits (ship groups, via `ui_menu_ship_get_selection@0x4885a0` selection → `merchant_set_ship_group@0x4f5500`),
   Enter (0xd), Tab (0x09), Pause (0x13), NumPad +/- (0x6b/0x6d).
 - The INGAME scene ctx stays ACTIVE (`0x6da5f0` dispatches into
   CGameScreen); the pm-era screen-input probe's silence at INGAME was a
@@ -127,7 +127,7 @@ Two *coexisting* mechanisms; both matter for the port:
 ### The Space poll (town view)
 
 Inside **CLightningView's** per-frame tick — the town scrollmap view,
-singleton `DAT_006e51ac` (see ingame-sim-objects.md), tick =
+singleton `g_town_view@0x6e51ac` (see ingame-sim-objects.md), tick =
 vtable `0x677998` slot **`+0xf4`** = gap-fn **`0x58b7f0`** (~5.2 KB,
 0x58b7f0..0x58cc8x; Ghidra-undefined). At `0x58cc18`:
 
@@ -135,90 +135,90 @@ vtable `0x677998` slot **`+0xf4`** = gap-fn **`0x58b7f0`** (~5.2 KB,
 al = keystate[0x20]            ; 0x6dcbe0
 consume edge (>>1&0x7e idiom)
 if (was pressed
-    && !FUN_00462310()         ; == (DAT_006cc3bc != 0) — "a modal parchment is open"
+    && !ui_parchment_any_open@0x462310()         ; == (g_parchments_tail@0x6cc3bc != 0) — "a modal parchment is open"
     && this->town (+0xc324) < town_count [0x6de4b0])
-        FUN_0059ae40(this)     ; open trade for current town
+        town_view_open_trade@0x59ae40(this)     ; open trade for current town
 ```
 
-### `FUN_0059ae40` — "open trade here" (the manual's §8.1.4 logic, verbatim)
+### `town_view_open_trade@0x59ae40` — "open trade here" (the manual's §8.1.4 logic, verbatim)
 
 ```
-sel_kind = FUN_004885a0(&sel, 0, 0)        ; current selection: 0=none, 1=ship, …
+sel_kind = ui_menu_ship_get_selection@0x4885a0(&sel, 0, 0)        ; current selection: 0=none, 1=ship, …
 town     = this->+0xc324
 if sel_kind == 0:
-    office = FUN_005308a0(player=DAT_006dfc14, town, 0)
+    office = office_find@0x5308a0(player=0x6dfc14, town, 0)
     if office:  CTradeParchment::Open(2, player, town)      ; office↔town — OUR CAPTURE
     else:       error parchment "In order to trade, you must…" (PTR @ 0x6a1280,
-                shown via FUN_005b7390)
+                shown via ui_town_info_open_for@0x5b7390)
 elif sel_kind == 1 (ship):
     if ship+0x134 < 4:  CTradeParchment::Open(0/1, ship, town)   ; ship in port
 ```
 
 Other openers of the same window:
-- **`FUN_00492430`** (side-menu family; `this+0x94==3` mode gate): opens
+- **`ui_menu_ship_open_trade@0x492430`** (side-menu family; `this+0x94==3` mode gate): opens
   type **1** (ship) or **4** (convoy from `this+0x5228`), after checking
   `town_array[town].+0x76c != 0` — else the no-trade error. First hard
-  sighting of the **town array**: base **`DAT_006de508`**, stride
+  sighting of the **town array**: base **`0x6de508`**, stride
   **`0x9f8`**, count **`[0x6de4b0]`** (= GAME_WORLD+0x10 area, next to the
   worldtick block).
-- **`CSideMenu_Ship::+0x120` = `FUN_00488460`** (vtable `0x66f358`, ctor
+- **`CSideMenu_Ship::+0x120` = `ui_menu_ship_roll_close@0x488460`** (vtable `0x66f358`, ctor
   `0x486d20`, name `CSideMenu_Ship` @ `0x6b9e64`): sets mode
-  `FUN_0042d6d0(10)`, hides `DAT_006cba98`'s window if visible, updates a
+  `ui_game_screen_open_ship_trade@0x42d6d0(10)`, hides `g_ui_convoy_create@0x6cba98`'s window if visible, updates a
   selection field, then **toggles the parchment via
-  `CTradeParchment::vtable[+0x118]` (`FUN_004a9ed0`)** — the show/toggle
+  `CTradeParchment::vtable[+0x118]` (`ui_trade_window_close@0x4a9ed0`)** — the show/toggle
   slot.
-- Click path: the town-view **command dispatcher `FUN_00594dd0`(cmd, pos…)**
-  — a switch over UI command ids; **case `0x16` → `FUN_0059ae40`** (the
+- Click path: the town-view **command dispatcher `town_view_command@0x594dd0`(cmd, pos…)**
+  — a switch over UI command ids; **case `0x16` → `town_view_open_trade@0x59ae40`** (the
   dock-crane click resolves to command 0x16 through the hit-test callers
   at `0x587da7`/`0x58d241`, gap fns using scroll offsets
   `this+0xc650/+0xc654`). Case 0x15 = another player action
-  (`FUN_00475e40`), cases 9/0xb toggle `DAT_006e54c8`/`DAT_006e552c`
-  windows, case 10/0x37 = error path `FUN_005b7390`.
+  (`ui_ship_list_open@0x475e40`), cases 9/0xb toggle `g_ui_menu_bath@0x6e54c8`/`g_ui_arsenal@0x6e552c`
+  windows, case 10/0x37 = error path `ui_town_info_open_for@0x5b7390`.
 
 ## CTradeParchment — class map
 
 | item | value |
 |------|-------|
 | class name | `CTradeParchment` @ `0x6bae94` (base-ctor arg) |
-| singleton | **`DAT_006d9584`**, `new`(0x8c0) in the **window factory `FUN_00424d50`** (creates ~dozens of UI singletons w/ sizes: `DAT_006cbb10`(0x5d8, `FUN_0041cdc0`), `DAT_006cbdd8` class37, `DAT_006cba98`(0x1728, `FUN_0040bd20`), …) |
-| ctors | `FUN_004a6790` (default) / `FUN_004a6890` (name param); base `FUN_0041c360`; three member-array inits `FUN_00639e9c(+0xfc, 0xe8, 4, …)` = the four qty-button widgets, `(+0x4a0, 0x20, 4)`, `(+0x724, 4, 3)` |
+| singleton | **`g_ui_trade_window@0x6d9584`**, `new`(0x8c0) in the **window factory `ui_game_screen_create_windows@0x424d50`** (creates ~dozens of UI singletons w/ sizes: `g_ui_dialog_parchment@0x6cbb10`(0x5d8, `ui_dialog_parchment_ctor@0x41cdc0`), `g_ui_nav_map@0x6cbdd8` class37, `g_ui_convoy_create@0x6cba98`(0x1728, `ui_convoy_create_ctor@0x40bd20`), …) |
+| ctors | `ui_trade_window_ctor@0x4a6790` (default) / `ui_trade_window_ctor_2@0x4a6890` (name param); base `ui_dialog_bg_ctor_2@0x41c360`; three member-array inits `0x639e9c(+0xfc, 0xe8, 4, …)` = the four qty-button widgets, `(+0x4a0, 0x20, 4)`, `(+0x724, 4, 3)` |
 | vtable | **`0x66fea0`** |
-| `+0x9c` **Draw** | `FUN_004a7390` (3604 B) — title/columns/rows via `sgl_DrawText` thunk `0x4bb3e0` (text-trace-proven: title `0x4a75a0/ca`, headers `0x4a76a4..0x4a78b5`, good name `0x4a7a0a`, stock qty `0x4a7a6c`) |
+| `+0x9c` **Draw** | `ui_trade_window_draw@0x4a7390` (3604 B) — title/columns/rows via `sgl_DrawText` thunk `0x4bb3e0` (text-trace-proven: title `0x4a75a0/ca`, headers `0x4a76a4..0x4a78b5`, good name `0x4a7a0a`, stock qty `0x4a7a6c`) |
 | `+0xf4` **Tick** | gap-fn `0x4a81b0` (2034 B; called per-frame from the screen walk, ret `0x4b6ebd`) → key handler + blink timers |
-| `+0x118` **Toggle/Show** | `FUN_004a9ed0` |
-| Open | **`FUN_004a9690`(partner_type, partner_idx, town_idx)** (2108 B; spans the r2-confusing 0x4a99b0/0x4a9e90 "fragments") |
-| key handler | `FUN_004a8cf0` (2457 B, called from Tick): consumes **'1','2','3','4'** keystate edges (`local = 0x34333231` ASCII) to select the 4 qty buttons (member array `+0xfc`, stride 0xe8); more keys via `DAT_00698538` table when partner is ship/convoy |
-| layout | loaded from **`./scripts/parchment.ini`** via `vtable[+8]` at factory time (`FUN_00424d50` / `FUN_00425eee`) |
+| `+0x118` **Toggle/Show** | `ui_trade_window_close@0x4a9ed0` |
+| Open | **`ui_trade_window_open@0x4a9690`(partner_type, partner_idx, town_idx)** (2108 B; spans the r2-confusing 0x4a99b0/0x4a9e90 "fragments") |
+| key handler | `ui_trade_window_handle_input@0x4a8cf0` (2457 B, called from Tick): consumes **'1','2','3','4'** keystate edges (`local = 0x34333231` ASCII) to select the 4 qty buttons (member array `+0xfc`, stride 0xe8); more keys via `0x698538` table when partner is ship/convoy |
+| layout | loaded from **`./scripts/parchment.ini`** via `vtable[+8]` at factory time (`ui_game_screen_create_windows@0x424d50` / `0x425eee`) |
 
 Partner encoding (`+0xf0/+0xf4/+0xf8` = dwords `[0x3c]/[0x3d]/[0x3e]`):
 
 | type | partner | notes |
 |------|---------|-------|
-| 0, 1 | ship `DAT_006dd7a4[idx]` (stride 0x180) | refuses to open when `ship+0x134 > 3` (must be in port); type 0 reads `ship+0x10` (gold/avg?) into `+0x734` |
-| 3, 4 | convoy `DAT_006dd7a8[idx]` (stride 0x3c) → lead ship | same in-port check via lead ship |
-| 2, 5 | office (merchant, town) | capacity `+0x738` = `office+0x2ec (u16) * 2000`; office record via **`FUN_005308a0(merchant, town, 0)`** — the merchant×town office lookup, a missing-data-model anchor |
+| 0, 1 | ship `0x6dd7a4[idx]` (stride 0x180) | refuses to open when `ship+0x134 > 3` (must be in port); type 0 reads `ship+0x10` (gold/avg?) into `+0x734` |
+| 3, 4 | convoy `0x6dd7a8[idx]` (stride 0x3c) → lead ship | same in-port check via lead ship |
+| 2, 5 | office (merchant, town) | capacity `+0x738` = `office+0x2ec (u16) * 2000`; office record via **`office_find@0x5308a0(merchant, town, 0)`** — the merchant×town office lookup, a missing-data-model anchor |
 
 ## The transaction path — buy/sell are synced Operations (inc-2 head start)
 
 The buy/sell click (per-good price-button rows, widget arrays at
 `in_ECX[0xe8]` buy / `[0xec]` sell, checked via the repeat-click helper
-`FUN_004c78b0`) does NOT mutate state locally. `FUN_004a8cf0` builds the
+`ui_viper_button_poll@0x4c78b0`) does NOT mutate state locally. `ui_trade_window_handle_input@0x4a8cf0` builds the
 op record (0x14 bytes — layout in §"The op-queue transport"; NOT the 16-byte
-payload the pm96 guess named) and submits via **`FUN_0054aa70`** (the
-op-queue submit; ops `<0xc1` land in the pm94b dispatcher **`FUN_00535760`**).
+payload the pm96 guess named) and submits via **`op_submit@0x54aa70`** (the
+op-queue submit; ops `<0xc1` land in the pm94b dispatcher **`op_dispatch@0x535760`**).
 This build step — block C, the primary buy/sell — is now PORTED
 (`src/trade_window.{c,h}`, pm101; see §"The op-builder — PORTED"). The six
 opcodes it emits and their dispatcher handlers:
 
 | opcode | meaning | handler |
 |--------|---------|---------|
-| 1 | ship sells to town | `FUN_00537340` |
-| 2 | ship buys from town | `FUN_00537450` |
-| 0x19 / 0x1a | convoy sell / buy | `FUN_00539300(1/0)` |
-| 0x58 / 0x59 | office sell / buy | `FUN_0053d2b0` / `FUN_0053d3c0` |
+| 1 | ship sells to town | `op_ship_sell_goods@0x537340` |
+| 2 | ship buys from town | `op_ship_buy_goods@0x537450` |
+| 0x19 / 0x1a | convoy sell / buy | `op_convoy_trade@0x539300(1/0)` |
+| 0x58 / 0x59 | office sell / buy | `op_office_sell_goods@0x53d2b0` / `op_office_buy_goods@0x53d3c0` |
 
 Amounts are in the **internal stock unit = barrel/200**: qty × 200 for
-barrel-goods (`DAT_00672c14[good] != 0`), qty × 2000 for load-goods
+barrel-goods (`k_good_in_barrels@0x672c14[good] != 0`), qty × 2000 for load-goods
 (1 load = 10 barrels ✓). Qty-per-click from the selected button
 (`in_ECX[0x148]`: 0→1, 1→5, 2→0x32, 3→Max=clamped to stock). Because amounts
 are always a whole barrel/load multiple, the convoy distribution never
@@ -228,7 +228,7 @@ floor would silently discard — a testing caveat, not a play-reachable one).
 ### The op-queue transport — PORTED (`src/op_queue.{c,h}`, pm100)
 
 The record the window submits is **0x14 bytes / 5 dwords** (not 16 — the
-insert copies `0x14`; `FUN_00546870` walks it at `in_ECX + i*5`), packed at
+insert copies `0x14`; `session_drain_ops@0x546870` walks it at `in_ECX + i*5`), packed at
 fixed offsets the handlers read straight off ECX:
 
 | off | field | read as |
@@ -241,19 +241,19 @@ fixed offsets the handlers read straight off ECX:
 | `+0x0e` u16 | town | `*(u16*)(in_ECX+0xe)` (`< town_count`) |
 | `+0x10` dword | aux | opcode-specific (unused by the trade family) |
 
-**Submit** (`FUN_0054aa70`): a thin MP-lockstep wrapper — `container[0] & 0xc`
+**Submit** (`op_submit@0x54aa70`): a thin MP-lockstep wrapper — `container[0] & 0xc`
 ("networked game") spins on a sync flag, but single-player is a **lock-free
 append** into the queue sub-object at `container+0x48` via the real insert
-`FUN_00543f10` (a block list: `0x34` records/block, count at `+0xe`, records
+`op_block_append@0x543f10` (a block list: `0x34` records/block, count at `+0xe`, records
 at `+0x10`, next block at `+0x420`). Submit is the universal "do a synced
-action" API — ~170 call sites (the trade window's `FUN_004a8cf0` among them).
+action" API — ~170 call sites (the trade window's `ui_trade_window_handle_input@0x4a8cf0` among them).
 
-**Drain** (`FUN_00546870`, the Operations manager, once per world step):
-swaps the submit buffer to a drain buffer (`FUN_00544040`) and walks it — for
-each record, **opcode `< 0xc1` → `FUN_00535760`** (the gameplay-action
+**Drain** (`session_drain_ops@0x546870`, the Operations manager, once per world step):
+swaps the submit buffer to a drain buffer (`op_block_advance@0x544040`) and walks it — for
+each record, **opcode `< 0xc1` → `op_dispatch@0x535760`** (the gameplay-action
 dispatcher, a 0x0..0xc0 switch); opcodes `0xc1..0xd4` are **engine/network
 control** handled inline by the manager, NOT the dispatcher (the world **tick
-is opcode 0xc4** → `FUN_00530e80`; see game-world-tick.md). `FUN_00535760`
+is opcode 0xc4** → `game_world_advance@0x530e80`; see game-world-tick.md). `op_dispatch@0x535760`
 routes the six trade cases straight to their handlers with no pre-check (the
 handlers self-validate); ~40 other cases are ship/convoy/town/office
 notifications left as seams.
@@ -264,14 +264,14 @@ typed accessors (the window↔handler ABI), a FIFO transport (`opq_submit` /
 defers to the next drain — the retail submit/drain-buffer split), and
 `op_dispatch` wiring the six trade opcodes into `trade_op.c` (office ops
 resolve their record through the new `trade_world_t.resolve_office` seam =
-`FUN_005308a0`; every other opcode no-ops, `op_is_ported` reports coverage).
+`office_find@0x5308a0`; every other opcode no-ops, `op_is_ported` reports coverage).
 The whole **window→submit→dispatch→transaction** path is now reachable in the
 drop-in; what remains upstream is only the window's own submit call site and
 the real runtime records the views read (below).
 
 ### The op-builder — PORTED (`src/trade_window.{c,h}`, pm101)
 
-`FUN_004a8cf0` (the parchment key/click handler, per-frame from the Tick)
+`ui_trade_window_handle_input@0x4a8cf0` (the parchment key/click handler, per-frame from the Tick)
 turns a resolved buy/sell click into the op the window submits. It fans out
 on the partner-type field `window+0xf0` into **three routing blocks that
 build TWO op families**:
@@ -284,8 +284,8 @@ build TWO op families**:
 
 **Block C is the primary manual buy/sell** — the first ported. Per good row it
 hit-tests the buy column (`window+0xe8`) and sell column (`window+0xec`) via
-the repeat-click helper `FUN_004c78b0`; on a hit it builds the op and submits
-to queue `0x6df2f0` via `FUN_0054aa70`.
+the repeat-click helper `ui_viper_button_poll@0x4c78b0`; on a hit it builds the op and submits
+to queue `0x6df2f0` via `op_submit@0x54aa70`.
 
 - **opcode** = f(partner_type, column), computed ARITHMETICALLY (not a
   constant): office special-cased to `0x58` sell / `0x59` buy; ship/convoy is
@@ -302,12 +302,12 @@ to queue `0x6df2f0` via `FUN_0054aa70`.
 - **fields** — resolved through the push-adjusted esp (a `push` between the
   stores shifts the frame; this CONFIRMS the op_queue.h layout):
   `amount@+4`, `good@+8`, `partner = window+0xf4 @+0xa`, `owner = the acting
-  merchant DAT_006dfc14 @+0xc`, `town = window+0xf8 @+0xe`.
+  merchant 0x6dfc14 @+0xc`, `town = window+0xf8 @+0xe`.
 
 Ported as `trade_window_build_op(view, good, buy, &op)` over a minimal
 `trade_parchment_t` selection view; host-tested (30 checks) incl. a full
 round-trip build → `opq_submit` → `opq_drain` → `op_dispatch` → `trade_op`.
-The widget layer that DETECTS the click (the `FUN_004c78b0` button arrays,
+The widget layer that DETECTS the click (the `ui_viper_button_poll@0x4c78b0` button arrays,
 the '1'..'4' qty-button key selection, the Tick's per-good Max/price refresh)
 stays a seam — the caller supplies (good, column) + the view's Max/capacity.
 
@@ -316,7 +316,7 @@ stays a seam — the caller supplies (good, column) + the view's Max/capacity.
 Block B (`0x4a91e1`, partner types **0 ship / 3 convoy**) is the op-BUILDER
 counterpart to `warehouse.c`'s handlers: the free "load/unload my own Kontor"
 move. It loops the 20 goods (`goodsmgr` count `0x40a8f0`, display order
-`0x698538`), hit-tests two columns via `FUN_004c78b0`, and on a hit builds the
+`0x698538`), hit-tests two columns via `ui_viper_button_poll@0x4c78b0`, and on a hit builds the
 moneyless transfer op and submits to `0x6df2f0`. The derivation:
 
 - **opcode** = `(partner_type == 0) ? 0x08 : 0x1b` — retail computes it with the
@@ -342,7 +342,7 @@ moneyless transfer op and submits to `0x6df2f0`. The derivation:
   handler's `abs()` turns it back into a withdraw — retail's `test edi,edi; je`
   skips only an exactly-zero amount; block C's buy builder shares this.)
 - **fields** — `amount@+4`, `partner = window+0xf4 @+8`, `good@+0xa`,
-  `owner = DAT_006dfc14 @+0xc`, `dir@+0xe` — the `op_xfer_*` layout, packed via
+  `owner = 0x6dfc14 @+0xc`, `dir@+0xe` — the `op_xfer_*` layout, packed via
   `op_make_transfer`.
 
 Ported as `trade_window_build_transfer_op(view, good, to_ship, &op)` over the
@@ -393,10 +393,10 @@ build (opcode/×10 unit/fields/Max-array cross-wiring/hold clamp/no-ops), the
 fittings build (opcode 9/aux −1/install-remove dir/count/fields/no-op), a goods
 round-trip (office supply → ship, NO gold), and an outfit round-trip (a fitting
 INSTALL + an AUX install proving the −1 → unsigned-`>=6` route through
-`outfit_transfer`). The click-DETECTION layer (the `FUN_004c78b0` scan, the
+`outfit_transfer`). The click-DETECTION layer (the `ui_viper_button_poll@0x4c78b0` scan, the
 `ebp` threading, the Tick's per-row Max/count refresh) stays a seam, as for B/C.
 
-### op_dispatch VERIFIED against the dispatcher (`FUN_00535760`)
+### op_dispatch VERIFIED against the dispatcher (`op_dispatch@0x535760`)
 
 The dispatcher switches on the record's first dword (`[esi]` = opcode) through
 a 193-entry jump table at **`0x537030`** (cases 0..0xc0). The six trade cases
@@ -431,12 +431,12 @@ C's market trade. **Opcode 9 is a THIRD thing — the ship OUTFITTING transfer
 (fittings + aux), NOT a goods move** (quirk #85; corrects the pm101 guess that
 9/0x1b were "the convoy/multi variants" — only 0x1b is).
 
-`FUN_00538100` (opcode 8): resolve the ship's own office at its current town
+`op_ship_transfer_goods@0x538100` (opcode 8): resolve the ship's own office at its current town
 (`0x5308a0(ship.owner, ship.town)`); then op+0xe `!= 0` moves office → ship
 (clamp to free hold + office stock, ship stow `0x5180c0` with the office avg
 price), `== 0` moves ship → office (clamp to the ship's hold, office stow
 `0x4ff6f0` with the ship avg price); reweigh after (`0x5182b0`+`0x517770`).
-`FUN_005396b0` (opcode 0x1b) is the convoy variant — the same move DISTRIBUTED
+`op_convoy_transfer_goods@0x5396b0` (opcode 0x1b) is the convoy variant — the same move DISTRIBUTED
 across the convoy's owner-filtered members (deposit dumps each member's whole
 hold in list order until the amount is met, the last member giving the
 remainder; withdraw fills each member to a whole-unit multiple of its free hold,
@@ -461,7 +461,7 @@ second-family accessors (`op_xfer_partner/good/owner/dir`) + `op_make_transfer`;
 host-tested (`tests/test_warehouse.c`, +70).
 
 **PORTED (pm103): opcode 9, the ship OUTFITTING transfer, is
-`src/outfitting.{c,h}`** — `outfit_transfer` (`FUN_00538210`) installs
+`src/outfitting.{c,h}`** — `outfit_transfer` (`op_ship_transfer_weapons@0x538210`) installs
 (`office → ship`) / removes (`ship → office`) fittings + auxiliary units over
 the `trade_world_t` view + `resolve_office`, reusing the exposed
 `ship_fitting_weight` table (quirk #81) + `ship_reweigh`. It reads two new
@@ -473,12 +473,12 @@ town|dir@+8 bit31, ship@+0xc, count@+0x10, type/aux@+4); host-tested
 quirk #86. **The trade window's second op family (quirk #84) is now COMPLETE:
 all three opcodes (8, 9, 0x1b) are ported.** The window BUILDER that originates
 the GOODS transfer (opcodes 8/0x1b) is now ported too — **block B** of
-`FUN_004a8cf0` (`trade_window_build_transfer_op`, pm104; see §"The op-builder").
+`ui_trade_window_handle_input@0x4a8cf0` (`trade_window_build_transfer_op`, pm104; see §"The op-builder").
 **Block A** (office mode 5: the ×10-unit provision goods + the opcode-9
 fittings/aux builder) is ported too (pm105 — `trade_window_build_office_goods_op`
-+ `trade_window_build_outfit_op`), COMPLETING `FUN_004a8cf0`'s op-derivation for
++ `trade_window_build_outfit_op`), COMPLETING `ui_trade_window_handle_input@0x4a8cf0`'s op-derivation for
 all three blocks. What stays a seam across all blocks is only the widget layer
-that DETECTS the click (the `FUN_004c78b0` scan + the Tick's per-row refresh).
+that DETECTS the click (the `ui_viper_button_poll@0x4c78b0` scan + the Tick's per-row refresh).
 
 **The outfitting record + fitting model (opcode 9):**
 
@@ -500,64 +500,64 @@ that DETECTS the click (the `FUN_004c78b0` scan + the Tick's per-row refresh).
   **convoy-leader remove gate** (a valid convoy's leader can't be stripped
   unless `convoy.flags & 2` = all-same-owner).
 
-### Op-1 handler = the economy model's Rosetta stone (`FUN_00537340`)
+### Op-1 handler = the economy model's Rosetta stone (`op_ship_sell_goods@0x537340`)
 
 ```
-ship  = DAT_006dd7a4[op.partner*0x180]
+ship  = 0x6dd7a4[op.partner*0x180]
 cargo = ship + 0x54 + good*4          ; per-good ship cargo array (dword)
 clamp amount to cargo; cargo -= amount
-FUN_005182b0(ship); FUN_00517770(ship, 4)     ; reweigh/refresh (speed model)
-gold  = FUN_0052e1d0(good, town, amount)      ; PRICE function (sell side)
-merchant[player].gold (+0x0) += gold          ; via FUN_005303c0 lookup
-FUN_004f8690(town, good, gold, amount, 0)     ; town-side bookkeeping, this=merchant (trade_book.c)
-town_stock += amount                          ; DAT_006de508 + town*0x9f8 + 4 + good*4
+ship_reweigh@0x5182b0(ship); ship_mark_dirty@0x517770(ship, 4)     ; reweigh/refresh (speed model)
+gold  = price_sell@0x52e1d0(good, town, amount)      ; PRICE function (sell side)
+merchant[player].gold (+0x0) += gold          ; via merchant_at@0x5303c0 lookup
+merchant_book_sale@0x4f8690(town, good, gold, amount, 0)     ; town-side bookkeeping, this=merchant (trade_book.c)
+town_stock += amount                          ; 0x6de508 + town*0x9f8 + 4 + good*4
                                               ; NB bookkeeping runs BEFORE this += (reads pre-sale stock)
 ```
 
-Embargo gate: `merchant+0x608` (per-town bitmask, via `FUN_005303c0`).
+Embargo gate: `merchant+0x608` (per-town bitmask, via `merchant_at@0x5303c0`).
 
-### Op-2 handler (buy) + the execution seams (`FUN_00537450`, pm97)
+### Op-2 handler (buy) + the execution seams (`op_ship_buy_goods@0x537450`, pm97)
 
 The buy handler is the sell mirror plus the two clamps a purchase needs
 (a sale always fits and always pays; a buy can run out of hold or money):
 
 ```
-ship = DAT_006dd7a4[op.ship*0x180]              ; op.ship = op[+0xe] (word)
+ship = 0x6dd7a4[op.ship*0x180]              ; op.ship = op[+0xe] (word)
 if ship+0x39 != op.town: return                 ; ship must be docked at this town
 if merchant[ship+0].embargo(+0x608) & (1<<town): return
 amount = op.amount                              ; op[+0x4]
-amount = min(amount, FUN_005182b0(ship))        ; (1) HOLD-SPACE clamp — free capacity
+amount = min(amount, ship_reweigh@0x5182b0(ship))        ; (1) HOLD-SPACE clamp — free capacity
 amount = round_down_to_unit(amount)             ; (2) whole barrels(÷200)/loads(÷2000)
                                                 ;     reciprocals 0x51eb851f / 0x10624dd3
-cost = FUN_0052e430(good, town, amount)         ; the ported BUY price
-merch = merchant[ship+0]                         ; FUN_005303c0
+cost = price_buy@0x52e430(good, town, amount)         ; the ported BUY price
+merch = merchant[ship+0]                         ; merchant_at@0x5303c0
 if cost > merch.gold(+0):                        ; (3) AFFORDABILITY clamp
-    FUN_0052f3e0(this=0x6de3d8, good, town, &amount, &cost)  ; inverse-solver (below)
+    price_buy_affordable@0x52f3e0(this=0x6de3d8, good, town, &amount, &cost)  ; inverse-solver (below)
 if amount > 0:
     merch.gold -= cost
-    FUN_00517fe0(ship, amount, good)             ; add to ship cargo (+0x54)
-    FUN_005182b0(ship)                           ; reweigh
-    town_stock -= amount                         ; DAT_006de508 + town*0x9f8 + 4 + good*4
-    FUN_004f8840(town, good, cost, amount, 0)    ; town-side bookkeeping, this=merch (trade_book.c)
+    ship_add_cargo@0x517fe0(ship, amount, good)             ; add to ship cargo (+0x54)
+    ship_reweigh@0x5182b0(ship)                           ; reweigh
+    town_stock -= amount                         ; 0x6de508 + town*0x9f8 + 4 + good*4
+    merchant_book_purchase@0x4f8840(town, good, cost, amount, 0)    ; town-side bookkeeping, this=merch (trade_book.c)
                                                  ; NB runs AFTER town_stock -= (reads post-buy stock);
                                                  ; arg order is (town,good,money,amount,flag) — the
                                                  ; earlier "(merch,good,town,amount,cost)" was scrambled
 ```
 
-- **`FUN_0052f3e0`** — the **affordability inverse-solver**: given a gold
-  budget it finds the largest whole-unit `amount` whose `FUN_0052e430`
+- **`price_buy_affordable@0x52f3e0`** — the **affordability inverse-solver**: given a gold
+  budget it finds the largest whole-unit `amount` whose `price_buy@0x52e430`
   cost fits, and returns that `(amount, cost)`. 64-bit iterative
   (`__allmul`/`__alldiv` `0x63a6a0`/`0x63a6e0`), same ÷200/÷2000 unit
   rounding. It's the price-curve inverse — the "buy Max within my money"
   path. Unread in detail (deferred with the port).
-- **Merchant model anchor** (`FUN_005303c0`): `merchant[id] =
+- **Merchant model anchor** (`merchant_at@0x5303c0`): `merchant[id] =
   *(GAME_WORLD+0x78) + id*0x650` — array pointer at `0x6de4a0+0x78`,
   **stride 0x650**; `merchant+0` = gold, `merchant+0x608` = per-town
   embargo bitmask. Cross-confirms quirk #61's `GAME_WORLD+0x78` =
   merchants.
 - **Convoy / office variants** (PORTED pm99 — `src/trade_op.c
   trade_op_convoy` / `trade_op_office_sell` / `trade_op_office_buy`, 40 new
-  host checks): `0x19/0x1a` → `FUN_00539300(sell)` is NOT a "lead ship"
+  host checks): `0x19/0x1a` → `op_convoy_trade@0x539300(sell)` is NOT a "lead ship"
   wrapper — it **distributes** the trade across the convoy's member ships
   (walking `convoy+0xa` via `ship+0x6`, owner-filtered by the op's `+0xc`).
   SELL dumps `amount` member-by-member then prices the TOTAL through the curve
@@ -565,9 +565,9 @@ if amount > 0:
   min(amount, Σ free hold, town stock) then buys **per member**, each chunk a
   separate `econ_price_buy` with its own inline **32-bit** affordability
   shrink (quirk #83 — NOT the 64-bit `0x52f3e0` solver). `0x58/0x59` →
-  `FUN_0053d2b0`/`FUN_0053d3c0` (office↔town, no ship): the office (Kontor)
+  `op_office_sell_goods@0x53d2b0`/`op_office_buy_goods@0x53d3c0` (office↔town, no ship): the office (Kontor)
   record is the cargo holder — stock `office+0x4+good*4`, running avg
-  `office+0x3b8+good*4` (maintained by **`FUN_005007a0`** = the office's
+  `office+0x3b8+good*4` (maintained by **`office_add_cargo@0x5007a0`** = the office's
   add-cargo, simpler than the ship's: no unit re-round), owner `office+0x2c4`,
   town `office+0x2c6`. Office buy has **no hold clamp** (retail gates
   warehouse capacity `office+0x2ec` at the window, not the op) and **no
@@ -601,19 +601,19 @@ fleets bypass); the trade-partner flag is NOT re-gated in the handler
 OOB, unreachable via the window). The **convoy and office variants are ported
 too (pm99)** — the whole six-opcode trade-transaction family now lives in
 `src/trade_op.c`. The **op-queue transport is ported too (pm100)** —
-`src/op_queue.{c,h}` (submit + the trade slice of dispatch `FUN_00535760`)
+`src/op_queue.{c,h}` (submit + the trade slice of dispatch `op_dispatch@0x535760`)
 carries these ops from a window submit to the handlers (see §"The op-queue
 transport" above). The **town-side bookkeeping bodies are ported too (pm106,
 `src/trade_book.c`)** — see the dedicated section below. What's still NOT
 ported: the FULL 0x9f8 town / 0x650 merchant / 0x44c office records + the
 world-load deserializer that will populate the views these ports read; and the
-window's own submit call site (`FUN_004a8cf0` packs the record + calls
-`FUN_0054aa70`) plus the CTradeParchment widget/draw layer that turns a click
+window's own submit call site (`ui_trade_window_handle_input@0x4a8cf0` packs the record + calls
+`op_submit@0x54aa70`) plus the CTradeParchment widget/draw layer that turns a click
 into that submit.
 
 ### The town-side bookkeeping — PORTED (`src/trade_book.{c,h}`, pm106)
 
-`FUN_004f8690` (post-SALE) and `FUN_004f8840` (post-BUY) are the last two seams
+`merchant_book_sale@0x4f8690` (post-SALE) and `merchant_book_purchase@0x4f8840` (post-BUY) are the last two seams
 inside the trade transaction — the accumulators EVERY one of the six trade
 Operations runs after the goods + gold have moved (verified by xref: ship
 sell/buy `0x537420`/`0x5375f7`, convoy `0x539458`+`0x539649`, office sell/buy
@@ -671,7 +671,7 @@ only). The float chain is kept in double with a float32 favour store (economy.c
 precision stance; byte-exact x87 replication deferred, untestable live per
 determinism.md #4).
 
-### Town record (`DAT_006de508 + town*0x9f8`) — first field map
+### Town record (`0x6de508 + town*0x9f8`) — first field map
 
 | offset | meaning |
 |--------|---------|
@@ -684,7 +684,7 @@ determinism.md #4).
 ### Price functions — FULLY RESOLVED (pm97, x87 read)
 
 Both are **`__thiscall`**: `this` = the fixed **economy singleton `0x6de3d8`**
-(NOT a stack arg — the pm96 pseudocode `FUN_0052e1d0(good, town, amount)`
+(NOT a stack arg — the pm96 pseudocode `price_sell@0x52e1d0(good, town, amount)`
 missed it), stack args `(int good, int town, int amount)`. Caller sets
 `ecx = 0x6de3d8` (e.g. op-1 handler `0x5373f9`).
 
@@ -693,7 +693,7 @@ curve `M(s)`** over the stock range the transaction moves through, scaled
 by a per-good base price, truncated to int:
 
 ```
-gold = ftol( base_price[good] * ∫ M(s) ds )      ; ftol = FUN_00639c28 (truncate toward 0)
+gold = ftol( base_price[good] * ∫ M(s) ds )      ; ftol = 0x639c28 (truncate toward 0)
 ```
 
 `M(s)` is continuous piecewise-linear with breakpoints at the 4 per-good
@@ -724,7 +724,7 @@ is byte 0x76d bit 0 = the dword `(town+0x76c)` bit 8 = `0x100` = buy's
 partner" — gates buy and sell alike (corrects the pm96 field map's two
 separate rows).
 
-**SELL** (`FUN_0052e1d0`) — gold *received* selling `amount` to town:
+**SELL** (`price_sell@0x52e1d0`) — gold *received* selling `amount` to town:
 ```
 if !(town+0x76c & 0x100): return 0     ; town-is-a-trade-partner gate (byte 0x76d bit0)
 if amount < 1:         return 0
@@ -735,7 +735,7 @@ return ftol(gold)
 (Fast path `0x52e255`: when `stock ≥ T3` the whole range is in the flat
 0.5 tail → `gold = amount * base_price * 0.5`.)
 
-**BUY** (`FUN_0052e430`) — cost *paid* buying `amount` from town:
+**BUY** (`price_buy@0x52e430`) — cost *paid* buying `amount` from town:
 ```
 if !(town+0x76c & 0x100): return 0     ; same trade-partner gate as sell
 stock = town.stock[good]
@@ -762,7 +762,7 @@ return ftol(cost)
 
 Names from `0x6c0bb0[good]→str`; base price `0x673a18[good]`; barrel flag
 `0x672c14[good]`. Display order (`0x698538`) is identity 0..19. Goods
-count `FUN_0040a8f0()` = `goodsmgr->[0x14]`. Internal stock unit =
+count `ui_table_get_rows@0x40a8f0()` = `goodsmgr->[0x14]`. Internal stock unit =
 barrel/200 (1 load = 2000 units = 10 barrels).
 
 | id | good | base_price | unit | id | good | base_price | unit |
@@ -785,8 +785,8 @@ table IS the economy's value backbone. Ported: `src/economy.{c,h}`
 (host-tested, 20-good table + both curves).
 
 **Display cross-check (pm97): the window shows exactly these two fns.**
-The refresh site is read — CTradeParchment::Tick (`FUN_004a81b0`) prices
-each good row live: `0x4a8480` = `FUN_0052e430(good, town, qty)` (buy),
+The refresh site is read — CTradeParchment::Tick (`ui_trade_window_tick@0x4a81b0`) prices
+each good row live: `0x4a8480` = `price_buy@0x52e430(good, town, qty)` (buy),
 `0x4a850e` = the sell mirror, each formatted `"%u"` (`0x6bb000`) into a
 per-row buffer (`window+0x72c`, via sprintf `0x64df80`). `qty` is the
 selected qty-per-click (`window+0x520`: 1 / 5 / 0x32 / per-good Max
@@ -813,10 +813,10 @@ use baked fixtures for values (worldsim-snapshot pattern), until #4 falls.
 
 1. `src/` needs a **parchment window layer**: parchment backdrop frame
    (parchment.ini geometry), the shared widget base (visible flag
-   `+0x48`, SetVisible `FUN_004b21a0` semantics — same base the menus
-   use), and `sgl_DrawText` column layout from `FUN_004a7390`.
+   `+0x48`, SetVisible `ui_view_set_visible@0x4b21a0` semantics — same base the menus
+   use), and `sgl_DrawText` column layout from `ui_trade_window_draw@0x4a7390`.
 2. **Town goods model**: the 20-good rows read town stock + buy/sell
-   price per good. Town array `DAT_006de508` (stride 0x9f8, count
+   price per good. Town array `0x6de508` (stride 0x9f8, count
    `0x6de4b0`) + the price formulas inside the draw/click handlers are
    the RE target for inc-2 (buy clicks) — this IS the "missing
    merchant/town data model" STATUS calls out, approached from its

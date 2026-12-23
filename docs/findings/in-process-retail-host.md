@@ -63,7 +63,7 @@ and blocks every effect on the machine:
 - a fixed "desktop" of `--screen` (default **1280x1024**): GetSystemMetrics, EnumDisplaySettingsA,
   GetDeviceCaps, SPI_GETWORKAREA;
 - `ChangeDisplaySettingsA` and every `SystemParametersInfoA` SET (retail disables the screensaver
-  and power timeouts at boot, `FUN_004bc680` / 0x4bc770): logged, never applied;
+  and power timeouts at boot, `sgl_boot_hardware@0x4bc680` / 0x4bc770): logged, never applied;
 - retail's windows live at (-32000,-32000), never activated, no taskbar button; retail sees the
   position it asked for (ClientToScreen / ScreenToClient / GetWindowRect / MapWindowPoints /
   GetWindowPlacement shifted back); `ClipCursor` never clips; `SetCursorPos` moves only the
@@ -215,7 +215,7 @@ in the 16 masked slots.
 `rh_hooks.c`: a row = retail VA + wrapper; installed by redirecting every direct `call VA` in the
 exe. Shadow = retail result kept, port compared; replace = the port instead of retail (hybrid).
 Port modules are compiled into rhost exactly as the port builds them (`-std=c11`).
-First rows: `econ_price_sell` / `econ_price_buy` (`FUN_0052e1d0` / `FUN_0052e430`, pure,
+First rows: `econ_price_sell` / `econ_price_buy` (`price_sell@0x52e1d0` / `price_buy@0x52e430`, pure,
 return-value shadow over a view of the town record `*(0x6de508) + town*0x9f8`).
 Result: the shadow found the port's idealized double integral 1 gold off on 4 of 72,919 sell
 calls and 1 of 5,213 buy calls; mirroring retail's float32 spills (quirk #103) then left a 1-gold

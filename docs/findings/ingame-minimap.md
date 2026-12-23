@@ -1,18 +1,18 @@
 # In-game minimap — the panel's top widget (M2 dynamic widgets)
 
-> ## ✅ TERRAIN COLORIZER PORTED (pm36, 2026-06-03): `FUN_0059ca00` lands the green; `vtable[0x50]` == the `.let` param
+> ## ✅ TERRAIN COLORIZER PORTED (pm36, 2026-06-03): `town_minimap_colour_cells@0x59ca00` lands the green; `vtable[0x50]` == the `.let` param
 >
 > pm35's port is done. The minimap renders structurally-1:1 green terrain
 > (`src/minimap.c`); the only open RE — the type-code accessor — is **resolved**.
 >
 > ### `objtable[cell]->vtable[0x50]()` is `*(byte*)(this-0xf)` == the sprite-class `param`
 >
-> - The terrain sprite class `FUN_00552820` (vtable `0x673ec8`) has
->   `vtable[0x50]` = **`FUN_00552ad0`** = `xor eax,eax; mov al,[ecx-0xf]; ret` —
+> - The terrain sprite class `sprite_tile_ctor@0x552820` (vtable `0x673ec8`) has
+>   `vtable[0x50]` = **`sprite_tile_get_type@0x552ad0`** = `xor eax,eax; mov al,[ecx-0xf]; ret` —
 >   a single stored byte at `subobj-0xf`. The **cliff** (`0x676ab0`) and **tree**
->   (`FUN_00582f20`, which calls the base ctor `FUN_00552820`) classes share the
+>   (`sprite_tree_ctor@0x582f20`, which calls the base ctor `sprite_tile_ctor@0x552820`) classes share the
 >   same slot — it's inherited across the terrain hierarchy.
-> - That byte is the **param** the factory `FUN_0054f7e0(param, 0, 1)` dispatches
+> - That byte is the **param** the factory `sprite_create@0x54f7e0(param, 0, 1)` dispatches
 >   the class on, and it is exactly the **`.let` header @ offset 4** that
 >   `tools/analyze/tile_table.py` and `src/worldrender.c parse_let` already read.
 >   So **`tile_type(tile) == .let param`** — no live-object table to reverse.
@@ -26,7 +26,7 @@
 >
 > - `worldrender_tile_type(tile)` exposes the param (worldrender's tile table
 >   **is** the engine objtable `this+0x98`). `minimap_build` creates a **flag-0
->   32-bit** display surface (the build's `FUN_004bb2a0(w,h,0)` — NOT the 8-bit
+>   32-bit** display surface (the build's `sgl_create_memory_texture@0x4bb2a0(w,h,0)` — NOT the 8-bit
 >   `0x5000010` the old `.aim` port used), Locks it, and CPU-colorizes **both**
 >   `.town` layers via the transcribed type→ARGB switch with the iso diamond
 >   layout (2 px/grid-col, odd-row leading / even-row trailing single px). The
@@ -35,7 +35,7 @@
 >   overlay is dropped (its work→display GPU blit can't run outside a render
 >   context — pm34/35's abandoned path); the surface is pre-cleared to sea so
 >   map-border tile-0 gaps don't read black; the building/town-marker switch
->   cases (0x12/0x13, 0x2a–0x69 via `FUN_005303c0`) are stubbed to default since
+>   cases (0x12/0x13, 0x2a–0x69 via `merchant_at@0x5303c0`) are stubbed to default since
 >   those type codes never appear in `.town` terrain layers.
 > - Match: port mean RGB `[75,120,66]` vs retail `[83,118,64]` (both
 >   green-dominant); mean-abs 22.3 over the panel is the `.aim` mottling + sim
@@ -44,7 +44,7 @@
 >
 > ---
 >
-> ## ✅ TERRAIN RENDERER FOUND (pm35, 2026-06-03): `FUN_0059ca00`, a CPU per-cell terrain colorizer — the `.aim` is only an overlay
+> ## ✅ TERRAIN RENDERER FOUND (pm35, 2026-06-03): `town_minimap_colour_cells@0x59ca00`, a CPU per-cell terrain colorizer — the `.aim` is only an overlay
 >
 > **pm34's mechanism claim (static town-load build product) is RIGHT and stands.
 > What pm34 got wrong is the *internal attribution* of the green terrain.** It
@@ -52,10 +52,10 @@
 > palette (tan→green)". The build's own decompile
 > (`docs/decompiled/by-address/59ceb0.c`) shows otherwise: the `.aim`
 > stretch+LUT+blit pm34/pm32 studied is **bracketed by two calls to
-> `FUN_0059ca00`** (lines 31 + 54), and **`FUN_0059ca00` is the real minimap
+> `town_minimap_colour_cells@0x59ca00`** (lines 31 + 54), and **`town_minimap_colour_cells@0x59ca00` is the real minimap
 > terrain renderer.**
 >
-> ### What `FUN_0059ca00(param_1)` does (`docs/decompiled/by-address/59ca00.c`)
+> ### What `town_minimap_colour_cells@0x59ca00(param_1)` does (`docs/decompiled/by-address/59ca00.c`)
 >
 > A **CPU per-grid-cell colorizer** that paints terrain straight into the
 > display surface:
@@ -63,18 +63,18 @@
 >    `this+0x94` **is** `this[0x25]`, the build's freshly-allocated displayed
 >    surface (`0x25*4 = 0x94`). So it writes the *same* surface that gets
 >    composited to the panel.
-> 2. **Walks the world grid** `DAT_006e51ac`: rows `0..grid_h` (`+0xc318`), and
+> 2. **Walks the world grid** `g_town_view@0x6e51ac`: rows `0..grid_h` (`+0xc318`), and
 >    within each row writes **2 px per grid column** (`+0xc314`) — exactly the
 >    `(grid_w*2+1)×grid_h` surface size. `param_1` (0 or 1) selects which of the
->    **two `.town` tile layers** to read: `*(DAT_006e51ac + 0xc308 + param_1*4)`
+>    **two `.town` tile layers** to read: `*(g_town_view@0x6e51ac + 0xc308 + param_1*4)`
 >    (the `this+0xc308[2]` layer array the port already loads, world.h).
 > 3. **Per cell, picks an ARGB color by terrain type.** The cell value (a u16
->    tile id) indexes an object table `*(DAT_006e51ac+0x98)`; the object's
+>    tile id) indexes an object table `*(g_town_view@0x6e51ac+0x98)`; the object's
 >    `vtable[0x50]()` returns a **terrain-type code 0x00–0x69**; a ~106-case
 >    `switch` maps the code → a fixed ARGB color (e.g. default `0xFF5A832D`
 >    green; `0xe`→`0xFF226192` water-blue; `0x12/0x13` use town-index vs
 >    town-count for town colors). The big case range `0x2a–0x69` looks the type
->    up in **`FUN_005303c0`** (`type*0x650 + base[0x78]`, a record array) and
+>    up in **`merchant_at@0x5303c0`** (`type*0x650 + base[0x78]`, a record array) and
 >    reads `*(short*)(rec+8)` to choose between two greens. Cells whose layer
 >    value is `0` are **skipped** (left transparent → the `.aim`/other layer
 >    shows through).
@@ -84,29 +84,29 @@
 > ### Why pm34's evidence is consistent (reconciled, not contradicted)
 >
 > - pm34's **23-export draw census found 0 draws to the surface** — correct,
->   because `FUN_0059ca00` writes by **CPU `Lock`+poke**, which is **not** a
+>   because `town_minimap_colour_cells@0x59ca00` writes by **CPU `Lock`+poke**, which is **not** a
 >   draw/blit/copy export. The census never instrumented the CPU write path, so
 >   it couldn't see the terrain being painted.
 > - pm34 saw the surface **go green at f337 and never change** — that f337 write
->   **is** the build's `FUN_0059ca00` passes (+ the `.aim` blit). Static
+>   **is** the build's `town_minimap_colour_cells@0x59ca00` passes (+ the `.aim` blit). Static
 >   thereafter: still true.
 > - pm34's **display-surface == on-screen panel** (mean-abs 8.86) — still true,
 >   and the **user-verified parity row stands**: the user confirmed the captured
 >   *built surface* == the on-screen minimap. That confirmation is about the
->   build's **output**, which includes the `FUN_0059ca00` terrain — it is *not* a
+>   build's **output**, which includes the `town_minimap_colour_cells@0x59ca00` terrain — it is *not* a
 >   confirmation of the ".aim is the terrain" sub-claim, so nothing the user
 >   signed off on is overturned.
 >
-> ### Build order (`FUN_0059ceb0`, corrected)
+> ### Build order (`town_minimap_build@0x59ceb0`, corrected)
 >
 > ```
 >   alloc display surface this[0x25] (= this+0x94), flag 0
->   FUN_0059ca00(0)                       // colorize from .town layer 0  → display
+>   town_minimap_colour_cells@0x59ca00(0)                       // colorize from .town layer 0  → display
 >   if (.aim source present) {
 >       stretch .aim 272×155 → work(0x5000010) → CPU LUT recolor
 >       blit work → display                // .aim detail overlay (color-keyed)
 >   }
->   FUN_0059ca00(1)                       // colorize from .town layer 1  → display
+>   town_minimap_colour_cells@0x59ca00(1)                       // colorize from .town layer 1  → display
 >   (optional extra downscale if display > widget display-dims this[0xb/0xc])
 > ```
 >
@@ -114,11 +114,11 @@
 >
 > `src/minimap.c` ports **only the `.aim` middle** (stretch+LUT+composite+box),
 > so it paints the tan overlay **without** the green terrain — a placeholder, as
-> the file header now says. The real terrain needs **`FUN_0059ca00` ported** as
+> the file header now says. The real terrain needs **`town_minimap_colour_cells@0x59ca00` ported** as
 > a CPU colorizer over the port's already-loaded two `.town` layers
 > (`world.h this+0xc308[2]`). The remaining unknowns are the **tile→type
 > accessor** (`objtable[cellval]->vtable[0x50]()`, ~the same tile taxonomy the
-> main-view rasterizer `FUN_00586550` uses) and the **`FUN_005303c0` record
+> main-view rasterizer `scroll_buffer_draw_bitmap@0x586550` uses) and the **`merchant_at@0x5303c0` record
 > table** (`0x650` stride). Once the type code per tile is recoverable from
 > port-side data, the color `switch` transcribes directly from the decompile.
 > The earlier two-surface `.aim` blit experiment (work→display via
@@ -129,9 +129,9 @@
 >
 > ### Shared dependency with the main-view terrain (the actual blocker)
 >
-> The `objtable` `FUN_0059ca00` indexes — `*(DAT_006e51ac+0x98)` — is the **same
+> The `objtable` `town_minimap_colour_cells@0x59ca00` indexes — `*(g_town_view@0x6e51ac+0x98)` — is the **same
 > `this+0x98` tile-sprite table** the main scrollmap terrain renderer
-> `FUN_00590f30` uses (`save-load.md` §"the real TERRAIN + OBJECT renderer").
+> `town_view_draw_terrain@0x590f30` uses (`save-load.md` §"the real TERRAIN + OBJECT renderer").
 > The main view calls `sprite->vtable[0x18](canvas,x,y,sub_id)` to **blit** each
 > tile; the minimap calls the same object's `vtable[0x50]()` to get its
 > **terrain-type code**. `save-load.md` already documents `vtable[0x50]/0x54` as
@@ -142,8 +142,8 @@
 >
 > The minimap is the **simpler consumer**: it needs only `vtable[0x50]`'s
 > type code (a CPU color lookup), not sprite blitting — so it can be the first
-> path to prove out the tile-table RE. NB: `FUN_0059ca00` reads the **global**
-> `DAT_006e51ac+0x98` (the CLightningView's table), not the minimap widget's own
+> path to prove out the tile-table RE. NB: `town_minimap_colour_cells@0x59ca00` reads the **global**
+> `g_town_view@0x6e51ac+0x98` (the CLightningView's table), not the minimap widget's own
 > `+0x98` (a blit-rect x — the cross-class `+0x98` collision `save-load.md` warns
 > about). Note too the port's `worldrender.c` already maps tile id → **sprite**
 > (923 tiles from `iso/let/`), but that is the *sprite*, not the terrain-type
@@ -151,8 +151,8 @@
 > metadata still to be recovered.
 >
 > **Next minimap step:** recover the per-tile-id terrain-type code (`vtable[0x50]`
-> on the `DAT_006e51ac+0x98` objects — trace its loader per `save-load.md`'s
-> signposts), transcribe the `FUN_0059ca00` color `switch`, then CPU `Lock`+poke
+> on the `g_town_view@0x6e51ac+0x98` objects — trace its loader per `save-load.md`'s
+> signposts), transcribe the `town_minimap_colour_cells@0x59ca00` color `switch`, then CPU `Lock`+poke
 > both `.town` layers into the displayed surface. Verify the port `--render-town`
 > minimap crop vs retail `anchor_INGAME` panel `(1021,42)+257×226` on the feed.
 >
@@ -163,7 +163,7 @@
 > **pm33 and pm32 were both wrong about the mechanism.** There is **no live
 > terrain render** — neither the "in-place GPU re-render every frame" (pm33) nor
 > the "second green surface swapped in" (pm32). The minimap **terrain** is
-> produced **once, at town-load, by the build `FUN_0059ceb0`**, and is then
+> produced **once, at town-load, by the build `town_minimap_build@0x59ceb0`**, and is then
 > **static** for the whole town session. The only per-frame work is compositing
 > that static surface to the panel + drawing the viewport box and town/ship
 > markers.
@@ -191,7 +191,7 @@
 >    **mean-abs-diff 8.86**, **85.5 %** of pixels identical (<8). The **11.8 %**
 >    big-diff pixels are the **box + markers overlay** the panel draws on top
 >    (matches pm32's independent 8.9 measurement of the same pair).
-> 4. **The build decompile says exactly this.** `FUN_0059ceb0` (below) stretches
+> 4. **The build decompile says exactly this.** `town_minimap_build@0x59ceb0` (below) stretches
 >    `iso\towns\<idx>.aim` into a working surface (flag `0x5000010`), CPU
 >    LUT-recolors it, then **blits working→display** (a flag-`0x5000010` →
 >    flag-`0` surface, line 50). It "fires exactly once at town-load" (pm32). The
@@ -223,7 +223,7 @@
 > Its remaining bug: it allocates the displayed surface with flag `0x5000010`
 > (`SRC_FLAGS`) and stretches+LUTs **into it directly**, *skipping* the
 > working→display blit — so it composites the **tan working** surface. The fix is
-> to mirror `FUN_0059ceb0` faithfully: working surface (flag `0x5000010`) for the
+> to mirror `town_minimap_build@0x59ceb0` faithfully: working surface (flag `0x5000010`) for the
 > stretch+LUT, a **separate** display surface (flag **0**), then
 > `DrawBitmapRect(working→display)`. **Known blocker** (noted in `minimap.c`): a
 > prior two-surface attempt had the work→display blit land **all-zero** while the
@@ -269,28 +269,28 @@
 >    engine frame, f337/339/341…). The dest transitions **screen (`-1/-3/-4`) →
 >    minimap-surface**, issued from four EXE view-render functions (reliable
 >    `this.returnAddress`, not the FUZZY backtrace — quirk #32):
->    `0x4b5a38` **`FUN_004b58c0`**, `0x428c04` **`FUN_004285c0`**, `0x4ad86c`
->    **`FUN_004ad680`**, `0x4b9022` **`FUN_004b8ff0`**. After each bind, **no 2D
+>    `0x4b5a38` **`ui_screen_draw@0x4b58c0`**, `0x428c04` **`ui_game_screen_draw@0x4285c0`**, `0x4ad86c`
+>    **`anim2d_draw_frame@0x4ad680`**, `0x4b9022` **`end_of_frame@0x4b8ff0`**. After each bind, **no 2D
 >    thunk draws** (Draw/Stretch/Fill all absent for this dest) — the terrain is
 >    submitted through the **SGL DLL 3D path** (`0x05xxxxxx`; the deeper —
 >    unreliable — backtrace frames point at `0x5001730`/`0x50163cd`). So the real
 >    minimap is a **downscaled live SGL render of the world** drawn straight into
 >    the widget's display surface, in ~4 passes (terrain / roads-walls / objects
 >    / overlay, inferred from the 4 distinct call sites).
->    - `FUN_004b58c0` is a **generic container-view render dispatcher**: bind a
+>    - `ui_screen_draw@0x4b58c0` is a **generic container-view render dispatcher**: bind a
 >      dest, then for each child `child->vtable[0x9c](…)` (draw) + `vtable[0xdc]()`
 >      (present). The minimap's terrain is one such child's `vtable[0x9c]`.
 >
 > 4. **Distinct from the main view.** The big main-view RT (`~0xf8f4xxxx`, a
 >    different surface) takes **37 879** 8-bit tile blits/frame from the
->    `FUN_00586550` family (`0x586693`/`0x58680e`); the minimap surface takes
+>    `scroll_buffer_draw_bitmap@0x586550` family (`0x586693`/`0x58680e`); the minimap surface takes
 >    **zero** tile blits. The minimap is its **own** small SGL render, not a
 >    downscale-copy of the main scene (nothing ever uses the main RT as a blit
 >    source either).
 >
 > 📍 **`0x58680e` decompiled (pm73, while chasing an unrelated water-tint
 > lead — `findings/water-desaturation.md` §"pm73 continued"):** it's inside
-> `FUN_005866a0` (`docs/decompiled/by-address/5866a0.c`), a generic flag-
+> `scroll_buffer_stretch_bitmap@0x5866a0` (`docs/decompiled/by-address/5866a0.c`), a generic flag-
 > gated **4-way wraparound/tiling stretch helper** — clips and
 > `StretchBitmapRect`s the same bound source into 4 offset positions, for a
 > scrolling viewport crossing a tile-wrap boundary. Caught it firing (rarely,
@@ -307,7 +307,7 @@
 > minimap must be produced by replicating the **SGL 3D world→small-RT render**
 > (the 4 passes above), then composited by the existing path. **Next RE thread:**
 > trace the **SGL DLL** (`openmare-sgl`, `0x05xxxxxx`) render-to-target +
-> draw-primitive entries reached from `FUN_004b58c0`/`FUN_004285c0` to recover
+> draw-primitive entries reached from `ui_screen_draw@0x4b58c0`/`ui_game_screen_draw@0x4285c0` to recover
 > the terrain geometry submission into the minimap RT. Probes are in place:
 > `--minimap-watch` (HW watch on `+0x94` / pixel buffer, `mmdestbt` render-dest
 > backtraces, `mmkids` child-view enumeration).
@@ -317,7 +317,7 @@
 > ## ⚠️ CORRECTION (pm32, 2026-06-03): the pm30/pm31 pipeline is the LOADING PLACEHOLDER, not the real minimap
 >
 > Porting the documented build pipeline + byte-level verification against retail
-> proved that **`FUN_0059ceb0` (the build) + `iso\towns\<idx>.aim` only paints the
+> proved that **`town_minimap_build@0x59ceb0` (the build) + `iso\towns\<idx>.aim` only paints the
 > loading placeholder**, NOT the minimap you see in-game. Evidence (all live,
 > `runs/minimap/{lut-dump,work-dump,dispsurf,draw-probe,late-build}/`):
 >
@@ -391,9 +391,9 @@ Ground truth: retail `anchor_INGAME` @ 1280×1024
 ## How it was found
 
 `--minimap-trace` hooks the five EXE-side SGL thunks that compose the panel —
-`DrawBitmapRect` (`FUN_004bb330`), `StretchBitmapRect` (`FUN_004bba80`),
-`FillSolidRect` (`FUN_004bb430`), `SetRenderSource` (`FUN_004bb9c0`),
-`SetRenderDest` (`FUN_004bb9b0`) — and, while in-game (or from a `--minimap-
+`DrawBitmapRect` (`sgl_draw_bitmap_rect@0x4bb330`), `StretchBitmapRect` (`sgl_stretch_bitmap_rect@0x4bba80`),
+`FillSolidRect` (`sgl_fill_solid_rect@0x4bb430`), `SetRenderSource` (`sgl_set_render_source@0x4bb9c0`),
+`SetRenderDest` (`sgl_set_render_dest@0x4bb9b0`) — and, while in-game (or from a `--minimap-
 trace-from-frame N` window that catches the town-load build), logs every
 blit/fill whose dst lands in the right panel (`dst_x ≥ 980`) **or** that is
 issued while the active render dest is an offscreen RT. Each event carries its
@@ -406,21 +406,21 @@ minimap functions directly; no static xref hunting.
 | surface | size | role |
 |---------|------|------|
 | `grid[+0xc32c]` | **272×155** 32-bit | **source** — the iso-style overview. Never a blit dest / `SetRenderDest` target ⇒ filled by a **non-blit** path (open hop). |
-| temp (`this[0x25]` working) | **257×226** | stretch+recolor target; alloc'd `FUN_004bb2a0(grid_w*2+1, grid_h, flag)`; LUT-remapped in place |
+| temp (`this[0x25]` working) | **257×226** | stretch+recolor target; alloc'd `sgl_create_memory_texture@0x4bb2a0(grid_w*2+1, grid_h, flag)`; LUT-remapped in place |
 | displayed (`this[0x25]`) | **257×226** 32-bit | the surface composited to the panel each frame |
 
 `257×226 = (grid_w*2+1) × grid_h` with **grid_w=128, grid_h=226** (live
-`scrollmap_geom`: `DAT_006e51ac+0xc314 / +0xc318`). So the minimap's native
+`scrollmap_geom`: `g_town_view@0x6e51ac+0xc314 / +0xc318`). So the minimap's native
 size is **derived from the world grid**, not a fixed constant.
 
-## Build — `FUN_0059ceb0` (once, at town-load / grid change)
+## Build — `town_minimap_build@0x59ceb0` (once, at town-load / grid change)
 
 `__thiscall`, `this` = the minimap widget object. Pseudocode (Ghidra
 `docs/decompiled/by-address/59ceb0.c`):
 
 ```c
-this[0x29] = grid_w*2 + 1;                 // = 257   (DAT_006e51ac+0xc314)
-this[0x2a] = grid_h;                        // = 226   (DAT_006e51ac+0xc318)
+this[0x29] = grid_w*2 + 1;                 // = 257   (g_town_view@0x6e51ac+0xc314)
+this[0x2a] = grid_h;                        // = 226   (g_town_view@0x6e51ac+0xc318)
 this[0x25] = sgl_alloc(257, 226, 0);        // render surface
 if (grid[+0xc32c] != 0) {                   // the 272×155 source bitmap
     temp = sgl_alloc(257, 226, 0x5000010);  // 8-bit working surface
@@ -443,7 +443,7 @@ lut[*p]`) is why the palette in the panel differs from the raw source — the
 sampled minimap colors (water/coast/land/road/town) are the *LUT outputs*, not
 the source texels.
 
-## Draw — `FUN_0059c590` (every frame)
+## Draw — `town_minimap_draw@0x59c590` (every frame)
 
 `__thiscall`, `this` = minimap widget. Order:
 
@@ -452,18 +452,18 @@ the source texels.
    **dst (1021,42), size 257×226** (1:1, no scale).  *(0x59c68f)*
    - optional 2nd composite from `this[0xc0]` if non-zero (overlay surface).
 2. **Viewport box** — `SetConstantColor(0xff646464)` (gray RGB 100,100,100),
-   then 4× `FUN_004bd680` (a draw-line helper) between corners
+   then 4× `draw_line@0x4bd680` (a draw-line helper) between corners
    `(this[0xac],this[0xb0])` and `(this[0xb4],this[0xb8])`.
    Live: corners **(1139,90)–(1199,180)** — per the box-updater formula AND
    the mmdraw probe; an earlier read of this section said (1200,181),
    superseded. *(0x4bd6xx)*
-   - **The corners are scroll-derived** (`FUN_0059d400`, runs on scroll
+   - **The corners are scroll-derived** (`town_minimap_set_view_rect@0x59d400`, runs on scroll
      change): `x1 = dst_x + (scroll_col·w·2)/(grid_w·2+1)`, `y1 = dst_y +
      (scroll_row·h)/(grid_h−1)`, `x2 = x1 + (vis_cols·w·2)/(grid_w·2+1)`,
      `y2 = y1 + ((vis_rows−1)·h)/(grid_h−1)`, with scroll = the world's
      `+0xc640/+0xc644` (48, 59 live — one row below the pixel-aligned
      render origin 47, the save-load.md provenance gap) and
-     vis_cols/vis_rows = camera helpers `FUN_00593bf0/3b70` (ceil
+     vis_cols/vis_rows = camera helpers `town_view_get_visible_cols@0x593bf0/3b70` (ceil
      viewport/tile forms; 30 and 91 at 1280×1024).
    - **The blend is ADDITIVE, not opaque (pm47, from session pixels):** the
      line helper *brightens* the pixels under it by the constant color
@@ -473,7 +473,7 @@ the source texels.
      (e.g. (255,255,243), clamped). Port: `sgl_add_rect` (sgl_alpha.c) +
      the formula in `minimap.c` (`minimap_set_view` feeds the world
      scroll; verified within quantization over matched base content).
-3. **Markers** — walk the object list at `DAT_006e2d50` (`node = *(node+0x30)`).
+3. **Markers** — walk the object list at `creature_ship_list@0x6e2d50` (`node = *(node+0x30)`).
    For each node, project its world position to the minimap and draw a **3×3
    dot** (`FillSolidRect`, per-node color `*(node+0x34)`):  *(0x59c818)*
    ```c
@@ -488,7 +488,7 @@ The 3 live markers (1160,89),(1062,89),(1068,85) overlay retail's own town dots
 visible region; the green composite rect and blue carved borders align with the
 wood frame — **all confirmed visually**.
 
-## Minimap widget object layout (offsets off `this`, from FUN_0059c590/ceb0)
+## Minimap widget object layout (offsets off `this`, from town_minimap_draw@0x59c590/ceb0)
 
 | off | field |
 |-----|-------|
@@ -506,13 +506,13 @@ wood frame — **all confirmed visually**.
 | `+0x29 / +0x2a` | native render dims (257 / 226) |
 | `+0x0b / +0x0c` | display dims (for the optional extra downscale) |
 
-World grid object = `DAT_006e51ac`: `+0xc314` grid_w (128), `+0xc318` grid_h
+World grid object = `g_town_view@0x6e51ac`: `+0xc314` grid_w (128), `+0xc318` grid_h
 (226), `+0xc32c` the 272×155 source bitmap, `+0xc32c` set during world/town
 load.
 
 ## ✅ Carved frame — anims 59–62 PORTED (pm37, 2026-06-03)
 
-The carved border anims (`FUN_004ad829` chrome blitter, `[GAMESCREEN0]`
+The carved border anims (`0x4ad829` chrome blitter, `[GAMESCREEN0]`
 `*RandKarte=59..62`) land at: top **260×11 @ (1020,42)**, left **9×204 @
 (1020,53)**, right **10×204 @ (1270,53)**, bottom **260×12 @ (1020,257)**. So
 the frame interior is **~204 px tall** (y 53→257) — this resolves pm29's "204
@@ -588,16 +588,16 @@ alignment bugs + the wrong blend:
 - **The blend is MODULATE2X against the colorize base, not a copy.** Per-channel
   affine fit `built = a·LUT'd_aim + b` over water gives **b≈0** and gains
   `a = (0.26, 0.77, 1.14)` = exactly `2·(34,97,146)/255` — i.e.
-  `2·base/255` with `base` = the `FUN_0059ca00` type-`0xe` water-blue
+  `2·base/255` with `base` = the `town_minimap_colour_cells@0x59ca00` type-`0xe` water-blue
   `(34,97,146)`. The `>1` blue gain is the tell: a plain blit/alpha can't
-  brighten, only a 2× modulate can. **This is what `FUN_004bb220` toggles** (the
+  brighten, only a 2× modulate can. **This is what `sgl_change_texture_flags@0x4bb220` toggles** (the
   per-surface flag around the stretch = the blend-mode select; experiment #2 is
   now answered by inference and can be confirmed opportunistically).
 
 ### The full build model (colorize → modulate → colorize)
 
-`FUN_0059ceb0` is `colorize(0) → .aim modulate-blit → colorize(1)`
-(`FUN_0059ca00` = the per-cell flat colorizer). So per pixel:
+`town_minimap_build@0x59ceb0` is `colorize(0) → .aim modulate-blit → colorize(1)`
+(`town_minimap_colour_cells@0x59ca00` = the per-cell flat colorizer). So per pixel:
 
 - **layer-1 cell ≠ 0** (roads/walls/buildings) → flat `colorize(1)` color,
   **NO mottle** (painted *after* the `.aim`). Matches retail's crisp roads/town.
@@ -624,16 +624,16 @@ painting `(34,97,146)`/`(0,72,65)` for water cells), independent of the overlay.
   pixels in town 0 (min channel 12, max 245, 33 501 unique colors) — it's
   a full-coverage authored painting of the map (wave mottling, land).
 - **The recolor LUT (`widget+0xc4`, 256 B) is the `CTownMap` ctor curve** —
-  `FUN_0059c200` (RTTI `CTownMap`, vtable `0x677ac8`) fills it as
+  `town_minimap_ctor@0x59c200` (RTTI `CTownMap`, vtable `0x677ac8`) fills it as
   `i<0x5d → 0x5d − i/13`, `0x5d..0x98 → i` (identity),
   `≥0x99 → (i/13) − 0x67 (mod 256)` — i.e. darks compress into 86..93,
   mids pass, brights compress into 164..172 (a contrast clamp).
   **Live-verified byte-identical** via the `mmlut` dump at build entry
   (`runs/mmlut/minimap_lut.bin`).
-- **The build's `.aim` middle, line by line** (`FUN_0059ceb0`):
+- **The build's `.aim` middle, line by line** (`town_minimap_build@0x59ceb0`):
   `Set2dClippingMode(0)` → `GetDims(aim)` → `SetRenderSource(aim)` →
   `SetConstantColor(white)` → `work = CreateSurface(257, 226, 0x5000010)`
-  → `SetRenderDest(work)` → `prior = FUN_004bb220(aim, 0)` *(per-surface
+  → `SetRenderDest(work)` → `prior = sgl_change_texture_flags@0x4bb220(aim, 0)` *(per-surface
   flag toggle — slot name unknown, semantics unknown)* →
   `StretchBitmapRect(0,0, 0,0, 272,155, 257,226)` → restore flag →
   `Lock(work, 3)`; **the LUT is applied to EVERY BYTE of the locked
@@ -660,7 +660,7 @@ only >8 residual** (the max-err tail; they use the `(0,72,65)` base or are
 drawn at draw-time, not build-time).
 
 Opportunistic confirmations still worth grabbing (not blocking the port):
-**name `FUN_004bb220`** in the SGL resolve table to nail the exact blend
+**name `sgl_change_texture_flags@0x4bb220`** in the SGL resolve table to nail the exact blend
 enum, and a **3d-census of the work→display blit** to read the render-state
 the DLL kernel sets — both should independently show the modulate2x /
 `DESTCOLOR`·`SRCCOLOR` state.
@@ -669,32 +669,32 @@ the DLL kernel sets — both should independently show the modulate2x /
 
 `grid[+0xc32c]` is **never a blit dest nor a `SetRenderDest` target** in the
 capture because it is filled by a **file load**, not a blit. The producer is
-**`FUN_0058f1b0`** (the only writer of `grid[+0xc32c]` in the corpus; the build
-`FUN_0059ceb0` only *reads* it). It frees any prior surface, then sprintf's a
-per-town filename and loads it via the SGL texture loader **`FUN_004bb5c0`**
+**`town_view_load_ground_texture@0x58f1b0`** (the only writer of `grid[+0xc32c]` in the corpus; the build
+`town_minimap_build@0x59ceb0` only *reads* it). It frees any prior surface, then sprintf's a
+per-town filename and loads it via the SGL texture loader **`sgl_load_memory_texture@0x4bb5c0`**
 (`jmp [0x6da990]`, flags `0x5000010`):
 
 ```c
-// FUN_0058f1b0 (grid object = in_ECX = DAT_006e51ac), pseudo:
+// town_view_load_ground_texture@0x58f1b0 (grid object = in_ECX = g_town_view@0x6e51ac), pseudo:
 if (grid[+0xc328] == 0) return;                 // gate: only if a map is set
 townidx = grid[+0xc324];                         // raw town id...
-townidx = DAT_006de4e0[townidx & 0x7f] | (townidx & 0x80);   // ...remapped (quirk #39)
+townidx = 0x6de4e0[townidx & 0x7f] | (townidx & 0x80);   // ...remapped (quirk #39)
 if (townidx == 0xff)                             // "no town" sentinel
-    Format(buf, "%s\\%u.%s", grid[+0x4c4], DAT_006de4b4 % grid[+0x568] + 0xc9, grid[+0x4a8]);
+    Format(buf, "%s\\%u.%s", grid[+0x4c4], 0x6de4b4 % grid[+0x568] + 0xc9, grid[+0x4a8]);
 else if (season == 0 or 6)                       // grid[+0x504] = season; 1/6 → summer
     Format(buf, "%s\\%u.%s",         grid[+0x4c4], townidx, grid[+0x4a8]);   // 0.aim
 else                                             // seasonal: try Winter_<s>, fall back s-1…0
     Format(buf, "%s\\%u_Winter_%u.%s", grid[+0x4c4], townidx, season, grid[+0x4a8]);
-grid[+0xc32c] = FUN_004bb5c0(buf, 0x5000010);    // SGL load-texture-from-file
+grid[+0xc32c] = sgl_load_memory_texture@0x4bb5c0(buf, 0x5000010);    // SGL load-texture-from-file
 ```
 
 - **Base path `grid[+0x4c4]`** and **extension `grid[+0x4a8]`** are CString
   fields of the world-grid object, copied in from a config object by
-  `FUN_004f6fa0` (`FUN_0063a790(grid+0x4a8, cfg+0x64, 4)` etc). The base is the
+  `merchant_core_read@0x4f6fa0` (`0x63a790(grid+0x4a8, cfg+0x64, 4)` etc). The base is the
   same `iso\towns` dir the `.town`/`.spawn`/`.nodes` readers use (`grid+0x4c4`
-  feeds `FUN_0058e8c0`'s `%s/%u.%s` `.town` path too); the extension is `aim`.
+  feeds `town_view_load_town_file@0x58e8c0`'s `%s/%u.%s` `.town` path too); the extension is `aim`.
 - **Live-traced filename (ground truth):** `--minimap-trace`'s new source probe
-  (hook on `FUN_004bb5c0` filtered to a return addr inside `FUN_0058f1b0`)
+  (hook on `sgl_load_memory_texture@0x4bb5c0` filtered to a return addr inside `town_view_load_ground_texture@0x58f1b0`)
   caught **`iso\towns\0.aim`** at town-load (frame 337), flags `0x5000010`,
   returning a valid surface — for town 0, no-winter. The
   **`_Winter_<season>`** filename variant is itself proof this is a file load,
@@ -718,7 +718,7 @@ minimap's water-blue/land-green. (Reproducing that recolor exactly is the
 **port's** job — it needs the live LUT + the SGL 32→8 quantization, not part of
 closing this hop.) The same `iso\towns\<idx>.aim` is the **shared low-res world
 overview**: the **main view** also stretches *from* a 272×155 surface (16× up,
-`FUN_00586550` family).
+`scroll_buffer_draw_bitmap@0x586550` family).
 
 ## Next — port
 
@@ -728,14 +728,14 @@ fonts/atlases (`sgl_LoadTexture`/`sgl_LoadMemoryTexture`, see `src/main.c`):
 1. Load `iso\towns\<town>.aim` (272×155) from the CPR container; for town 0 it's
    `0.aim`. Seasonal: `iso\towns\<town>_Winter_<season>.aim` when `season∉{0,6}`,
    falling back season→…→0. (No-town sentinel `0xff` uses a different name; town
-   id is remapped through `DAT_006de4e0`, quirk #39.)
-2. Replicate the build (`FUN_0059ceb0`): stretch 272×155 → `(grid_w*2+1)×grid_h`
+   id is remapped through `0x6de4e0`, quirk #39.)
+2. Replicate the build (`town_minimap_build@0x59ceb0`): stretch 272×155 → `(grid_w*2+1)×grid_h`
    (= 257×226 for town 0), recolor through the per-widget 256-byte LUT
    (`this+0xc4`) — **grab the live LUT** (one-shot dump of `minimap+0xc4`, 256 B)
    since it's runtime-built, and the SGL 32→8 quantization the stretch uses.
-3. Draw per `FUN_0059c590`: composite 257×226 → panel (1021,42); viewport box
+3. Draw per `town_minimap_draw@0x59c590`: composite 257×226 → panel (1021,42); viewport box
    (gray `0x646464`) from the live scroll rect; town/ship 3×3 markers from the
-   `DAT_006e2d50` object list (rectilinear projection).
+   `creature_ship_list@0x6e2d50` object list (rectilinear projection).
 4. port|retail|diff atlas to the feed for sign-off.
 
 **Open for the port (not the RE):** the exact LUT bytes + the 32-bit→8-bit
@@ -744,9 +744,9 @@ quantization the engine applies when stretching the RGB888 source into the
 source+stretch+composite+box+markers with an *approximate* recolor; bit-exact
 needs the live LUT dump.
 
-> 📍 Live decode pm30; source hop closed pm31. Functions: build `FUN_0059ceb0`,
-> draw `FUN_0059c590`, **source producer `FUN_0058f1b0`**, loader `FUN_004bb5c0`
-> (`[0x6da990]`), box helper `FUN_004bd680`, chrome blitter `FUN_004ad829`.
+> 📍 Live decode pm30; source hop closed pm31. Functions: build `town_minimap_build@0x59ceb0`,
+> draw `town_minimap_draw@0x59c590`, **source producer `town_view_load_ground_texture@0x58f1b0`**, loader `sgl_load_memory_texture@0x4bb5c0`
+> (`[0x6da990]`), box helper `draw_line@0x4bd680`, chrome blitter `0x4ad829`.
 > Harness: `tools/frida_capture.py --minimap-trace [--minimap-trace-from-frame N]`
 > (agent `installMinimapBlitTrace`, now incl. the `kind:"mmsrc"` source-filename
 > probe). Artifacts: `runs/minimap/blit-trace/`, `runs/minimap/build-trace/`,

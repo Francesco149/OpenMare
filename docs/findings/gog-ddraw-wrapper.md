@@ -27,13 +27,13 @@ desktop (1920×1080)**, with the 800×600 frame drawn 1:1 in the top-left
 and the rest cleared (gray). This is **not** the SGL DLL — the SGL's
 windowed path is provably benign:
 
-- `sgl_screen::activate` (`FUN_05024cb0`) gates its style-strip +
+- `sgl_screen::activate` (`0x5024cb0`) gates its style-strip +
   `MoveWindow(0,0,SM_CXSCREEN,SM_CYSCREEN)` on `screen+0x50 != 0`
   (the fullscreen flag). Our windowed run reads `screen+0x50 == 0`, so
   that branch is skipped.
 - The SGL's DirectDraw coop level is `DDSCL_NORMAL` (=8) in windowed mode
-  (`FUN_05025030`), not `EXCLUSIVE|FULLSCREEN`.
-- The SGL's window subclass (`FUN_05024850` via trampoline `0x05024af0`)
+  (`0x5025030`), not `EXCLUSIVE|FULLSCREEN`.
+- The SGL's window subclass (`0x5024850` via trampoline `0x05024af0`)
   is *cooperative*: on `WM_SIZE` it resizes the back buffer to the new
   client rect and chains everything else to our original WndProc. It does
   not fight a resize.
@@ -234,7 +234,7 @@ desktop-aspect-window approach (or solve the wrapper present path).
 Full Ghidra decompile of the wrapper confirms the above:
 
 - The class-name gate appears in **two** window-setup paths:
-  `FUN_1801c870` (a 4550-byte mode/message handler; `all.c` ~L35516) and
+  `0x1801c870` (a 4550-byte mode/message handler; `all.c` ~L35516) and
   the function at `0x1801ec00` (`all.c` ~L36403). Both do
   `GetClassNameA(hwnd)` → `strcmp(_,"VideoRenderer")`; the **match** branch
   repositions only, the **else** (game-window) branch does
@@ -244,7 +244,7 @@ Full Ghidra decompile of the wrapper confirms the above:
   buffer to the wrapper's chosen size).
 - The `dxcfg` parse (`all.c` ~L19180, duplicated ~L63142) reads each key
   with `GetPrivateProfileStringW(app="dxcfg")` and resolves the value
-  through a token-match loop (`FUN_180fa190`, a `wcsicmp`-style compare)
+  through a token-match loop (`0x180fa190`, a `wcsicmp`-style compare)
   into a small **mode index** — `presentation` iterates 3 candidates
   (application/windowed/fullscreen), `display` iterates a longer preset
   list. So the keys are genuinely parsed; they just don't feed a

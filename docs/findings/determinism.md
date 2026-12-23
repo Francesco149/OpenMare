@@ -16,13 +16,13 @@ it via `scenario.yaml`'s `rng_seed:`.
 The engine has **no custom LCG**. Its sole randomness source is the
 statically-linked CRT `_rand` (`0x639c03`, the classic MSVC
 `seed = seed*0x343fd + 0x269ec3; return seed>>16 & 0x7fff`), with **346 call
-sites** across the engine. It's seeded by the CRT `srand` (`FUN_00639bf6` @
+sites** across the engine. It's seeded by the CRT `srand` (`0x639bf6` @
 `0x639bf6`, `__cdecl srand(unsigned)` — writes the thread `_holdrand` at
 `getptd()+0x14`).
 
 `srand` is called with **`timeGetTime()`** at two sites:
-- the engine init path (near `0x55934`, `DAT_006dccf0 = timeGetTime()` then srand)
-- **new-game start**, `FUN_00547f10` @ `0x547f10` (`DVar2 = timeGetTime(); srand(DVar2)`)
+- the engine init path (near `0x55934`, `g_now_ms@0x6dccf0 = timeGetTime()` then srand)
+- **new-game start**, `new_game_start@0x547f10` (`DVar2 = timeGetTime(); srand(DVar2)`)
 
 Under turbo the clock is virtual, but game-start lands on a jittering frame, so
 the seed varied run-to-run. **Fix:** the agent hooks `0x639bf6` and overwrites
@@ -53,14 +53,14 @@ runs → diff the `.bin`s): of the engine's timer globals, exactly one differed
 at the INGAME frame — `var_total_ms` (`0x006dccf8`), by ~50448 ms between runs,
 while `var_last_elapsed_ms`/`var_frame_delta_ms` matched.
 
-The frame limiter `FUN_004bd180` accumulates it:
+The frame limiter `frame_limiter@0x4bd180` accumulates it:
 ```c
-iVar3 = timeGetTime() - DAT_006dccfc;          // current elapsed (virtual)
-... ; iVar1 = DAT_006dccf0;                    // prev elapsed
-DAT_006dccf8 = DAT_006dccf8 + (iVar3 - iVar1); // var_total_ms += frame_delta
+iVar3 = timeGetTime() - g_time_base@0x6dccfc;          // current elapsed (virtual)
+... ; iVar1 = g_now_ms@0x6dccf0;                    // prev elapsed
+g_total_ms@0x6dccf8 = g_total_ms@0x6dccf8 + (iVar3 - iVar1); // var_total_ms += frame_delta
 ```
 The contamination: the main thread is virtualised **lazily** (on the first
-frame_limiter call), so the boot init `DAT_006dccf0 = timeGetTime()` read a
+frame_limiter call), so the boot init `g_now_ms@0x6dccf0 = timeGetTime()` read a
 **real** wall-clock value. When virtual time then took over, the first frame's
 `delta = virtual_base − real_boot_ticks` was a huge, run-varying number
 (≈224M ms) baked into `var_total_ms`. The terrain reads `(float)var_total_ms`
@@ -94,7 +94,7 @@ Evidence it's **not** rand/clock/var_total_ms:
   (which would give identical/zero pairwise diffs) but a continuous per-launch
   value.
 - The differing memory is a large region of near-zero floats + pointers
-  (e.g. `DAT_006cbb40`, a struct pointer) — heap/allocation-layout-flavoured.
+  (e.g. `g_ui_game_screen@0x6cbb40`, a struct pointer) — heap/allocation-layout-flavoured.
 
 **Leading hypothesis:** heap/allocation-order varies per launch → some
 object-iteration order or `_rand()` *consumption count* before the tree render

@@ -1,8 +1,8 @@
-# Main-menu scene state — `FUN_0043d030` (the hover/transition driver)
+# Main-menu scene state — `ui_menu_tick_items@0x43d030` (the hover/transition driver)
 
-> ## ⛔ CORRECTION 2026-06-02 (pm11) — `FUN_0043d030` is NOT the main-menu driver
+> ## ⛔ CORRECTION 2026-06-02 (pm11) — `ui_menu_tick_items@0x43d030` is NOT the main-menu driver
 >
-> **This doc's central attribution is wrong, proven by call-trace.** `FUN_0043d030`
+> **This doc's central attribution is wrong, proven by call-trace.** `ui_menu_tick_items@0x43d030`
 > was Frida-hooked (`--call-trace`, hook confirmed armed `1/1`) across three menu
 > scenarios and fired **zero** times in all of them:
 > 1. **Resting main menu, no input — ~71 800 engine frames:** 0 calls.
@@ -22,8 +22,8 @@
 > fooled the pm5 attribution.
 >
 > **The real menu click dispatcher is now positively identified** (pm11):
-> `OnLButtonDown FUN_004c0c20` → `FUN_004b9320` → the active screen's input
-> sub-object `vtable[0x13c]` = **`FUN_004b5d60`**; the menu's sub-object is the
+> `OnLButtonDown 0x4c0c20` → `ui_screen_list_on_left_down@0x4b9320` → the active screen's input
+> sub-object `vtable[0x13c]` = **`ui_screen_on_left_down@0x4b5d60`**; the menu's sub-object is the
 > **static object at `0x6cc434`** (vtable `0x66ccf8`). Full chain + the object
 > model that explains the no-immediate "`0x6cc***` globals" are in
 > [main-menu.md](main-menu.md) §"Click dispatch — the real chain (pm11)".
@@ -41,9 +41,9 @@
 > "gold-fade source" question (plan Inc-3 / quirk #27) and locates the
 > menu's per-item state model + the highlight setter.
 
-`FUN_0043d030` (0x43d030, 4029 B) is the **per-frame state/animation driver
+`ui_menu_tick_items@0x43d030`, 4029 B) is the **per-frame state/animation driver
 for the title→main-menu scene** (`this` = the menu scene object, a.k.a.
-`DAT_006d1c7c`-related singleton; called from the scene dispatch). It does
+`g_ui_new_game@0x6d1c7c`-related singleton; called from the scene dispatch). It does
 **not** hit-test the mouse — it *reacts* to the per-item selection flags
 (set elsewhere, by the WndProc `OnMouseMove` path, quirk #26) and drives
 the highlight show/hide + the screen transitions. This is the missing
@@ -108,7 +108,7 @@ layers are almost certainly **normal-text** vs **gold-text** sprites
 (consistent with the `p_hmenu01.bmp` gold atlas in [main-menu.md](main-menu.md)):
 toggling which view is visible swaps normal⇄gold.
 
-### `+0xcc` = `FUN_004b21a0` — the visible-flag setter (byte-verified)
+### `+0xcc` = `ui_view_set_visible@0x4b21a0` — the visible-flag setter (byte-verified)
 
 This is the crux, and it **slots straight onto the Inc-2 port**:
 
@@ -118,8 +118,8 @@ bool view_set_visible(this, bool v):          // vtable +0xcc (0x4b21a0)
     this->visible = v;                        // +0x48 = v
     if (old != v) {                           // only on change
         this->invalidate();                   // +0xd4  → dirty-rect (Inc-2)
-        this->force_render = 1;               // +0x0c  (FUN_004b2220 gate)
-        FUN_004b92c0();                       // refresh (ecx = 0x6da5f0 render ctx)
+        this->force_render = 1;               // +0x0c  (ui_view_get_force_draw@0x4b2220 gate)
+        ui_screen_list_request_hover_update@0x4b92c0();                       // refresh (ecx = 0x6da5f0 render ctx)
         if (v == 0) {                         // turning OFF
             this->+0xa8(0);                   // 0x4b2360: anim-mode set (→ +0x2c(1|3))
             this->+0xb4(0);                   // 0x4b1a80
@@ -131,7 +131,7 @@ bool view_set_visible(this, bool v):          // vtable +0xcc (0x4b21a0)
 
 So the **force-render flag (`+0x0c`) and the self-invalidate (`+0xd4`) that
 Inc-2 ported are produced *here*** — `+0xcc` is the single writer that sets
-both. That confirms Inc-2's `FUN_004b2220`/`+0x0c` gate is load-bearing
+both. That confirms Inc-2's `ui_view_get_force_draw@0x4b2220`/`+0x0c` gate is load-bearing
 exactly for freshly-toggled menu items: a just-shown gold layer has its
 `+0x48` flag set true *and* `+0x0c` forced, so the walk renders it on the
 transition frame even before steady state.
@@ -139,7 +139,7 @@ transition frame even before steady state.
 ## Resolved: where the gold + fade live (plan Inc-3 open question)
 
 The earlier open question was "is the un-hover fade a CPU per-item alpha
-(stepped by `DAT_006dccf0`) or inside the `ddraw_Dll.dll` buffered blit?"
+(stepped by `g_now_ms@0x6dccf0`) or inside the `ddraw_Dll.dll` buffered blit?"
 The answer is now **CPU-side, in the item view's own animated draw — not in
 this scene function and not a property of `+0xcc`:**
 
@@ -147,14 +147,14 @@ this scene function and not a property of `+0xcc`:**
    instant. That is the M1-observed *instant-on*.
 2. **The fade is an animation on the view object.** The view base's
    per-frame draw `+0x9c` = `0x42f280` "steps anim channels by the virtual
-   clock `DAT_006dccf0`" (Inc-0 finding). On *hide*, `+0xcc` calls the
+   clock `g_now_ms@0x6dccf0`" (Inc-0 finding). On *hide*, `+0xcc` calls the
    teardown trio — `+0xa8` (`0x4b2360`) sets an anim **mode** via `+0x2c(1|3)`
    rather than hard-clearing — i.e. it kicks a fade-*out* animation instead
-   of snapping invisible. The step gate `FUN_004c78b0` (0x4c78b0) fires when
+   of snapping invisible. The step gate `ui_viper_button_poll@0x4c78b0` fires when
    the global ms clock **`var_total_ms` (0x6dccf8, quirk #24)** passes a
    per-channel deadline (`this[0x36]`), then reschedules — so the fade
    advances on a wall-ms schedule (the view draw `+0x9c`/`0x42f280` itself
-   steps anim channels by `DAT_006dccf0`). That is the **~23-frame linear
+   steps anim channels by `g_now_ms@0x6dccf0`). That is the **~23-frame linear
    fade** the M1 capture measured.
 3. So the faithful fade does **not** need a `ddraw_Dll.dll` trace — it is
    the view's `+0x9c` anim-channel draw + the `+0xa8`/`+0x2c` mode set,
@@ -165,7 +165,7 @@ this scene function and not a property of `+0xcc`:**
 - **Detection** (which item is under the cursor): the `hmenu_colormap.bmp`
   pixel hit-test in [main-menu.md](main-menu.md), in the WndProc
   `OnMouseMove` path (quirk #26) — sets `+0x204[i] |= 0x80`.
-- **Reaction** (this doc): `FUN_0043d030` reads `+0x204`, toggles the
+- **Reaction** (this doc): `ui_menu_tick_items@0x43d030` reads `+0x204`, toggles the
   item's two view layers via `+0xcc`, and on confirm reads `+0x1c4[i]`
   (target screen) → drives the transition.
 - **Render** (Inc-2, [menu-render-callgraph.md](menu-render-callgraph.md)):
@@ -174,7 +174,7 @@ this scene function and not a property of `+0xcc`:**
 ## RESOLVED 2026-06-02 (pm7) — A/B layer roles + exact `set_visible` args (Inc-3 PORT)
 
 Open question #1 below ("which of A/B is normal vs gold, and the exact `+0xcc`
-0/1 args") is now **settled from static r2 disassembly** of `FUN_0043d030` —
+0/1 args") is now **settled from static r2 disassembly** of `ui_menu_tick_items@0x43d030` —
 no live Frida hook was needed; Ghidra had just dropped the call arguments.
 The steady-state hover swap (`0x43d141`–`0x43d191`) reads, with `ebx` = old
 selected item, `edi` = new (this loop's item, tracked by `local_20`):
@@ -209,7 +209,7 @@ surfaced is **engine-quirk #28**.
 Drilled the four Inc-4 port targets in r2 + decompile. The result is a
 **correction**: the pm6 finding wrote that the `+0xa8` hide-kick "sets an anim
 mode via `+0x2c` … and the view draw `+0x9c` (`0x42f280`) steps *that channel*
-by `DAT_006dccf0`." That conflated **two independent timed systems** on the
+by `g_now_ms@0x6dccf0`." That conflated **two independent timed systems** on the
 view. They are separate:
 
 ### System ① — the transition state machine (mode `+0x4`, ms-clocked)
@@ -235,28 +235,28 @@ teardown (`+0xa8`) drives — **not** a sprite-alpha channel. Field map
 The methods (all on the shared `0x66ccf8` base vtable, so the menu-item layers
 inherit them):
 
-- **`+0x2c` mode-setter** = `FUN_004023e0`. Clamps the arg to `0..3`; no-op if
+- **`+0x2c` mode-setter** = `ui_view_set_state@0x4023e0`. Clamps the arg to `0..3`; no-op if
   unchanged; else saves old→`+0x08`, new→`+0x04`; **if the old mode ≠ 2**, fires
-  the per-mode sound (`FUN_004b1ea0`, below); then calls `+0x3c` (region
+  the per-mode sound (`ui_view_play_state_sound@0x4b1ea0`, below); then calls `+0x3c` (region
   refresh `0x402490`) and `+0xd8` **invalidate_rect** — so a mode change marks
   the view dirty → repaints (ties straight into the Inc-2 walk).
-- **`+0xc4`** = `FUN_004026e0` → `return *(u8*)(this+0x42)` (the hide-variant flag).
-- **`+0xa8` HIDE** = `FUN_004b2360`: clears `+0x43`; if `+0xc4()` set **and**
+- **`+0xc4`** = `ui_view_has_focus@0x4026e0` → `return *(u8*)(this+0x42)` (the hide-variant flag).
+- **`+0xa8` HIDE** = `ui_view_release@0x4b2360`: clears `+0x43`; if `+0xc4()` set **and**
   `param != 0` → mode-setter(**3**), else mode-setter(**1**). Returns old `+0x43`.
-- **`FUN_004b2320` SHOW** (the symmetric counterpart, neighbor of `set_visible`):
+- **`ui_view_press@0x4b2320` SHOW** (the symmetric counterpart, neighbor of `set_visible`):
   if `+0x43 == 0`, play the show sound (`+0x7c` index, gated like below); set
   `+0x43 = 1`; mode-setter(**3**); return 1.
-- **`FUN_004b1ea0`** (the sound shim): `id = *(int*)(this + 0x70 + mode*4)`;
-  `if (id != -1 && DAT_006dccdc != 0) soundmgr->FUN_004c45a0(id)`. `FUN_004c45a0`
+- **`ui_view_play_state_sound@0x4b1ea0`** (the sound shim): `id = *(int*)(this + 0x70 + mode*4)`;
+  `if (id != -1 && g_effect_list@0x6dccdc != 0) soundmgr->effect_list_play@0x4c45a0(id)`. `effect_list_play@0x4c45a0`
   is the **AIL/Miles sample player** (`_AIL_set_sample_file` + `_AIL_start_sample`,
-  4-voice round-robin). `DAT_006dccdc` = the global sound-enable gate.
-- **`FUN_004c78b0` the stepper** (`char` return = "a step elapsed this frame"):
+  4-voice round-robin). `g_effect_list@0x6dccdc` = the global sound-enable gate.
+- **`ui_viper_button_poll@0x4c78b0` the stepper** (`char` return = "a step elapsed this frame"):
   requires mode (`+0x04`) `== 2` to keep the active byte; the timed advance is
   gated on `+0xb8 == 2` **and** the active byte **and** `+0xd8 < var_total_ms`;
   when it fires it reschedules `+0xd8 = (counter==0 ? firstInterval : repeatInterval) + var_total_ms`,
   bumps the counter, returns 1. **Driven by `var_total_ms` (`0x6dccf8`, the
-  wall-ms accumulator — quirk #24), NOT the per-frame `DAT_006dccf0`.** Polled
-  by the scene helpers `FUN_0043ed40`/`FUN_0043edb0` (which on a `1` return swap
+  wall-ms accumulator — quirk #24), NOT the per-frame `g_now_ms@0x6dccf0`.** Polled
+  by the scene helpers `0x43ed40`/`ui_menu_poll_pair_switch@0x43edb0` (which on a `1` return swap
   two sub-views' `+0x34` visibility and advance `+0x214`) and ~hundreds of
   screen drivers engine-wide — this is the **generic UI transition tick**, not
   menu-specific.
@@ -264,9 +264,9 @@ inherit them):
 ### System ② — the sprite-alpha channel loop (`+0x294`, frame-clocked)
 
 Separately, the `+0x9c` draw `0x42f280` walks an **8-entry channel array** at
-`this+0x294` (stride `0x10`), each gated on `chan[0] > DAT_006dccf0` (the
+`this+0x294` (stride `0x10`), each gated on `chan[0] > g_now_ms@0x6dccf0` (the
 **per-frame** elapsed-ms clock). For a live channel it computes
-`alpha = ((chan[0] - DAT_006dccf0) * 255) / 1000` (the `0x10624dd3`/`>>5`
+`alpha = ((chan[0] - g_now_ms@0x6dccf0) * 255) / 1000` (the `0x10624dd3`/`>>5`
 magic-divide), clamps to `0xff`, and builds `color = (alpha << 24) | 0x00ffffff`
 (white RGB, ramped alpha) which it hands to the blit (`0x4bb330`). This loop is
 **unconditional on the transition mode** — it's the title scene's sprite/cursor

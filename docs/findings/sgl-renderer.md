@@ -21,12 +21,12 @@ DLL implementing the "SGL" ("Simple Graphics Library") façade. Inside
 What Patrician3.exe does:
 
 1. At `CYourApp::InitInstance` (`0x00463240`), parse `gl.cfg` via
-   `FUN_004bc010`. The default renderer DLL name is `"ddraw_dll.dll"`;
+   `sgl_load_settings@0x4bc010`. The default renderer DLL name is `"ddraw_dll.dll"`;
    the `gl.cfg` `[Renderer]` section can override it (probably to
    `dx7_dll.dll` / `direct3d7_dll.dll` / similar alternates — TBD;
    not present in the GOG install).
-2. Call `FUN_004bc680` ("SGL init") which calls `FUN_004bad00(dll_name)`.
-3. `FUN_004bad00` (`0x004bad00`) is a **generic DLL function-pointer
+2. Call `sgl_boot_hardware@0x4bc680` ("SGL init") which calls `sgl_load@0x4bad00(dll_name)`.
+3. `sgl_load@0x4bad00` is a **generic DLL function-pointer
    table resolver**: `LoadLibraryA` the DLL, then loop 180 times calling
    `GetProcAddress` for each `sgl_*` symbol and writing the resolved
    pointer into a slot in `.data`.
@@ -49,7 +49,7 @@ struct sgl_entry {
 };
 ```
 
-The resolver in `FUN_004bad00` reads from `lpProcName = s_sgl_DrawOdinMesh
+The resolver in `sgl_load@0x4bad00` reads from `lpProcName = s_sgl_DrawOdinMesh
 + 0`, calls `GetProcAddress`, writes the result to `*(lpProcName - 4)`,
 then advances `lpProcName += 0x44`. Loop count is hard-coded
 `0xb4 = 180`.
@@ -69,23 +69,23 @@ file offset 0x2bbc28 for VA `0x006bbc28`, and prints `<index> <slot_va>
 | slot VA      | symbol                    | role                                      |
 |--------------|---------------------------|-------------------------------------------|
 | `0x006da9ec` | `sgl_Flip`                | DDraw page flip (engine does NOT call this) |
-| `0x006da9e8` | `sgl_SwapBuffer`          | **the actual present call** — thunk `FUN_004bb460` |
+| `0x006da9e8` | `sgl_SwapBuffer`          | **the actual present call** — thunk `sgl_swap_buffer@0x4bb460` |
 | `0x006da958` | `sgl_OffscreenToFront`    | back→primary blit (alt-path; TBD if called) |
 | `0x006da954` | `sgl_OffscreenToFront_RC` | rect-clipped variant                    |
-| `0x006da9ac` | `sgl_GrabScreen`          | **built-in BMP dump** — thunk `FUN_004bb550` |
-| `0x006da9f0` | `sgl_Finish3D`            | end-of-3D-batch — thunk `FUN_004bb440`    |
+| `0x006da9ac` | `sgl_GrabScreen`          | **built-in BMP dump** — thunk `sgl_grab_screen@0x4bb550` |
+| `0x006da9f0` | `sgl_Finish3D`            | end-of-3D-batch — thunk `sgl_finish_3d@0x4bb440`    |
 | `0x006da9f4` | `sgl_FillSolidRect`       | solid-color fill                          |
-| `0x006da9a0` | `sgl_InitHardware`        | global renderer init — thunk `FUN_004bb570` |
-| `0x006da99c` | `sgl_InitScreen`          | per-window/per-mode init (takes HWND, fullscreen flag, +0x04 cfg, &width_height) — thunk `FUN_004bb590` |
-| `0x006da8a4` | `sgl_SetScreenDimensions` | viewport (x, y, w, h, near, far floats) — thunk `FUN_004bb9d0` |
-| `0x006da9b8` | `sgl_GetRectClipper`      | render-target alloc — thunk `FUN_004bb520` |
+| `0x006da9a0` | `sgl_InitHardware`        | global renderer init — thunk `sgl_init_hardware@0x4bb570` |
+| `0x006da99c` | `sgl_InitScreen`          | per-window/per-mode init (takes HWND, fullscreen flag, +0x04 cfg, &width_height) — thunk `sgl_init_screen@0x4bb590` |
+| `0x006da8a4` | `sgl_SetScreenDimensions` | viewport (x, y, w, h, near, far floats) — thunk `sgl_set_screen_dimensions@0x4bb9d0` |
+| `0x006da9b8` | `sgl_GetRectClipper`      | render-target alloc — thunk `sgl_get_rect_clipper@0x4bb520` |
 | `0x006da884` | `sgl_ShotDown`            | renderer shutdown                         |
-| `0x006da928` | `sgl_SetActiveClipper`    | per-target clipper bind — thunk `FUN_004bb780` |
-| `0x006da938` | `sgl_ResetClipper`        | end-of-frame clipper reset — thunk `FUN_004bb740` |
+| `0x006da928` | `sgl_SetActiveClipper`    | per-target clipper bind — thunk `sgl_set_active_clipper@0x4bb780` |
+| `0x006da938` | `sgl_ResetClipper`        | end-of-frame clipper reset — thunk `sgl_reset_clipper@0x4bb740` |
 
-`sgl_Flip` is unreferenced (grep `_DAT_006da9ec` in the decompile —
+`sgl_Flip` is unreferenced (grep `g_imp_sgl_flip@0x6da9ec` in the decompile —
 0 hits). The engine uses `sgl_SwapBuffer(2)` as its present, not
-`sgl_Flip`. The literal `2` is the same value `FUN_004b8ff0` passes
+`sgl_Flip`. The literal `2` is the same value `end_of_frame@0x4b8ff0` passes
 unconditionally; the slot's semantics (front/back buffer index? sync
 flag?) are TBD inside `ddraw_Dll.dll`.
 
@@ -96,31 +96,31 @@ implementation locations:
 
 | step | retail call                                  | our port                  | semantics                              |
 |------|----------------------------------------------|---------------------------|----------------------------------------|
-| 1    | `FUN_004bad00("ddraw_dll.dll")` (inside `FUN_004bc680`) | `sgl_load()`         | LoadLibrary + 180× GetProcAddress      |
-| 2    | `FUN_004bb570()` (= `sgl_InitHardware()`)    | `sgl_boot_hardware()`     | Global subsystem init (no args)        |
-| 3    | `FUN_004c0a20()` — RegisterClass + CreateWindowEx + ShowCursor(0) | inline in `WinMain` | Window creation              |
-| 4    | `FUN_004bc880()` — `arc_CreateContainerEx("sgl2d", 1)` + `sgl_SetArchive` | (skipped — no archives yet) | Built-in UI sprite archive container |
-| 5    | `FUN_004bb520()` (= `sgl_GetRectClipper()`)  | `sgl_attach_window()`     | Allocates `DAT_006dcd20[0]` render target |
-| 6    | `FUN_004bb590(hwnd, settings[0x20], settings[0x4], &settings[0x8])` (= `sgl_InitScreen(...)`) | `sgl_attach_window()` | Per-window/per-mode init |
-| 7    | `FUN_004bb9d0(0, 0, w, h, 1.0f, 1000.0f)` (= `sgl_SetScreenDimensions(...)`) | `sgl_attach_window()` | Viewport / clip / projection setup |
+| 1    | `sgl_load@0x4bad00("ddraw_dll.dll")` (inside `sgl_boot_hardware@0x4bc680`) | `sgl_load()`         | LoadLibrary + 180× GetProcAddress      |
+| 2    | `sgl_init_hardware@0x4bb570()` (= `sgl_InitHardware()`)    | `sgl_boot_hardware()`     | Global subsystem init (no args)        |
+| 3    | `app_main_window_create@0x4c0a20()` — RegisterClass + CreateWindowEx + ShowCursor(0) | inline in `WinMain` | Window creation              |
+| 4    | `archive_open@0x4bc880()` — `arc_CreateContainerEx("sgl2d", 1)` + `sgl_SetArchive` | (skipped — no archives yet) | Built-in UI sprite archive container |
+| 5    | `sgl_get_rect_clipper@0x4bb520()` (= `sgl_GetRectClipper()`)  | `sgl_attach_window()`     | Allocates `g_clip_region@0x6dcd20[0]` render target |
+| 6    | `sgl_init_screen@0x4bb590(hwnd, settings[0x20], settings[0x4], &settings[0x8])` (= `sgl_InitScreen(...)`) | `sgl_attach_window()` | Per-window/per-mode init |
+| 7    | `sgl_set_screen_dimensions@0x4bb9d0(0, 0, w, h, 1.0f, 1000.0f)` (= `sgl_SetScreenDimensions(...)`) | `sgl_attach_window()` | Viewport / clip / projection setup |
 | 8    | per-frame: `sgl_SetActiveClipper(rt)` → … → `sgl_SwapBuffer(2)` → `sgl_ResetClipper()` | `main_loop_body()` | Frame bracket |
 | 9    | `sgl_ShotDown()`                              | `sgl_shutdown()`          | Renderer teardown                      |
 
 The signature of `sgl_InitScreen` is **(`HWND`, `int fullscreen`, `uint32_t flags`, `int *width_height_pair`)** based on the engine
 call shape.  Retail passes:
 
-- `fullscreen` = `DAT_006dcb90` = `1` (baked into `InitInstance`).
+- `fullscreen` = `0x6dcb90` = `1` (baked into `InitInstance`).
   Retail defaults to fullscreen.
-- `flags` = `DAT_006dcb74` = set by `FUN_004bc010` (gl.cfg parser).
+- `flags` = `0x6dcb74` = set by `sgl_load_settings@0x4bc010` (gl.cfg parser).
   Unknown content; with the shipped GOG `gl.cfg` (just
   `TextureCacheSize = 48000000`, no `[Renderer]` section), it's most
   likely 0 or the texture-cache size.  Our port passes 0; bump to
   48000000 if the DLL complains about texture allocation later.
-- `width_height_pair` = `&DAT_006dcb78` = `{800, 600}` (baked into
+- `width_height_pair` = `&0x6dcb78` = `{800, 600}` (baked into
   `InitInstance`).
 
 > **Gotcha (worth bookmarking):** the engine's settings struct at
-> `DAT_006dcb70` has the **fullscreen** flag at offset `+0x20`, not
+> `g_display_settings@0x6dcb70` has the **fullscreen** flag at offset `+0x20`, not
 > the **windowed** flag.  `1` means fullscreen; `0` means windowed.
 > A drop-in that wants the friendlier default needs to pass `0` here.
 > When we passed `1` (thinking "windowed"), the SGL DLL fired the
@@ -133,12 +133,12 @@ are `0x3f800000` (= `1.0f`) and `0x447a0000` (= `1000.0f`).
 
 ## Per-frame render path
 
-The main loop body (`FUN_004b8a40`, `0x004b8a40`) per iteration:
+The main loop body (`main_loop_body@0x4b8a40`, `0x004b8a40`) per iteration:
 
 1. **Pre-render**:
-   - `FUN_004bb780(render_target[ix])` = `sgl_SetActiveClipper(target)`
-   - `FUN_004bb760(uVar7)` = `sgl_Set2dClippingMode(uVar7)` where
-     `uVar7 = 1` in fullscreen (`DAT_006dcb94 != 0`) or `2` in
+   - `sgl_set_active_clipper@0x4bb780(render_target[ix])` = `sgl_SetActiveClipper(target)`
+   - `sgl_set2d_clipping_mode@0x4bb760(uVar7)` = `sgl_Set2dClippingMode(uVar7)` where
+     `uVar7 = 1` in fullscreen (`g_full_redraw@0x6dcb94 != 0`) or `2` in
      windowed. **Load-bearing**: skipping this causes every per-frame
      SGL draw to be silently dropped — wrapper opens / closes scenes
      per frame but issues zero `UpdateSurface`/`StretchRect`/
@@ -148,12 +148,12 @@ The main loop body (`FUN_004b8a40`, `0x004b8a40`) per iteration:
      `dropin-fs-set2dclip-20s`). Mode 0 (default after init) seems
      to be "rendering disabled"; modes 1/2 enable the
      fullscreen/windowed clipping rectangle. Save+restore pattern in
-     UI code (e.g. `FUN_0040cda0`) suggests it's a stack-style
+     UI code (e.g. `ui_convoy_create_draw@0x40cda0`) suggests it's a stack-style
      setting; per-frame the pre-pump call probably sets the baseline
      and UI elements push/pop tighter clip rects via save+restore.
 2. **Message pump** — `PeekMessageA` loop; `WM_QUIT (0x12)` sets
-   `DAT_006da846 = 1` and exits.
-3. **Frame limiter** — `FUN_004bd180`. Bumps `DAT_006dccec`,
+   `g_quit@0x6da846 = 1` and exits.
+3. **Frame limiter** — `frame_limiter@0x4bd180`. Bumps `g_frame_count@0x6dccec`,
    `Sleep(20 - elapsed)` to hit 50 FPS.
 4. **Scene rendering** — multiple `(**(code **)(*piVar + slot))()` calls
    through scene-object vtables (slots `0x9c`, `0xa0`, `0xd4`, `0xdc`,
@@ -161,7 +161,7 @@ The main loop body (`FUN_004b8a40`, `0x004b8a40`) per iteration:
    TBD. The drop-in skips this entirely — direct `sgl_FillSolidRect`
    in `main_loop_body` is enough to exercise the wrapper's per-frame
    path once `sgl_Set2dClippingMode` is set in step 1.
-5. **End of frame** — `FUN_004b8ff0(0x004b8ff0)`. This is the per-frame
+5. **End of frame** — `end_of_frame@0x4b8ff0(0x004b8ff0)`. This is the per-frame
    finisher; see below.
 
 ### Wrapper per-frame d3d9 signature
@@ -186,45 +186,45 @@ wrapper presents via a swap chain (`IDirect3DSwapChain9::Present`)
 that lives on a different vtable. EndScene is the more reliable
 "frame happened" signal in d3d9-trace.
 
-### `FUN_004b8ff0` — end-of-frame (236 B)
+### `end_of_frame@0x4b8ff0` — end-of-frame (236 B)
 
 ```c
 void end_of_frame(void) {
-    DAT_006dccec += 1;                  // frame counter (2nd bump this iteration)
-    uVar1 = FUN_004bb9c0(-1);           // save state X
-    uVar2 = FUN_004bb9b0(-3);           // save state Y
-    FUN_004bb360(0);                    // sgl call (TBD)
-    FUN_004bb9c0(uVar1);                // restore X
-    FUN_004bb9b0(uVar2);                // restore Y
+    g_frame_count@0x6dccec += 1;                  // frame counter (2nd bump this iteration)
+    uVar1 = sgl_set_render_source@0x4bb9c0(-1);           // save state X
+    uVar2 = sgl_set_render_dest@0x4bb9b0(-3);           // save state Y
+    sgl_blt_rc@0x4bb360(0);                    // sgl call (TBD)
+    sgl_set_render_source@0x4bb9c0(uVar1);                // restore X
+    sgl_set_render_dest@0x4bb9b0(uVar2);                // restore Y
 
-    FUN_004bb460(2);                    // ← sgl_SwapBuffer(2) — THE PRESENT
+    sgl_swap_buffer@0x4bb460(2);                    // ← sgl_SwapBuffer(2) — THE PRESENT
 
     // Screenshot trigger (see §"Built-in BMP capture" below)
-    if (DAT_006dcbd1 != 0) {
-        shift_byte(&DAT_006dcbd1);
-        if (DAT_006dcc13 != 0) {
-            shift_byte(&DAT_006dcc13);
-            DAT_006dcbd1 = 0; DAT_006dcc13 = 0;
+    if (g_keys_a@0x6dcbd1 != 0) {
+        shift_byte(&g_keys_a@0x6dcbd1);
+        if (g_keys_b@0x6dcc13 != 0) {
+            shift_byte(&g_keys_b@0x6dcc13);
+            g_keys_a@0x6dcbd1 = 0; g_keys_b@0x6dcc13 = 0;
             CreateDirectoryA("grabs", 0);
             DWORD t0 = timeGetTime();
-            FUN_004bb550(2, 0);         // sgl_GrabScreen(2, 0)
+            sgl_grab_screen@0x4bb550(2, 0);         // sgl_GrabScreen(2, 0)
             DWORD t1 = timeGetTime();
-            DAT_006dccfc += (t1 - t0);  // bump base_time so the screenshot
+            g_time_base@0x6dccfc += (t1 - t0);  // bump base_time so the screenshot
                                         // wall-clock duration doesn't count
                                         // toward the next frame's delta
         }
     }
 
-    FUN_004bb740();                     // sgl_ResetClipper (both branches)
-    if (DAT_006dcb94 == 0) {            // windowed mode
-        DAT_006dcd04 = (DAT_006dcd04 + 1) > 0 ? 0 : DAT_006dcd04 + 1;
+    sgl_reset_clipper@0x4bb740();                     // sgl_ResetClipper (both branches)
+    if (g_full_redraw@0x6dcb94 == 0) {            // windowed mode
+        g_clip_index@0x6dcd04 = (g_clip_index@0x6dcd04 + 1) > 0 ? 0 : g_clip_index@0x6dcd04 + 1;
         // (the wrap-to-0-if-positive condition floors the index at 0;
         // i.e. only one render target ever gets used in windowed mode.)
     }
 }
 ```
 
-So `FUN_004b8ff0` is the perfect frame-boundary hook target — by
+So `end_of_frame@0x4b8ff0` is the perfect frame-boundary hook target — by
 the time it returns, the back buffer has been swapped to the front,
 the screenshot (if requested) has been written, and the frame counter
 has its post-render value.
@@ -232,7 +232,7 @@ has its post-render value.
 ## Built-in BMP capture — `sgl_GrabScreen` + trigger bytes
 
 The end-of-frame screenshot block is wrapped in two non-zero gates:
-`DAT_006dcbd1` AND `DAT_006dcc13`. When both are non-zero, the engine:
+`g_keys_a@0x6dcbd1` AND `g_keys_b@0x6dcc13`. When both are non-zero, the engine:
 
 1. Resets both to 0 (single-shot trigger).
 2. `CreateDirectoryA("grabs", 0)` in the game dir.
@@ -249,7 +249,7 @@ frame".
 
 **For the harness this is gold**: we don't need to hook DDraw or build
 our own BGRA frame extractor. We just write `0xff` to both
-`DAT_006dcbd1` and `DAT_006dcc13` on every `FUN_004b8ff0` entry, and
+`g_keys_a@0x6dcbd1` and `g_keys_b@0x6dcc13` on every `end_of_frame@0x4b8ff0` entry, and
 the engine itself dumps a BMP per frame to `<game-dir>/grabs/`. After
 each scenario run, the driver walks `grabs/` and moves the files into
 `runs/<dir>/frames/` (cross-FS-safe via `shutil.move` — `grabs/` lives
@@ -316,8 +316,8 @@ The second arg is **not a bit-flag**; calling with `user_data=1`
 triggers an access violation reading `0x1` (the function
 dereferences it).  `0` is the only safe value.
 
-The retail call site (`FUN_004b8ff0` line 94224 of `all.c`,
-`FUN_004bb550(2,0)`) thus picks "24-bit BMP, no extra user data."
+The retail call site (`end_of_frame@0x4b8ff0` line 94224 of `all.c`,
+`sgl_grab_screen@0x4bb550(2,0)`) thus picks "24-bit BMP, no extra user data."
 **For the harness** the most useful alternative is `fmt=6` (TGA
 32-bit) — it preserves the per-pixel alpha channel, useful when
 visually verifying compositing bugs that 24-bit BMP hides.
@@ -330,58 +330,58 @@ Resolved 2026-05-25 by `/tmp/thunk_resolve.py` (one-shot script:
 walks `FUN_004bbXXX` candidate VAs, checks for `FF 25 <slot_va>`
 6-byte `jmp [slot]` opcode pattern, cross-references slot VA
 against `tools/analyze/dump_sgl_table.py` output).  Covers the
-calls used by retail's UI-render functions (e.g. `FUN_0040cda0` —
-the convoy-action dialog, `FUN_004916e0`, `FUN_0043bbd0`).
+calls used by retail's UI-render functions (e.g. `ui_convoy_create_draw@0x40cda0` —
+the convoy-action dialog, `ui_menu_ship_draw_ship_picture@0x4916e0`, `ui_menu_draw_connect@0x43bbd0`).
 
 | thunk VA       | slot VA      | symbol                          | typical arg shape (from caller sites) |
 |----------------|--------------|---------------------------------|---------------------------------------|
-| `FUN_004bb200` | `0x006daa74` | `sgl_Begin3D`                   | `()`                                  |
-| `FUN_004bb360` | `0x006daa1c` | `sgl_Blt_RC`                    | `(int)`                               |
-| `FUN_004bb330` | (vtable[15]) | `sgl_DrawBitmapRect`            | `(flags, src_x, src_y, dst_x, dst_y, dst_w_h_packed)` — vtable doubles `(p5,p6)` to `(p5,p6,p5,p6)`. See "Bitmap-draw vtable dispatch" below. |
-| `FUN_004bb3e0` | `0x006daa08` | `sgl_DrawText`                  | `(x, y, c_string)`                    |
-| `FUN_004bb430` | `0x006da9f4` | `sgl_FillSolidRect`             | `(x, y, w, h)`                        |
-| `FUN_004bb440` | `0x006da9f0` | `sgl_Finish3D`                  | `()`                                  |
-| `FUN_004bb460` | `0x006da9e8` | `sgl_SwapBuffer`                | `(mode)` — engine passes `2`          |
-| `FUN_004bb550` | `0x006da9ac` | `sgl_GrabScreen`                | `(format, ?)` — engine passes `(2, 0)` |
-| `FUN_004bb740` | `0x006da938` | `sgl_ResetClipper`              | `()`                                  |
-| `FUN_004bb760` | `0x006da930` | `sgl_Set2dClippingMode`         | `(mode)` — returns prior mode         |
-| `FUN_004bb780` | `0x006da928` | `sgl_SetActiveClipper`          | `(rt)`                                |
-| `FUN_004bb7c0` | `0x006da904` | `sgl_IsRectInClippingRegion`    | `(int *rect[4])` — returns bool       |
-| `FUN_004bb820` | `0x006da910` | `sgl_SetClipRect_r`             | `(int *rect[4])`                      |
-| `FUN_004bb870` | `0x006da8ec` | `sgl_SetConstantColor`          | `(ARGB)` — engine uses `0xFF000000` (black text), `0xFFFFFFFF` (white passthrough), `0xFFEFD7C0` (parchment) |
-| `FUN_004bb8f0` | `0x006da8e0` | `sgl_SetFont`                   | `(font_handle)` from `app->+0x98`     |
-| `FUN_004bb9b0` | `0x006da8ac` | `sgl_SetRenderDest`             | `(dest_idx)` — `-1=secondary`, `-3=back_buffer`, `-4=secondary alias` |
-| `FUN_004bb9c0` | `0x006da8a8` | `sgl_SetRenderSource`           | `(src_handle_or_idx)` — bind for bitmap-draw |
-| `FUN_004bba10` | `0x006da898` | `sgl_SetTextMode`               | `(mode)` — x-anchor alignment for DrawText: `2`=right, `3`=center, else left (DLL `FUN_0500edb0` only tests ==2/==3; retail passes 1 for left). |
-| `FUN_004bba90` | `0x006da87c` | `sgl_StrLen`                    | `(str)` — pixel width of `str` with the active font (the SGL table's own name); used by the engine's text-rect invalidation (`FUN_004c1b20` wrapper: SetFont(slot+0x98) then measure). |
-| `FUN_004bba80` | (vtable[15]) | `sgl_StretchBitmapRect`         | `(flags, src_x, src_y, dst_x, dst_y, dst_w, dst_h, src_w, src_h)` — 8 args; same vtable slot as DrawBitmapRect |
+| `sgl_begin_3d@0x4bb200` | `0x006daa74` | `sgl_Begin3D`                   | `()`                                  |
+| `sgl_blt_rc@0x4bb360` | `0x006daa1c` | `sgl_Blt_RC`                    | `(int)`                               |
+| `sgl_draw_bitmap_rect@0x4bb330` | (vtable[15]) | `sgl_DrawBitmapRect`            | `(flags, src_x, src_y, dst_x, dst_y, dst_w_h_packed)` — vtable doubles `(p5,p6)` to `(p5,p6,p5,p6)`. See "Bitmap-draw vtable dispatch" below. |
+| `sgl_draw_text@0x4bb3e0` | `0x006daa08` | `sgl_DrawText`                  | `(x, y, c_string)`                    |
+| `sgl_fill_solid_rect@0x4bb430` | `0x006da9f4` | `sgl_FillSolidRect`             | `(x, y, w, h)`                        |
+| `sgl_finish_3d@0x4bb440` | `0x006da9f0` | `sgl_Finish3D`                  | `()`                                  |
+| `sgl_swap_buffer@0x4bb460` | `0x006da9e8` | `sgl_SwapBuffer`                | `(mode)` — engine passes `2`          |
+| `sgl_grab_screen@0x4bb550` | `0x006da9ac` | `sgl_GrabScreen`                | `(format, ?)` — engine passes `(2, 0)` |
+| `sgl_reset_clipper@0x4bb740` | `0x006da938` | `sgl_ResetClipper`              | `()`                                  |
+| `sgl_set2d_clipping_mode@0x4bb760` | `0x006da930` | `sgl_Set2dClippingMode`         | `(mode)` — returns prior mode         |
+| `sgl_set_active_clipper@0x4bb780` | `0x006da928` | `sgl_SetActiveClipper`          | `(rt)`                                |
+| `sgl_is_rect_in_clipping_region@0x4bb7c0` | `0x006da904` | `sgl_IsRectInClippingRegion`    | `(int *rect[4])` — returns bool       |
+| `sgl_set_clip_rect_r@0x4bb820` | `0x006da910` | `sgl_SetClipRect_r`             | `(int *rect[4])`                      |
+| `sgl_set_constant_color@0x4bb870` | `0x006da8ec` | `sgl_SetConstantColor`          | `(ARGB)` — engine uses `0xFF000000` (black text), `0xFFFFFFFF` (white passthrough), `0xFFEFD7C0` (parchment) |
+| `sgl_set_font@0x4bb8f0` | `0x006da8e0` | `sgl_SetFont`                   | `(font_handle)` from `app->+0x98`     |
+| `sgl_set_render_dest@0x4bb9b0` | `0x006da8ac` | `sgl_SetRenderDest`             | `(dest_idx)` — `-1=secondary`, `-3=back_buffer`, `-4=secondary alias` |
+| `sgl_set_render_source@0x4bb9c0` | `0x006da8a8` | `sgl_SetRenderSource`           | `(src_handle_or_idx)` — bind for bitmap-draw |
+| `sgl_set_text_mode@0x4bba10` | `0x006da898` | `sgl_SetTextMode`               | `(mode)` — x-anchor alignment for DrawText: `2`=right, `3`=center, else left (DLL `0x500edb0` only tests ==2/==3; retail passes 1 for left). |
+| `sgl_str_len@0x4bba90` | `0x006da87c` | `sgl_StrLen`                    | `(str)` — pixel width of `str` with the active font (the SGL table's own name); used by the engine's text-rect invalidation (`gfx_font_text_width@0x4c1b20` wrapper: SetFont(slot+0x98) then measure). |
+| `sgl_stretch_bitmap_rect@0x4bba80` | (vtable[15]) | `sgl_StretchBitmapRect`         | `(flags, src_x, src_y, dst_x, dst_y, dst_w, dst_h, src_w, src_h)` — 8 args; same vtable slot as DrawBitmapRect |
 
 Wrappers around slot calls (not bare thunks):
 
 | EXE VA         | role                                                          |
 |----------------|---------------------------------------------------------------|
-| `FUN_004bb260` | `sgl_ClearBuffer(mode, color, depth_f)` — sets up float args then dispatches |
-| `FUN_004bba50` | `sgl_SetZoomFactor(zx, zy, zz)` — 3 float args                |
-| `FUN_004bcb90` | `sgl_LoadTextureImage` with archive-fallback: tries default archive first, then falls back to `DAT_006dccc8` (= `g_sgl_archive` in our port) and restores the previously-active archive |
+| `sgl_clear_buffer@0x4bb260` | `sgl_ClearBuffer(mode, color, depth_f)` — sets up float args then dispatches |
+| `sgl_set_zoom_factor@0x4bba50` | `sgl_SetZoomFactor(zx, zy, zz)` — 3 float args                |
+| `load_texture_image@0x4bcb90` | `sgl_LoadTextureImage` with archive-fallback: tries default archive first, then falls back to `g_archive@0x6dccc8` (= `g_sgl_archive` in our port) and restores the previously-active archive |
 
 ### Bitmap-draw vtable dispatch (resolved)
 
 Both `sgl_DrawBitmapRect` and `sgl_StretchBitmapRect` route to
-`(*DAT_0506e984)->vtable[0x3c/4 == 15]` inside the SGL DLL — the
+`(*0x506e984)->vtable[0x3c/4 == 15]` inside the SGL DLL — the
 same primitive on the active destination surface.
 
 ```c
 // SGL DLL @ 0x500f2a0 (DrawBitmapRect)
 sgl_DrawBitmapRect(p1, p2, p3, p4, p5, p6) {
-    (*DAT_0506e984)->vtable[15](p1, p2, p3, p4, p5, p6, p5, p6);
+    (*0x506e984)->vtable[15](p1, p2, p3, p4, p5, p6, p5, p6);
 }
 // SGL DLL @ 0x500f3c0 (StretchBitmapRect)
 sgl_StretchBitmapRect(p1, p2, p3, p4, p5, p6, p7, p8) {
-    (*DAT_0506e984)->vtable[15](p1, p2, p3, p4, p5, p6, p7, p8);
+    (*0x506e984)->vtable[15](p1, p2, p3, p4, p5, p6, p7, p8);
 }
 ```
 
-Decoded from secondary's `vtable[15]` impl (`FUN_05014740` @
+Decoded from secondary's `vtable[15]` impl (`0x5014740` @
 `0x05014740`).  Its body opens with:
 
 ```c
@@ -389,11 +389,11 @@ iStack_8  = param_3 + param_7;     // clip_x2 = dst_x + dst_w
 iStack_c  = param_4;               // clip_y1 = dst_y
 iStack_10 = param_3;               // clip_x1 = dst_x
 iStack_4  = param_8 + param_4;     // clip_y2 = dst_h + dst_y
-iVar4 = FUN_05001a90(&iStack_10);  // clip-rect intersect
+iVar4 = 0x5001a90(&iStack_10);  // clip-rect intersect
 ```
 
 That pins `param_3, param_4 = dst_x, dst_y` and `param_7, param_8
-= dst_w, dst_h`.  The blit worker `FUN_05014050(...)` is called
+= dst_w, dst_h`.  The blit worker `0x5014050(...)` is called
 with `param_5, param_6` passed through unchanged.
 
 ### The blend kernels are runtime-GENERATED (the `ASSEG` segment) — there is no static lerp to call; the drop-in CPU-composites instead
@@ -401,7 +401,7 @@ with `param_5, param_6` passed through unchanged.
 > ✅ **RESOLVED 2026-06-04 (pm40)** — closes the alpha wall (engine-quirk #22)
 > for the drop-in.
 
-`FUN_05014050` (the blit worker) does **not** contain the per-pixel blend math.
+`0x5014050` (the blit worker) does **not** contain the per-pixel blend math.
 It computes a blend **index** `uVar3` from the source's `+0x37` byte, the
 `SetConstantColor`, and the dest format byte, then `switch`es into a table of
 ~22 tiny kernels — the non-stretch set `FUN_0508d4XX` (case→kernel) and the
@@ -416,7 +416,7 @@ until the generator runs.
 Consequence for the four alpha-blocked widgets (cursor / toolbar / minimap
 bevel / detail lip+shadow): you **cannot** reach a `dst·(1−α)+src·α` lerp through
 `sgl_DrawBitmapRect`, and you **cannot** statically locate "the lerp kernel" to
-invoke it — the index `FUN_05014050` derives for a 32-bit RGBA source caps out
+invoke it — the index `0x5014050` derives for a 32-bit RGBA source caps out
 at *additive* (index 3) or *modulate* (index 5); see the case-6 → additive math
 that the cursor probe confirmed. Retail composites those widgets through the
 DLL's internal **C2DAnimation** path (a different generated kernel the EXE never
@@ -430,14 +430,14 @@ any SGL surface (the minimap recolor does). So:
 
 ```c
 // src/sgl_alpha.c — sgl_blit_alpha(src_tex, sx,sy, dx,dy, w,h)
-dst_surf = *(void**)(sgl_module_base() + 0x6e984);   // DAT_0506e984 = active dest
+dst_surf = *(void**)(sgl_module_base() + 0x6e984);   // 0x506e984 = active dest
 sgl_LockTexture(src_tex,  sl, 1);   // read-only:  sl[0]=buf sl[2]=w sl[3]=h sl[4]=pitch
 sgl_LockTexture(dst_surf, dl, 3);   // read+write (bit2 invalidates cached upload)
 // clip dst rect to both surfaces, then per pixel:
 //   a = src>>24;  out.rgb = dst.rgb + (src.rgb - dst.rgb)*a/255
 ```
 
-`DAT_0506e984` is the SGL DLL's **active-dest surface global** (decompile VA
+`0x506e984` is the SGL DLL's **active-dest surface global** (decompile VA
 `0x0506e984`); reading it is the ground truth for "the surface the chrome/terrain
 just landed on", so the composite goes over the right pixels regardless of which
 magic-index that dest is. Source alpha is **straight** (high byte = α); RGB
@@ -459,17 +459,17 @@ Final semantics:
 
 Cross-checked against retail call sites:
 
-- `FUN_004bb330(0, 0, dst_x=iStack_2c, dst_y=local_28, w=iStack_18, h=iVar10)`
-  in `FUN_004916e0:83` — sprite drawn at computed position,
+- `sgl_draw_bitmap_rect@0x4bb330(0, 0, dst_x=iStack_2c, dst_y=local_28, w=iStack_18, h=iVar10)`
+  in `ui_menu_ship_draw_ship_picture@0x4916e0:83` — sprite drawn at computed position,
   sampled from (0,0) of the bound source.
-- `FUN_004bba80(0, 0, dst_x=0x14+ix, dst_y=0x18+iy, src_w=0x100,
-  src_h=0x100, dst_w=0x400, dst_h=0x400)` in `FUN_0058fea0:23` —
+- `sgl_stretch_bitmap_rect@0x4bba80(0, 0, dst_x=0x14+ix, dst_y=0x18+iy, src_w=0x100,
+  src_h=0x100, dst_w=0x400, dst_h=0x400)` in `town_view_draw_ground@0x58fea0:23` —
   256×256 source tiled-stretched to 1024×1024 dest.
 
 The active *source* is bound via `sgl_SetRenderSource(handle)`
 (engine pattern: `SetRenderSource → DrawBitmapRect` pairs visible
-in `FUN_004916e0:82-83`, `:103-104`).  `sgl_SetRenderSource`'s
-argument goes through `FUN_0500fd30` which accepts either:
+in `ui_menu_ship_draw_ship_picture@0x4916e0:82-83`, `:103-104`).  `sgl_SetRenderSource`'s
+argument goes through `0x500fd30` which accepts either:
 - A **direct surface/texture pointer** (positive, non-zero) —
   returned verbatim from `sgl_LoadTexture(name, slot, flags)` or
   `sgl_GetTexture(slot)`.
@@ -480,7 +480,7 @@ argument goes through `FUN_0500fd30` which accepts either:
 ### ClearBuffer mode bits — `mode & 1` gates color clear
 
 Resolved 2026-05-25 by reading secondary's vtable[25] impl
-(`FUN_05015440` @ SGL DLL `0x5015440`).  The decompile is small
+(`0x5015440` @ SGL DLL `0x5015440`).  The decompile is small
 enough to inline:
 
 ```c
@@ -529,19 +529,19 @@ ddraw_Dll.dll`.  Slots most relevant to per-frame work:
 | 2    | `0x0501c0e0` | `Release` — called when the dispatcher swaps dest away  |
 | 5    | `0x0501bf60` | `Resize(w, h, 0)` — called by `sgl_screen::activate` to size + zero-init the back buffer |
 | 15   | `0x05014740` | `DrawBitmapRect / StretchBitmapRect` — see "Bitmap-draw vtable dispatch" |
-| 19   | `0x05014f50` | secondary-side `Blt_RC` (separate impl from back_buffer's `FUN_05003c50`) |
-| 23   | `0x050152c0` | raw fill (per-rect rasterizer call into `FUN_050921fb`) |
+| 19   | `0x05014f50` | secondary-side `Blt_RC` (separate impl from back_buffer's `0x5003c50`) |
+| 23   | `0x050152c0` | raw fill (per-rect rasterizer call into `0x50921fb`) |
 | 24   | `0x05015330` | `FillSolidRect` — clip wrapper that loops vtable[23] per clipped sub-rect |
 | 25   | `0x05015440` | `ClearBuffer` — see above; gates on `mode & 1`           |
 
-The full vtable is 96 slots (the `FUN_05050fc8..05051148` region).
+The full vtable is 96 slots (the `0x5050fc8..05051148` region).
 Unmapped slots are intentionally left blank above; document them as
 they get exercised by the port.
 
 ### Texture-slot model
 
 Textures live in a fixed 2048-slot table at SGL DLL VA
-`0x0506e9b0` (the `(&DAT_0506e9b0)[idx]` array referenced in
+`0x0506e9b0` (the `(&0x506e9b0)[idx]` array referenced in
 `sgl_LoadTextureImage`, `sgl_LoadTexture`, `sgl_GetTexture`).
 Slot indices are 11-bit (0..0x7ff); `sgl_LoadTexture` rejects
 out-of-range slots with `sgl_MessageBox(error_4)`.
@@ -550,11 +550,11 @@ out-of-range slots with `sgl_MessageBox(error_4)`.
 |----------------------------|---------------------------------------|-------------------------------------------------------|
 | `sgl_LoadTexture(name, slot, flags)` | returns `texture *` | Loads a single texture into a known slot index        |
 | `sgl_LoadTextureImage(name)`         | returns count       | Loads a *multi-frame* image (slot indices read from the asset stream itself, 0x14-byte per-frame records) |
-| `sgl_GetTexture(slot)`               | returns `texture *` | Lookup; returns NULL if slot holds the "primary placeholder" sentinel from `FUN_0500fcf0` |
+| `sgl_GetTexture(slot)`               | returns `texture *` | Lookup; returns NULL if slot holds the "primary placeholder" sentinel from `0x500fcf0` |
 
-The wrapper `FUN_004bcb90(name)` is the engine's preferred entry:
+The wrapper `load_texture_image@0x4bcb90(name)` is the engine's preferred entry:
 it tries `sgl_LoadTextureImage(name)` with the currently-active
-archive, falls back to the archive at `DAT_006dccc8` (= our
+archive, falls back to the archive at `g_archive@0x6dccc8` (= our
 `g_sgl_archive`) on failure, and restores the prior archive
 selection — so an asset can live in *either* the engine's built-in
 asset stream or the loaded p2arch*_eng.cpr archives.
@@ -562,12 +562,12 @@ asset stream or the loaded p2arch*_eng.cpr archives.
 ### Texture blend-mode byte at `+0x37` (RE'd 2026-05-25)
 
 Each texture object stores a 1-byte blend mode at offset `+0x37`.
-The blit worker `FUN_05014740` (= secondary's vtable[15]) reads
+The blit worker `0x5014740` (= secondary's vtable[15]) reads
 this byte from the bound source texture and copies it into the
-rasterizer's per-blit global at `DAT_0508d085`:
+rasterizer's per-blit global at `0x508d085`:
 
 ```c
-DAT_0508d085 = *(unsigned char *)(source_tex + 0x37);
+0x508d085 = *(unsigned char *)(source_tex + 0x37);
 ```
 
 The byte indexes a blend routine in the rasterizer, and **which
@@ -607,16 +607,16 @@ which is the second reason the drop-in must pass `bpp=32` — see
 > (RGB≈233), so additive ≈ lerp for a pale source over a darkish BG — but the
 > soft drop-shadow + AA edges blow toward white. **No `+0x37` value (0..6), no
 > `SetConstantColor`, and no two-pass multiply+add yields a true RGBA
-> source-alpha lerp through `FUN_05014740`** — the DLL has no RGBA-lerp blit (the
+> source-alpha lerp through `0x5014740`** — the DLL has no RGBA-lerp blit (the
 > 8-bpp palettized gold atlas reaches lerp via index 1, a different source
 > format). Retail composites the cursor through the SGL DLL's internal
-> C2DAnimation path (it never calls `FUN_05014740`). A 1:1 cursor needs that path
+> C2DAnimation path (it never calls `0x5014740`). A 1:1 cursor needs that path
 > RE'd — see `engine-quirks.md` #22 (RESOLVED 2026-06-02) and
 > `plans/sgl-impl-own-device.md` §P0/Inc-5. The drop-in keeps index 3 as the
 > closest visible stop-gap.
 
 The init path: when `sgl_LoadTexture(name, slot, flags)` is called
-with `flags & 1`, the SGL DLL's texture ctor `FUN_05013500` runs
+with `flags & 1`, the SGL DLL's texture ctor `0x5013500` runs
 `if ((tex[0x37] == 0) && (flags & 1)) tex->vtable[12](1);` — which
 sets `+0x37 = 1` (opaque).  There is **no public API** that sets
 arbitrary values; for our drop-in we poke `+0x37 = 3` directly on
@@ -624,18 +624,18 @@ the texture pointer after load (`src/main.c sgl_load_title_assets`),
 having initialised the screen at 32 bpp.
 
 `sgl_SetBlendMode(mode)` (`0x500fb10`) writes to the SCREEN
-object's `+0x37`, NOT the texture's; per `FUN_05014740`, the blit
+object's `+0x37`, NOT the texture's; per `0x5014740`, the blit
 sources its mode from the texture, so `sgl_SetBlendMode` has no
 effect on bitmap blits.  Retail's UI helpers call it anyway
-(`FUN_004bb7a0` thunk), suggesting it gates non-textured
+(`sgl_set_blend_mode@0x4bb7a0` thunk), suggesting it gates non-textured
 primitives (DrawLine etc.) that read the screen's blend mode.
 
-## Font loader (engine `FUN_004c1230` → SGL `sgl_MemoryFont_Create*`)
+## Font loader (engine `gfx_font_load@0x4c1230` → SGL `sgl_MemoryFont_Create*`)
 
-Resolved 2026-05-25.  Retail's per-font init lives in `FUN_004c1230`
+Resolved 2026-05-25.  Retail's per-font init lives in `gfx_font_load@0x4c1230`
 @ 0x4c1230 (846 B), invoked once per font slot from a loop in
-`FUN_004ba240` (start: line 55889, stride 0x2a*4=168 bytes per slot,
-6 slots total at `&DAT_006dcd28..0x6dd118`).
+`0x4ba240` (start: line 55889, stride 0x2a*4=168 bytes per slot,
+6 slots total at `&g_fonts@0x6dcd28..0x6dd118`).
 
 ### Font INI (`scripts\fonts.ini`)
 
@@ -656,12 +656,12 @@ Font=fonts/tiepolo_black16.aim
 
 `Type` defaults to `proportional` (Font0..2, 4, 5).  `SpaceWidth` key
 defaults to 4 — read via the `s_SpaceWidth_006bf374` key in
-`FUN_004be0b0` (the int-with-default parser).
+`ini_read_int@0x4be0b0` (the int-with-default parser).
 
 ### Engine call chain
 
 ```c
-// (a) Texture load — FUN_004bca00(filename, mode=3):
+// (a) Texture load — load_memory_texture@0x4bca00(filename, mode=3):
 prior   = sgl_SetArchive(g_sgl_archive);    // bracket against the 2D archive
 tex     = sgl_LoadMemoryTexture(filename, 3);  // 2-arg call (see "AIM mode" below)
 sgl_SetArchive(prior);
@@ -677,9 +677,9 @@ font = sgl_MemoryFont_CreateProportional(
 
 - `baseline_adjust` — retail's third "Params" int (e.g. the `0` in
   `Params=15 16 0`).  Written to `font+0x120`, then read as a byte
-  inside `FUN_0500e7e0` and added to every measured glyph width.
+  inside `0x500e7e0` and added to every measured glyph width.
 - `space_width` — retail's `SpaceWidth` INI key (default 4 via
-  `FUN_004be0b0`).  Written to `font+0x124`, then used as the
+  `ini_read_int@0x4be0b0`).  Written to `font+0x124`, then used as the
   fallback width for glyphs whose measured width is `<= baseline_adjust`.
 
 **Critical ABI gotcha (RE'd 2026-05-25):** Ghidra decompiles the
@@ -697,17 +697,17 @@ and passing `0, 4` for the two missing args.  See PROGRESS
 Ghidra decompiles `sgl_LoadMemoryTexture(undefined4 param_1)` as
 1-arg cdecl.  The asm (`ddraw_Dll.dll` RVA `0x1ce00`) actually
 reads **two** args from the stack — `[ebp+8]` (filename) and
-`[ebp+0xc]` (mode).  The first goes to `FUN_050124d0` for the .aim
-parse; the second feeds `FUN_0501de60` (texture-build worker) as a
-format/blend flag.  Retail's `FUN_004bca00` always passes mode=3
+`[ebp+0xc]` (mode).  The first goes to `0x50124d0` for the .aim
+parse; the second feeds `0x501de60` (texture-build worker) as a
+format/blend flag.  Retail's `load_memory_texture@0x4bca00` always passes mode=3
 for font atlases.  Passing only 1 arg leaves mode as
 uninit-stack garbage, producing a black-with-keying texture that
 renders as a black rectangle on black BG (verified by drop-in
 A/B 2026-05-25).
 
-### `FUN_0500ec60` lookup-builder — the charset IS used (Ghidra mis-decompile)
+### `0x500ec60` lookup-builder — the charset IS used (Ghidra mis-decompile)
 
-The C decompile of `FUN_0500ec60` declares it `__fastcall(int this)`
+The C decompile of `0x500ec60` declares it `__fastcall(int this)`
 with the charset reachable only via `pcStack_4` (which Ghidra paints
 as a meta-struct field populated by the texture's `vtable[1]`).  The
 **asm tells a different story** — the function is `__thiscall(this,
@@ -739,11 +739,11 @@ loop: lookup[charset[i]] = i, advance i, stop when i >= max_glyphs OR charset[i]
 ```
 
 So:
-- The texture's `vtable[1]` (= `FUN_05013dd0` for `sgl_surface`)
+- The texture's `vtable[1]` (= `0x5013dd0` for `sgl_surface`)
   populates a 5-dword "lock-result" struct `(buf, palette, width,
   height, stride)`.  No charset field.
 - The CHARSET comes from the stack arg the **font constructor**
-  passes through to `FUN_0500ec60` via `__thiscall(font, charset)`.
+  passes through to `0x500ec60` via `__thiscall(font, charset)`.
 - The previous PROGRESS finding "Charset is unused" was wrong —
   it followed Ghidra's mis-decompile of the calling convention.
 
@@ -751,7 +751,7 @@ The drop-in's printable-ASCII charset (`OPENMARE_FONT_CHARSET`)
 matches the layout of the shipped `.aim` atlases (glyphs laid out
 left-to-right in printable-ASCII order starting at space), so
 `charset[i] = atlas_position_i` produces the correct lookup with
-no `.aim`-format RE needed.  No `FUN_050124d0` deep-dive required
+no `.aim`-format RE needed.  No `0x50124d0` deep-dive required
 unless we hit a font whose atlas uses a non-ASCII glyph order.
 
 ### `.aim` header bytes (tiepolo_black16.aim, 16716 B)
@@ -766,13 +766,13 @@ unless we hit a font whose atlas uses a non-ASCII glyph order.
 
 The `21 23 41` at offset 0x29 looked like `"!#A"` but isn't a
 charset (only 3 chars).  Texture pixel data is **4 bytes per pixel**
-(verified from `FUN_0500e7e0`'s width-detection scan which walks
+(verified from `0x500e7e0`'s width-detection scan which walks
 `pcVar16 += 4` per pixel and reads `pcVar16[-1] + pcVar16[1] +
 *pcVar16` — looks like an RGBA-ish sum).
 
-### Per-glyph width extraction (`FUN_0500e7e0`)
+### Per-glyph width extraction (`0x500e7e0`)
 
-After `FUN_0500ec60` builds the char-lookup, `FUN_0500e7e0(this, 0)`
+After `0x500ec60` builds the char-lookup, `0x500e7e0(this, 0)`
 (proportional/kerning) or `(this, 1)` (fixed) scans the texture
 pixel data to extract per-glyph widths:
 
@@ -783,14 +783,14 @@ pixel data to extract per-glyph widths:
 - Per-glyph horizontal stride in the pixel buffer = `cell_w * 4`
   bytes (= cell_w pixels at 4 bpp).
 
-The KERNING variant (FUN_0500e210 → FUN_0500e7e0(this, 1)) also
+The KERNING variant (0x500e210 → 0x500e7e0(this, 1)) also
 allocates and fills a kerning table at `this+0x18` (= per-pair
 offset adjustments, indexed `[prev_glyph * num_glyphs + cur_glyph]`).
 
-### `sgl_DrawText` per-char blit (`FUN_0500edb0`)
+### `sgl_DrawText` per-char blit (`0x500edb0`)
 
 The impl takes `(x, y, str, text_width)` (the public entry measures first) and
-applies the **text mode** (`DAT_05099534`, set via `sgl_SetTextMode`) as an
+applies the **text mode** (`0x5099534`, set via `sgl_SetTextMode`) as an
 x-anchor adjustment before the glyph loop:
 
 ```c
@@ -799,11 +799,11 @@ else if (mode == 3) x -= text_width >> 1;  // centered      (x = center)
 /* anything else: x unchanged = left-aligned; retail passes 1 */
 ```
 
-Engine-side wrapper: `FUN_004c1780` = the font-slot **DrawString** method
+Engine-side wrapper: `gfx_font_draw@0x4c1780` = the font-slot **DrawString** method
 `__thiscall(slot, dest, x, y, str, mode)` — `prior = sgl_SetRenderDest(dest)`,
 `sgl_SetFont(slot+0x98)`, `sgl_SetTextMode(mode)`, `sgl_DrawText(x,y,str)`,
 restore dest. It does NOT touch the constant color — callers set it (the
-top-bar text caller `FUN_004285c0` sets opaque black first). See
+top-bar text caller `ui_game_screen_draw@0x4285c0` sets opaque black first). See
 `findings/ingame-ui-frame.md` §"Top-bar text".
 
 For each char in the input string:
@@ -822,14 +822,14 @@ wrong cell_w samples from the wrong horizontal slot in the atlas.
 
 ## Notes
 
-- **Dual frame-counter increment**. `DAT_006dccec` is bumped both at
-  the start of `FUN_004bd180` (frame_limiter) AND at the start of
-  `FUN_004b8ff0` (end-of-frame). So the counter ticks **twice per main
+- **Dual frame-counter increment**. `g_frame_count@0x6dccec` is bumped both at
+  the start of `frame_limiter@0x4bd180` (frame_limiter) AND at the start of
+  `end_of_frame@0x4b8ff0` (end-of-frame). So the counter ticks **twice per main
   loop iteration** — once mid-frame (just before render) and once
   post-frame (just after present). The existing
   `installFrameCounterHook()` in the agent reads it from
   frame_limiter.onLeave, which means it's reading the mid-frame value.
-  For true frame-boundary semantics, hook `FUN_004b8ff0` onLeave
+  For true frame-boundary semantics, hook `end_of_frame@0x4b8ff0` onLeave
   instead. (Or read the value mod 2 for a phase indicator.) Either
   way, the absolute count divided by 2 is the actual frame index.
 
@@ -840,16 +840,16 @@ wrong cell_w samples from the wrong horizontal slot in the atlas.
   `docs/findings/engine-quirks.md` ↦ "ddraw_Dll.dll is its own
   subsystem".
 
-- **The "two render target" `DAT_006dcd20[2]` array** identified earlier
+- **The "two render target" `g_clip_region@0x6dcd20[2]` array** identified earlier
   in `winmain-and-bootstrap.md` makes more sense now: this is the
   pair of SGL render targets (front + back? or primary + offscreen
   compose?). Only one is ever used in windowed mode (per the
-  `DAT_006dcd04` wrap logic in `FUN_004b8ff0`).
+  `g_clip_index@0x6dcd04` wrap logic in `end_of_frame@0x4b8ff0`).
 
 ## Action items for the harness
 
-1. **Frame-capture v1** — hook `FUN_004b8ff0` onEnter, write `0xff` to
-   both `DAT_006dcbd1` and `DAT_006dcc13`. Engine dumps a BMP to
+1. **Frame-capture v1** — hook `end_of_frame@0x4b8ff0` onEnter, write `0xff` to
+   both `g_keys_a@0x6dcbd1` and `g_keys_b@0x6dcc13`. Engine dumps a BMP to
    `<game-dir>/grabs/`. Driver picks it up after the run.
 
 2. **`fn_end_of_frame` as the canonical "rendered N" hook**. Move the

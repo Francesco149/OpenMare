@@ -12,7 +12,7 @@
   (MSVC 6), no DRM or packer.
 - MFC42 and the C / C++ runtimes are linked statically (the code from `0x630000` on). Imported DLLs: SHLWAPI,
   SchnellTransfer, mss32 (Miles), VTO, Archiver, KERNEL32, USER32, GDI32, comdlg32, WINSPOOL, ADVAPI32, SHELL32, COMCTL32,
-  WINMM. The renderer `ddraw_Dll.dll` is loaded at run time (below, `FUN_004bad00`); it draws through `ddraw.dll`, which
+  WINMM. The renderer `ddraw_Dll.dll` is loaded at run time (below, `sgl_load@0x4bad00`); it draws through `ddraw.dll`, which
   in the GOG install is a wrapper ([`gog-ddraw-wrapper.md`](gog-ddraw-wrapper.md)).
 - Third-party DLLs beside the game's: `mss32.dll`, `ijl11.dll` (Intel JPEG); intros are Bink (`*.bik`, `binkplay.exe`).
 - Game data at the top of the install: `p2arch0_eng.cpr`, `p2arch1_eng.cpr` (the archives; "p2" = the engine of
@@ -31,15 +31,15 @@
 |      |               | • `vtable[0x50/4]`, `vtable[0x58/4]` = idle / cleanup            |
 |  4   | `0x00463240`  | **`CYourApp::InitInstance`** (2589 B) — the engine's `this` is in ECX. Parses command line, loads `gl.cfg` + `game.ini`, brings up SGL renderer, creates main window, loads SGL assets + fonts. See §"InitInstance call chain" below. |
 |  5   | `0x004b70c0`  | **`main_loop_driver`** (16 B) — `do { ret = main_loop_body(); } while (ret == -1);` — sits inside `CWinApp::Run`. |
-|  6   | `0x004b8a40`  | **`main_loop_body`** (1023 B) — pump messages with `PeekMessageA`, dispatch them (unless input is blocked), call `FUN_004bd180` (frame limiter), render through scene-object vtables. |
+|  6   | `0x004b8a40`  | **`main_loop_body`** (1023 B) — pump messages with `PeekMessageA`, dispatch them (unless input is blocked), call `frame_limiter@0x4bd180` (frame limiter), render through scene-object vtables. |
 |  7   | `0x004bd180`  | **`frame_limiter`** (116 B) — the 50 FPS Sleep gate (see below). |
 |  8   | `0x004b8ff0`  | **`end_of_frame`** (236 B) — bumps frame counter (2nd time per iteration), saves/restores SGL state, calls `sgl_SwapBuffer(2)`, runs the built-in screenshot dump if both trigger bytes are set. Detailed in `docs/findings/sgl-renderer.md`. |
 
-`AfxGetModuleState` is `FUN_00659981`; `AfxWinInit` is `FUN_0065aa8a`;
-`AfxWinTerm` is `FUN_0065ade9`. `AfxGetThread` is unrenamed in the
+`AfxGetModuleState` is `0x659981`; `AfxWinInit` is `0x65aa8a`;
+`AfxWinTerm` is `0x65ade9`. `AfxGetThread` is unrenamed in the
 decompile but Ghidra named it via FLIRT.
 
-## InitInstance call chain (FUN_00463240)
+## InitInstance call chain (app_init_instance@0x463240)
 
 The CWinApp `this` is in ECX (`__thiscall`). Each step is a hard gate
 — if it returns 0 the engine falls through to the `ExceptionList`
@@ -48,31 +48,31 @@ unwinder and exits.
 | call                                | role                                                                |
 |-------------------------------------|---------------------------------------------------------------------|
 | `GetCommandLineA()` + arg parsing   | Reads our own command line; fills CWinApp fields at `+0xbf`, `+0xc0`, `+0xc1`, and the path buffer at `+0x308`. |
-| `FUN_00402de0()`                    | First init step (TBD)                                               |
-| `FUN_004028d0(0,0,0,0)`             | Second init step (TBD)                                              |
-| `FUN_00402940()`                    | Hardware gate — error string "Please run P2Setup.exe to test"       |
-| `FUN_00402960()`                    | Display-mode gate — error string "The resolution 800x600x16 couldn't…" |
+| `display_opts_mark_all@0x402de0()`                    | First init step (TBD)                                               |
+| `display_opts_init@0x4028d0(0,0,0,0)`             | Second init step (TBD)                                              |
+| `display_opts_any_mode@0x402940()`                    | Hardware gate — error string "Please run P2Setup.exe to test"       |
+| `display_opts_menu_mode_ok@0x402960()`                    | Display-mode gate — error string "The resolution 800x600x16 couldn't…" |
 | `CreateDirectoryA(…)` ×2            | User data dirs                                                      |
 | `timeBeginPeriod(1)`                | Bump scheduler resolution to 1 ms                                   |
-| `FUN_004643a0()`                    | TBD                                                                 |
-| **`FUN_004bc010()`**                | Parse `gl.cfg` + `game.ini` → "Error loading SGL settings"          |
-| **`FUN_004bc680()`**                | Renderer init via `FUN_004bad00("ddraw_dll.dll")` → "Error initialising SGL" |
-| **`FUN_004c0a20(&DAT_006dcb70,…)`** | Register class + `CreateWindowEx` + `ShowCursor(0)` → "Error setting up the main window" |
+| `app_get_path@0x4643a0()`                    | TBD                                                                 |
+| **`sgl_load_settings@0x4bc010()`**                | Parse `gl.cfg` + `game.ini` → "Error loading SGL settings"          |
+| **`sgl_boot_hardware@0x4bc680()`**                | Renderer init via `sgl_load@0x4bad00("ddraw_dll.dll")` → "Error initialising SGL" |
+| **`app_main_window_create@0x4c0a20(&g_display_settings@0x6dcb70,…)`** | Register class + `CreateWindowEx` + `ShowCursor(0)` → "Error setting up the main window" |
 | `LoadIconA(hInst, 0x8e)` + `SendMessage(WM_SETICON)` | Apply app icon to main window                       |
 | (optional) `CreateProcessA` + `WaitForSingleObject` | Spawn `P3HardwareSettings.exe`-equivalent if command line lacks the resolution-tuple arg |
-| **`FUN_004bc880()`**                | Build `sgl2d` archive container (gameplay textures, fonts)          |
-| `FUN_004bb520()` ×1 (loop=`<1`)     | Allocate render target into `DAT_006dcd20[0]` (= `sgl_GetRectClipper`) |
-| **`FUN_004bccc0()`**                | Resize window + first render-target activation → "The resolution 800x600x16 couldn't…" |
+| **`archive_open@0x4bc880()`**                | Build `sgl2d` archive container (gameplay textures, fonts)          |
+| `sgl_get_rect_clipper@0x4bb520()` ×1 (loop=`<1`)     | Allocate render target into `g_clip_region@0x6dcd20[0]` (= `sgl_GetRectClipper`) |
+| **`set_display_mode@0x4bccc0()`**                | Resize window + first render-target activation → "The resolution 800x600x16 couldn't…" |
 | `(**(this->vtbl[0xb8]))()`          | CWinApp virtual setup (TBD which method)                            |
-| `FUN_004bb780(…)`                   | First `sgl_SetActiveClipper`                                        |
-| Font loader loop                    | Read `scripts/fonts.ini`, then iterate `DAT_006dcd28` with 168-byte stride loading every font into `&DAT_006dcd28[N]`. Reaches `0x6dd118` (16 fonts). |
-| **`FUN_004b8940()`**                | "Error loading standard settings" — TBD content                     |
-| `FUN_00422fc0()`                    | Optional sub-init when `FUN_0064f7b9()` returns non-zero            |
-| `FUN_004bf110()`                    | Final init — returns 1 (success)                                    |
+| `sgl_set_active_clipper@0x4bb780(…)`                   | First `sgl_SetActiveClipper`                                        |
+| Font loader loop                    | Read `scripts/fonts.ini`, then iterate `g_fonts@0x6dcd28` with 168-byte stride loading every font into `&g_fonts@0x6dcd28[N]`. Reaches `0x6dd118` (16 fonts). |
+| **`ui_screen_list_load_cursors@0x4b8940()`**                | "Error loading standard settings" — TBD content                     |
+| `ui_game_screen_ctor@0x422fc0()`                    | Optional sub-init when `0x64f7b9()` returns non-zero            |
+| `ini_set_caching@0x4bf110()`                    | Final init — returns 1 (success)                                    |
 
-Return value: 1 on success, 0 on any gate failure (with an `FUN_004649f0(error_string)` message box). The whole function is wrapped in MSVC 6 SEH (`local_4 = state`/`FUN_0064f253()` unwinder calls).
+Return value: 1 on success, 0 on any gate failure (with an `app_fatal_error@0x4649f0(error_string)` message box). The whole function is wrapped in MSVC 6 SEH (`local_4 = state`/`0x64f253()` unwinder calls).
 
-The **big surprise** here is `FUN_004bad00`: it isn't `DirectDrawCreate`,
+The **big surprise** here is `sgl_load@0x4bad00`: it isn't `DirectDrawCreate`,
 it's a generic `LoadLibrary + GetProcAddress×180` resolver, and the
 DLL it loads (`ddraw_dll.dll` per `gl.cfg`) is **Ascaron's custom
 renderer DLL**, not Microsoft's `ddraw.dll`. The whole DirectDraw 7
@@ -84,22 +84,22 @@ the `FUN_004bbXXX` thunks.
 ## The frame limiter
 
 ```c
-void FUN_004bd180(void)                  // VA 0x004bd180
+void frame_limiter@0x4bd180(void)                  // VA 0x004bd180
 {
-    DAT_006dccec += 1;                   // frame counter
+    g_frame_count@0x6dccec += 1;                   // frame counter
     DWORD now = timeGetTime();
-    int elapsed = now - DAT_006dccfc;    // ms since base
-    if ((uint)(elapsed - DAT_006dccf0) < 0x14) {  // <20 ms ahead of schedule
-        Sleep((DAT_006dccf0 - elapsed) + 0x14);   // sleep to next 20-ms slot
+    int elapsed = now - g_time_base@0x6dccfc;    // ms since base
+    if ((uint)(elapsed - g_now_ms@0x6dccf0) < 0x14) {  // <20 ms ahead of schedule
+        Sleep((g_now_ms@0x6dccf0 - elapsed) + 0x14);   // sleep to next 20-ms slot
         now = timeGetTime();
-        elapsed = now - DAT_006dccfc;
+        elapsed = now - g_time_base@0x6dccfc;
     } else {
         Sleep(1);                                  // yield 1 ms anyway
     }
-    int prev = DAT_006dccf0;
-    DAT_006dccf0 = elapsed;
-    DAT_006dccf4 = elapsed - prev;       // frame delta
-    DAT_006dccf8 += elapsed - prev;      // total ms accumulated
+    int prev = g_now_ms@0x6dccf0;
+    g_now_ms@0x6dccf0 = elapsed;
+    g_frame_ms@0x6dccf4 = elapsed - prev;       // frame delta
+    g_total_ms@0x6dccf8 += elapsed - prev;      // total ms accumulated
     return;
 }
 ```
@@ -111,7 +111,7 @@ Note even the fast path calls `Sleep(1)` — the engine never busy-waits.
 
 | VA            | type | role                                                       |
 |---------------|------|------------------------------------------------------------|
-| `0x006dccec`  | u32  | frame counter (bumped here AND in `FUN_004b8ff0` — two ticks per main-loop iteration; see §"Open questions") |
+| `0x006dccec`  | u32  | frame counter (bumped here AND in `end_of_frame@0x4b8ff0` — two ticks per main-loop iteration; see §"Open questions") |
 | `0x006dccf0`  | u32  | last frame's "elapsed since base" snapshot                 |
 | `0x006dccf4`  | u32  | delta of last frame (ms)                                   |
 | `0x006dccf8`  | u32  | accumulated elapsed ms across all frames                   |
@@ -123,31 +123,31 @@ Note even the fast path calls `Sleep(1)` — the engine never busy-waits.
 |---------------|------|------------------------------------------------------------|
 | `0x006da846`  | u8   | shutdown flag — set to 1 when `WM_QUIT` (0x12) is received; main_loop_body returns -2 instead of -1 to exit |
 | `0x006dcb94`  | u32  | windowed/fullscreen mode marker — gates several render paths |
-| `0x006dcd04`  | u32  | "render-target index" — index into a 2-element array of CFrameWnd / view ptrs (`DAT_006dcd20[i]`) |
+| `0x006dcd04`  | u32  | "render-target index" — index into a 2-element array of CFrameWnd / view ptrs (`g_clip_region@0x6dcd20[i]`) |
 
-## Main loop body shape (FUN_004b8a40)
+## Main loop body shape (main_loop_body@0x4b8a40)
 
 Annotated extract of the relevant section (full body is 1023 B):
 
 ```c
-if (DAT_006da846 == 0) {                          // not yet shutting down
-    if (DAT_006dcb94 == 0)
-        FUN_004bb780((&DAT_006dcd20)[DAT_006dcd04]);
+if (g_quit@0x6da846 == 0) {                          // not yet shutting down
+    if (g_full_redraw@0x6dcb94 == 0)
+        sgl_set_active_clipper@0x4bb780((&g_clip_region@0x6dcd20)[g_clip_index@0x6dcd04]);
     else
-        FUN_004bb780(DAT_006dcd20);
+        sgl_set_active_clipper@0x4bb780(g_clip_region@0x6dcd20);
 
-    FUN_004bb760(uVar7);                          // pre-pump?
+    sgl_set2d_clipping_mode@0x4bb760(uVar7);                          // pre-pump?
 
     while (PeekMessageA(&msg, NULL, 0, 0, PM_REMOVE)) {
         if (msg.message == 0x12 /*WM_QUIT*/) {
-            DAT_006da846 = 1;                     // start shutdown
+            g_quit@0x6da846 = 1;                     // start shutdown
             break;
         }
         if (in_ECX[0x229] == 0)                   // input-block gate
             DispatchMessageA(&msg);
     }
 
-    FUN_004bd180();                               // ← frame limiter
+    frame_limiter@0x4bd180();                               // ← frame limiter
 }
 // … then render via vtable calls on the active scene object
 ```
@@ -158,42 +158,42 @@ the frame limiter and render still run. Useful future hook target: pin
 this to 1 during scripted scenarios so the user can't accidentally
 interact with the running harness session.
 
-## CMainFrame class layout — `in_ECX` in FUN_004b8a40 / FUN_00463240
+## CMainFrame class layout — `in_ECX` in main_loop_body@0x4b8a40 / app_init_instance@0x463240
 
 Surveyed 2026-05-25 by cross-walking field references in
-`FUN_004b8a40` (main loop), `FUN_004b8940` (scene-table init), and
-`FUN_00463240` (InitInstance).  The "main object" `in_ECX` is the
+`main_loop_body@0x4b8a40` (main loop), `ui_screen_list_load_cursors@0x4b8940` (scene-table init), and
+`app_init_instance@0x463240` (InitInstance).  The "main object" `in_ECX` is the
 engine's `CWinApp`-equivalent and also doubles as the `CFrameWnd`
 holder (Patrician 3 collapses the MFC app + frame distinction).
 
 | offset    | type                | role                                                                |
 |-----------|---------------------|---------------------------------------------------------------------|
 | `+0x00`   | `vtable *`          | CWinApp vtable.  Slot `+0xb8` is called inside InitInstance (CWinApp virtual setup, TBD which method); slot `+0x84/4 = 0x21` is `InitInstance`. |
-| `+0x08`   | `node *`            | Head of a **dynamic view linked list** (each node has `[next, ?, view_ptr]`).  Walked per frame in FUN_004b8a40 lines 109–115, 125–135.  See "View linked list" below. |
+| `+0x08`   | `node *`            | Head of a **dynamic view linked list** (each node has `[next, ?, view_ptr]`).  Walked per frame in main_loop_body@0x4b8a40 lines 109–115, 125–135.  See "View linked list" below. |
 | `+0x0c`   | `document *`        | Pointer to a `CDocument`-equivalent.  `(*(this+0xc))[+8]` is the doc's own view-list head — its first view's vtable methods at `+0xf4` + `+0x12c` are called per frame (a separate dispatch from the +8 list). |
 | `+0x10`   | `i32`               | Count of items in the `+8` list (0 = no dynamic views, skip render). |
-| `+0x14`   | `i32 *`             | Refcount key array (resource-handle table, populated by FUN_004b3ea0). |
-| `+0x18`   | `CScreenList`       | **Embedded `CScreenList` subobject** (vtable `0x00670ca4`, ctor `FUN_004b8740`).  Holds the two C2DAnimation scenes as an inline array starting at `+0x8` of itself.  Resolves the prior "scene 0 vs scene 1 identity" question — they're parallel `C2DAnimation` instances, not heterogeneous.  See "CScreenList / C2DAnimation" below.  Stomps the prior `+0x14`/`+0x18`/`+0x1c` "refcount table" interpretation. |
+| `+0x14`   | `i32 *`             | Refcount key array (resource-handle table, populated by texture_cache_load_group@0x4b3ea0). |
+| `+0x18`   | `CScreenList`       | **Embedded `CScreenList` subobject** (vtable `0x00670ca4`, ctor `ui_screen_list_ctor@0x4b8740`).  Holds the two C2DAnimation scenes as an inline array starting at `+0x8` of itself.  Resolves the prior "scene 0 vs scene 1 identity" question — they're parallel `C2DAnimation` instances, not heterogeneous.  See "CScreenList / C2DAnimation" below.  Stomps the prior `+0x14`/`+0x18`/`+0x1c` "refcount table" interpretation. |
 | `+0x20`   | `C2DAnimation` (0xd8 B) | **CScreenList scene[0]** — alias for `(*(this+0x18))[+8]`.  Vtable `0x006702f0`.  Slots called by the engine: `+0x08` (init), `+0xd4` (post-init setup), `+0xa0` (per-frame draw within clipped rect), `+0x9c` (cursor-position update), `+0xdc` (per-frame post-render), `+0xf4` (resize), `+0x12c` (window resize).  Default render target at startup (current scene index `+0x214` = 0). |
-| `+0xf8`   | `C2DAnimation` (0xd8 B) | **CScreenList scene[1]** — alias for `(*(this+0x18))[+0xe0]`.  Same vtable as scene 0; engine constructs both via the `__ehvec_ctor`-shaped helper `FUN_00639e9c(begin=&scenes, stride=0xd8, count=2, ctor=FUN_004acdd0, dtor=FUN_004ace40)`.  Render target only when current scene index is 1. |
-| `+0x1c4`  | `byte[N]`           | Per-row state byte (read in FUN_0043bbd0 dialog rendering as `[+0x1c4 + iVar4]`). |
+| `+0xf8`   | `C2DAnimation` (0xd8 B) | **CScreenList scene[1]** — alias for `(*(this+0x18))[+0xe0]`.  Same vtable as scene 0; engine constructs both via the `__ehvec_ctor`-shaped helper `0x639e9c(begin=&scenes, stride=0xd8, count=2, ctor=anim2d_ctor@0x4acdd0, dtor=anim2d_dtor@0x4ace40)`.  Render target only when current scene index is 1. |
+| `+0x1c4`  | `byte[N]`           | Per-row state byte (read in ui_menu_draw_connect@0x43bbd0 dialog rendering as `[+0x1c4 + iVar4]`). |
 | `+0x1cc`  | `byte[N]`           | Per-row state byte 2 (read as `[+0x1cc + iVar4]`).                 |
-| `+0x1e8`  | `scene *[2]`        | **Scene pointer table** — populated by FUN_004b8940 to `[&scene0 (=this+0x20), &scene1 (=this+0xf8)]`.  Indexed by current scene index `+0x214`. |
-| `+0x1f0`  | `i32[2][3]`         | Per-scene clip offsets (3 ints each: `x_offset, y_offset, ??`). Zero-initialised in FUN_004b8940. |
-| `+0x204`  | `byte[N]`           | Per-row "enabled" flag (FUN_0043bbd0 reads `[+0x204 + iVar4]`).    |
-| `+0x208`  | `i32`               | Last mouse X (compared per frame against `DAT_006dab50` = current cursor X). |
-| `+0x20c`  | `i32`               | Last mouse Y (compared against `DAT_006dab48`).                    |
+| `+0x1e8`  | `scene *[2]`        | **Scene pointer table** — populated by ui_screen_list_load_cursors@0x4b8940 to `[&scene0 (=this+0x20), &scene1 (=this+0xf8)]`.  Indexed by current scene index `+0x214`. |
+| `+0x1f0`  | `i32[2][3]`         | Per-scene clip offsets (3 ints each: `x_offset, y_offset, ??`). Zero-initialised in ui_screen_list_load_cursors@0x4b8940. |
+| `+0x204`  | `byte[N]`           | Per-row "enabled" flag (ui_menu_draw_connect@0x43bbd0 reads `[+0x204 + iVar4]`).    |
+| `+0x208`  | `i32`               | Last mouse X (compared per frame against `g_mouse_x@0x6dab50` = current cursor X). |
+| `+0x20c`  | `i32`               | Last mouse Y (compared against `g_mouse_y@0x6dab48`).                    |
 | `+0x210`  | `i32`               | Last mouse button state.                                            |
-| `+0x214`  | `i32`               | **Current scene index** — selects which `+0x1e8[i]` entry is "active."  `FUN_004b9540` is the getter (returns `0` on negative index = no scene); set by FUN_004b8940 to `0` at init.  Other writers transition between scenes (FUN_0043ed40, FUN_0043d030, etc.). |
-| `+0x228`  | `u8`                | **Render-enable flag** — gates the per-frame `SetZoomFactor + ClearBuffer + Begin3D` bracket and per-view `vtable[0x130]` (Render) call.  Set to 1 inside FUN_004b8940 after scene table is populated. |
+| `+0x214`  | `i32`               | **Current scene index** — selects which `+0x1e8[i]` entry is "active."  `ui_screen_list_get_cursor@0x4b9540` is the getter (returns `0` on negative index = no scene); set by ui_screen_list_load_cursors@0x4b8940 to `0` at init.  Other writers transition between scenes (0x43ed40, ui_menu_tick_items@0x43d030, etc.). |
+| `+0x228`  | `u8`                | **Render-enable flag** — gates the per-frame `SetZoomFactor + ClearBuffer + Begin3D` bracket and per-view `vtable[0x130]` (Render) call.  Set to 1 inside ui_screen_list_load_cursors@0x4b8940 after scene table is populated. |
 | `+0x229`  | `u8`                | Input-block gate (above).                                           |
 | `+0x308`  | `char[?]`           | Command-line buffer (filled by InitInstance argv parsing).         |
 
 ### View linked list (`+0x8`)
 
 Each node is 3 pointers: `{ next, ?, view_ptr }`.  The list is doubly-
-linked-circular (sentinel `DAT_006dd564` is both first and last when
-empty).  Per-frame walk in FUN_004b8a40:
+linked-circular (sentinel `g_std_map_nil@0x6dd564` is both first and last when
+empty).  Per-frame walk in main_loop_body@0x4b8a40:
 
 ```c
 puVar3 = *(undefined4 **)(in_ECX + 8);
@@ -238,11 +238,11 @@ The view's vtable is at `0x0066ccf8` and is **not C2DAnimation's**
 The Render slot is a 3-byte stub.  **The view's per-frame contribution
 to the visible frame is zero** — all actual title-screen pixels come
 from the C2DAnimation pipeline (`scene_table[0]->vtable[0x27]` per
-`FUN_004ad680`).
+`anim2d_draw_frame@0x4ad680`).
 
 #### Steady-state cache queries (200 frames, cache_key_a_trace.py)
 
-To confirm: hooked `FUN_004b3dd0` (= the 263-caller find_by_key_a
+To confirm: hooked `texture_cache_find@0x4b3dd0` (= the 263-caller find_by_key_a
 variant, 121 of which target the texture cache singleton).  Over 200
 title-screen frames:
 
@@ -282,41 +282,41 @@ A second, simpler dispatch path runs only when `in_ECX[0x10] > 0`:
 view = *(int **)(*(int *)(in_ECX + 0xc) + 8);
 view->vtable[0xf4 / 4 = 0x3d]();       // "Pre-render"?
 view->vtable[300 / 4 = 0x4b]();        // "Resize"?
-if (view != DAT_006cbb40 && this+0x10 > 0
-    && *(int *)((*this+0xc)+8) == DAT_006cbb40) {
-    DAT_006cbb40->vtable[0x3d]();
-    DAT_006cbb40->vtable[0x4b]();
+if (view != g_ui_game_screen@0x6cbb40 && this+0x10 > 0
+    && *(int *)((*this+0xc)+8) == g_ui_game_screen@0x6cbb40) {
+    g_ui_game_screen@0x6cbb40->vtable[0x3d]();
+    g_ui_game_screen@0x6cbb40->vtable[0x4b]();
 }
 ```
 
-`DAT_006cbb40` is a **global default view** (set in InitInstance from
-`FUN_00422fc0()` when `FUN_0064f7b9()` is non-zero, else 0).  Acts as a
+`g_ui_game_screen@0x6cbb40` is a **global default view** (set in InitInstance from
+`ui_game_screen_ctor@0x422fc0()` when `0x64f7b9()` is non-zero, else 0).  Acts as a
 fallback for the doc-list dispatch.
 
 ### End-of-body draw call (originally mislabeled "cursor draw")
 
 ```c
-mouse_x = DAT_006dab50;
-mouse_y = DAT_006dab48;
+mouse_x = g_mouse_x@0x6dab50;
+mouse_y = g_mouse_y@0x6dab48;
 scene = scene_table[current_idx];
 clip_off = scene_clip_offset[current_idx];   // first int of the 3-int triple
 
 scene->vtable[0x9c / 4 = 0x27](
-    -1, mouse_x - clip_off, mouse_y - clip_off, 0);   // PER-FRAME DRAW (FUN_004ad540)
-scene->vtable[0xdc / 4 = 0x37]();                     // POST-DRAW APPLY (FUN_004b1ba0)
+    -1, mouse_x - clip_off, mouse_y - clip_off, 0);   // PER-FRAME DRAW (anim2d_draw@0x4ad540)
+scene->vtable[0xdc / 4 = 0x37]();                     // POST-DRAW APPLY (ui_view_post_draw@0x4b1ba0)
 ```
 
 Previously labeled "cursor draw" based on the mouse-coord arguments
-and the proximity to `ShowCursor(FALSE)`.  Reading `FUN_004ad540`
+and the proximity to `ShowCursor(FALSE)`.  Reading `anim2d_draw@0x4ad540`
 body confirms it's the **actual per-frame sprite-blit loop** for the
 active scene — it reads the C2DAnimation's per-frame channel arrays
 (`this[+0x98..+0xa4]`), runs the FPU timing math, and dispatches
-`FUN_004ad680` to call `sgl_DrawBitmapRect` per channel.
+`anim2d_draw_frame@0x4ad680` to call `sgl_DrawBitmapRect` per channel.
 
 The 4 args `(-1, mouse_x - clip_off, mouse_y - clip_off, 0)` get
-forwarded to `FUN_004ad680`.  `-1` is most likely the "no constant-
+forwarded to `anim2d_draw_frame@0x4ad680`.  `-1` is most likely the "no constant-
 color modulation" sentinel (matches `sgl_SetConstantColor(-1)` calls
-inside FUN_004ad680).  The `(mouse_x, mouse_y)` pair is the
+inside anim2d_draw_frame@0x4ad680).  The `(mouse_x, mouse_y)` pair is the
 `(dx, dy)` blit-offset — so the entire active scene is drawn with
 the cursor as origin.  Two readings remain plausible:
 
@@ -327,12 +327,12 @@ the cursor as origin.  Two readings remain plausible:
 - "Scene-relative cursor offset" — the active scene's coords are
   expressed relative to the cursor for HUD/cursor-following art.
 
-Resolving needs Frida — hook `FUN_004ad540` and log the args + which
+Resolving needs Frida — hook `anim2d_draw@0x4ad540` and log the args + which
 scene is being drawn, then move the mouse and see if it correlates.
 Going with "per-frame draw" as the slot's documented role for now,
 and "cursor offset" as the most likely arg-list meaning.
 
-See "vtable[0x27] → FUN_004ad540 (per-frame DRAW) and FUN_004ad680
+See "vtable[0x27] → anim2d_draw@0x4ad540 (per-frame DRAW) and anim2d_draw_frame@0x4ad680
 (blit loop)" below for the full algorithm.
 
 ### Open scene-graph questions
@@ -340,9 +340,9 @@ See "vtable[0x27] → FUN_004ad540 (per-frame DRAW) and FUN_004ad680
 Resolved 2026-05-25:
 
 - **~~Where does `+0x20`'s vtable get written?~~** RESOLVED.  Construction
-  goes through CScreenList's ctor (`FUN_004b8740`), which delegates to
-  the MSVC array-ctor helper `FUN_00639e9c(begin=&this[0x8], stride=0xd8,
-  count=2, ctor=FUN_004acdd0, dtor=FUN_004ace40)`.  Found by live-tracing
+  goes through CScreenList's ctor (`ui_screen_list_ctor@0x4b8740`), which delegates to
+  the MSVC array-ctor helper `0x639e9c(begin=&this[0x8], stride=0xd8,
+  count=2, ctor=anim2d_ctor@0x4acdd0, dtor=anim2d_dtor@0x4ace40)`.  Found by live-tracing
   every C2DAnimation ctor call (`tools/analyze/c2danimation_ctor_trace.py`)
   and filtering for `this` in the CMainFrame instance range
   `[0x6da5f0..0x6dab00)`.  Static analysis missed it because there's no
@@ -379,30 +379,30 @@ are stored verbatim at `0x006bbbc4` ("CScreenList") and `0x006bb3c8`
 registration helpers at ctor time.
 
 The CMainFrame is at static VA `0x006da5f0` (verified live via the
-`survey` script's ECX read inside `FUN_004b8a40`).  Its 800-odd
+`survey` script's ECX read inside `main_loop_body@0x4b8a40`).  Its 800-odd
 `mov ecx, 0x006da5f0` callsites confirm singleton-`theApp` semantics.
 
 ### Class hierarchy
 
 ```
 CMainFrame (this = 0x006da5f0)            ← bigger MFC CWinApp/CFrameWnd holder
-  +0x00  vtable -> 0x0066e500  (overrides slot 0x84 = InitInstance @ FUN_00464980)
+  +0x00  vtable -> 0x0066e500  (overrides slot 0x84 = InitInstance @ app_thread_init_instance@0x464980)
   +0x08  (dynamic view linked list head — see "View linked list")
   +0x0c  (CDocument-equivalent pointer)
   +0x10  i32  count for the +8 list
-  +0x14  (refcount key array, populated by FUN_004b3ea0)
+  +0x14  (refcount key array, populated by texture_cache_load_group@0x4b3ea0)
   +0x18  CScreenList                      ← embedded subobject
             +0x00  vtable -> 0x00670ca4
             +0x08  C2DAnimation[2]        ← embedded array of two scenes
                      [0] CMainFrame+0x20  vtable -> 0x006702f0
                      [1] CMainFrame+0xf8  vtable -> 0x006702f0
-            +0x218 (CScreenList state — 4 dwords, all zero-init in FUN_004b8740)
-  +0x1c4 (per-row state bytes — dialog rendering, see FUN_0043bbd0)
-  +0x1e8 C2DAnimation*[2]  scene pointer table (populated by FUN_004b8940)
+            +0x218 (CScreenList state — 4 dwords, all zero-init in ui_screen_list_ctor@0x4b8740)
+  +0x1c4 (per-row state bytes — dialog rendering, see ui_menu_draw_connect@0x43bbd0)
+  +0x1e8 C2DAnimation*[2]  scene pointer table (populated by ui_screen_list_load_cursors@0x4b8940)
   +0x1f0 i32[2][3]         per-scene clip offsets
   +0x208 last mouse X / Y / button (frame-cached input state)
   +0x214 i32  current scene index (default 0 = scene[0] active)
-  +0x228 u8   render-enable flag (set by FUN_004b8940)
+  +0x228 u8   render-enable flag (set by ui_screen_list_load_cursors@0x4b8940)
   +0x229 u8   input-block gate
   +0x308 char[?] command-line buffer
 ```
@@ -415,35 +415,35 @@ at `+0x08` and `+0xe0` inside CScreenList.  Stride is exactly 0xd8 bytes
 
 ### Construction path
 
-`CScreenList` ctor at `FUN_004b8740`:
+`CScreenList` ctor at `ui_screen_list_ctor@0x4b8740`:
 
 ```c
 void CScreenList::ctor(this) {
-    CRuntimeClass_register("CScreenList");      // FUN_004b2bd0(s_CScreenList_006bbbd0)
-    FUN_0064e603(10);                            // SEH frame allocator (size 10?)
+    CRuntimeClass_register("CScreenList");      // named_object_ctor@0x4b2bd0(s_CScreenList_006bbbd0)
+    0x64e603(10);                            // SEH frame allocator (size 10?)
     // Construct embedded array of 2 C2DAnimation, each 0xd8 bytes:
     __ehvec_ctor(this+0x08, 0xd8, 2,
-                 &C2DAnimation::ctor,            // FUN_004acdd0 — also dtor for SEH unwind
-                 &C2DAnimation::scalar_dtor);    // FUN_004ace40 — full dtor
+                 &C2DAnimation::ctor,            // anim2d_ctor@0x4acdd0 — also dtor for SEH unwind
+                 &C2DAnimation::scalar_dtor);    // anim2d_dtor@0x4ace40 — full dtor
     *this = &CScreenList::vtable;                // 0x00670ca4
     this[0x86] = this[0x87] = this[0x88] = this[0x89] = 0;  // zero +0x218..+0x224
-    FUN_004b8880();                              // post-init (TBD)
+    ui_screen_list_reset@0x4b8880();                              // post-init (TBD)
 }
 ```
 
-`C2DAnimation` ctor at `FUN_004acdd0` (the variant `__ehvec_ctor` uses):
+`C2DAnimation` ctor at `anim2d_ctor@0x4acdd0` (the variant `__ehvec_ctor` uses):
 
 ```c
 void C2DAnimation::ctor(this) {
-    CRuntimeClass_register("C2DAnimation");      // FUN_004b15f0(s_C2DAnimation_006bb3d8)
-    FUN_004c5d50();                               // base ctor (TBD what)
+    CRuntimeClass_register("C2DAnimation");      // ui_view_ctor_2@0x4b15f0(s_C2DAnimation_006bb3d8)
+    motion2d_ctor@0x4c5d50();                               // base ctor (TBD what)
     *this = &C2DAnimation::vtable;               // 0x006702f0
     this[0x25] = 0;                              // +0x94 = frame_count = 0
-    FUN_004acea0();                              // shared reset/clear (frees per-frame arrays)
+    0x4acea0();                              // shared reset/clear (frees per-frame arrays)
 }
 ```
 
-`C2DAnimation` shared reset/clear at `FUN_004acea0` — touches the per-
+`C2DAnimation` shared reset/clear at `0x4acea0` — touches the per-
 frame arrays at `+0x98..+0xa4` (4 parallel arrays per frame) and resets
 `+0x94`, `+0xd4`.  Implies the class wraps a 4-channel-per-frame
 animation: think `(texture, mask, sprite, ?) × frame_count`.
@@ -465,7 +465,7 @@ frame:
 All three: `frame_count = 1`, `channel_count[0] = 1`, single
 channel per frame — no animation, just static blits.  The blit
 positions in scene-local coords are all `(0, 0)`; the per-frame
-draw call `FUN_004ad540(this, dx, dy, …)` translates those by
+draw call `anim2d_draw@0x4ad540(this, dx, dy, …)` translates those by
 `(mouse_x, mouse_y)` for the cursor scenes and `(0, 0)` for the
 BG.
 
@@ -486,13 +486,13 @@ keys + scene-local rects shown above.  See
 #### Live C2DAnimation population (2026-05-25)
 
 `tools/analyze/c2danim_init_trace.py` (hooks vtable[0x08] =
-`FUN_004acf90` + the reset) and `c2danim_draw_trace.py` (hooks
-vtable[0x27] = `FUN_004ad540`) together pin the population/draw
+`anim2d_load@0x4acf90` + the reset) and `c2danim_draw_trace.py` (hooks
+vtable[0x27] = `anim2d_draw@0x4ad540`) together pin the population/draw
 shape:
 
 - **396 external C2DAnimation instances** get created in a single
   burst at +1050..+1057 ms post-spawn.  All come through
-  `FUN_004acf90`, called from a recurring helper at `0x4c6f4c` with
+  `anim2d_load@0x4acf90`, called from a recurring helper at `0x4c6f4c` with
   `(ini_ctx_ptr, section_idx)` args.  Each instance ends with
   `frame_count=1` and a 4-pointer channel set (`+0x98..+0xa4`).
   These are NOT CMainFrame scenes — they're per-widget animations
@@ -503,31 +503,31 @@ shape:
   (frame_count=1, ch_key_a non-NULL) by the time frame 1 ticks —
   the populate happens between agent attach and main_loop's first
   iteration.
-- **scene[0]/scene[1] DO populate via FUN_004acf90** — the prior claim
-  here ("scene[0]'s population path is NOT via FUN_004acf90") was a
+- **scene[0]/scene[1] DO populate via anim2d_load@0x4acf90** — the prior claim
+  here ("scene[0]'s population path is NOT via anim2d_load@0x4acf90") was a
   trace-coverage artefact.  Resolved 2026-05-26 by
   `tools/analyze/scene0_writer_probe.py`, which adds three orthogonal
-  probes (FUN_004b8940 onEnter/onLeave snapshot, raw unfiltered
-  FUN_004acf90 hook, and a 1 ms-poll on `scene[0]+0x98`).  Live
+  probes (ui_screen_list_load_cursors@0x4b8940 onEnter/onLeave snapshot, raw unfiltered
+  anim2d_load@0x4acf90 hook, and a 1 ms-poll on `scene[0]+0x98`).  Live
   results from a fresh spawn:
 
   ```
-  +1   ms  FUN_004acdd0(this=scene[0])  caller=0x639eda  (CRT _initterm)
-  +1   ms  FUN_004acdd0(this=scene[1])  caller=0x639eda
-  +550 ms  FUN_004b8940 ENTRY:  scene[0] frame_count=0, ch_key_a=NULL
-  +550 ms  FUN_004acf90(this=scene[0])  caller=0x4b89b0  ← writer
-  +550 ms  FUN_004acf90(this=scene[1])  caller=0x4b89b0
+  +1   ms  anim2d_ctor@0x4acdd0(this=scene[0])  caller=0x639eda  (CRT _initterm)
+  +1   ms  anim2d_ctor@0x4acdd0(this=scene[1])  caller=0x639eda
+  +550 ms  ui_screen_list_load_cursors@0x4b8940 ENTRY:  scene[0] frame_count=0, ch_key_a=NULL
+  +550 ms  anim2d_load@0x4acf90(this=scene[0])  caller=0x4b89b0  ← writer
+  +550 ms  anim2d_load@0x4acf90(this=scene[1])  caller=0x4b89b0
   +552 ms  scene[0]+0x98 transitions 0 → 0x2ae9738
-  +550 ms  FUN_004b8940 LEAVE:  scene[0] frame_count=1, ch_key_a=non-NULL
+  +550 ms  ui_screen_list_load_cursors@0x4b8940 LEAVE:  scene[0] frame_count=1, ch_key_a=non-NULL
   ```
 
-  The caller `0x4b89b0` is inside FUN_004b8940's per-scene loop —
+  The caller `0x4b89b0` is inside ui_screen_list_load_cursors@0x4b8940's per-scene loop —
   the static call site at `0x4b89ad` (`call dword [eax+8]` =
   `scene->vtable[2]`) advances esi by 0xc and edi by 0xd8 to walk
-  scene[0] → scene[1].  vtable[2] is the **same** `FUN_004acf90`
+  scene[0] → scene[1].  vtable[2] is the **same** `anim2d_load@0x4acf90`
   used by the 396 external widgets; the previous trace
   (`c2danim_init_trace.py`) missed the two early fires probably
-  because its agent attach raced FUN_004b8940 or its filter
+  because its agent attach raced ui_screen_list_load_cursors@0x4b8940 or its filter
   silently dropped them.  **The drop-in can therefore reuse the
   standard INI-loader path** for scene[0]/[1] if it ever wants
   engine-faithful scene state; nothing special about these two
@@ -536,22 +536,22 @@ shape:
 ### C2DAnimation vtable map (vtable @ 0x006702f0)
 
 Read live via `scene_vtable_survey.py`.  Slots called from
-`FUN_004b8a40` (main loop) or known per-frame:
+`main_loop_body@0x4b8a40` (main loop) or known per-frame:
 
 | slot | byte off | VA          | role                                                           |
 |------|----------|-------------|----------------------------------------------------------------|
-|   0  | `+0x00`  | `0x004adc50` | scalar-deleting destructor (calls FUN_004ace40 + conditional delete) |
+|   0  | `+0x00`  | `0x004adc50` | scalar-deleting destructor (calls anim2d_dtor@0x4ace40 + conditional delete) |
 |   1  | `+0x04`  | `0x004adc20` | vector-deleting destructor                                     |
-|   2  | `+0x08`  | `0x004acf90` | **init** (called by FUN_004b8940) — INI loader for the 4-channel × frame_count arrays; parses `Count`, `TimerCount`, `Timers`, `TimerIDs`, plus per-frame `%d %d %d %d %d %d %d %d` (8 ints) |
-|  0x10| `+0x40`  | (vt accessor)| **extent getter** (returns RECT-ish into out-arg; used by FUN_004b1980) |
-|  0x11| `+0x44`  | (vt accessor)| ? (read by FUN_004b1b10)                                       |
-|  0x12| `+0x48`  | (vt accessor)| ? (read by FUN_004b1b10)                                       |
-|  0x18| `+0x60`  | (vt accessor)| **origin getter** (returns (x,y) into out-arg; used by FUN_004b1980 and FUN_004ad540) |
-|  0x27| `+0x9c`  | `0x004ad540` | **per-frame DRAW method** (the real one) — was previously mislabeled "cursor-position update".  Gated by `this+0x98 != 0` (textures loaded), `frame_count > 0`, and `vtable[0x32](this)` predicate.  Runs the same FPU timing math as vtable[0x28] to compute new_frame, then calls `FUN_004ad680(new_frame, color/state, dx, dy)` — the actual blit loop.  Called at end of `FUN_004b8a40` main body, after vtable[0x28] for every active scene. |
-|  0x28| `+0xa0`  | `0x004adc70` | **per-frame clip-push + tick** — advances animation clock, fires `vtable[0x35]` when frame index changes, then `FUN_004b1980` to push the scene's clip rect onto the active clipper via `sgl_AddClipRect_r`.  Does NOT touch pixels. |
-|  0x32| `+0xc8`  | (vt predicate)| **is-renderable predicate** (gates FUN_004ad540 — early-exits the draw when this returns 0) |
+|   2  | `+0x08`  | `0x004acf90` | **init** (called by ui_screen_list_load_cursors@0x4b8940) — INI loader for the 4-channel × frame_count arrays; parses `Count`, `TimerCount`, `Timers`, `TimerIDs`, plus per-frame `%d %d %d %d %d %d %d %d` (8 ints) |
+|  0x10| `+0x40`  | (vt accessor)| **extent getter** (returns RECT-ish into out-arg; used by ui_view_add_clip@0x4b1980) |
+|  0x11| `+0x44`  | (vt accessor)| ? (read by ui_view_invalidate@0x4b1b10)                                       |
+|  0x12| `+0x48`  | (vt accessor)| ? (read by ui_view_invalidate@0x4b1b10)                                       |
+|  0x18| `+0x60`  | (vt accessor)| **origin getter** (returns (x,y) into out-arg; used by ui_view_add_clip@0x4b1980 and anim2d_draw@0x4ad540) |
+|  0x27| `+0x9c`  | `0x004ad540` | **per-frame DRAW method** (the real one) — was previously mislabeled "cursor-position update".  Gated by `this+0x98 != 0` (textures loaded), `frame_count > 0`, and `vtable[0x32](this)` predicate.  Runs the same FPU timing math as vtable[0x28] to compute new_frame, then calls `anim2d_draw_frame@0x4ad680(new_frame, color/state, dx, dy)` — the actual blit loop.  Called at end of `main_loop_body@0x4b8a40` main body, after vtable[0x28] for every active scene. |
+|  0x28| `+0xa0`  | `0x004adc70` | **per-frame clip-push + tick** — advances animation clock, fires `vtable[0x35]` when frame index changes, then `ui_view_add_clip@0x4b1980` to push the scene's clip rect onto the active clipper via `sgl_AddClipRect_r`.  Does NOT touch pixels. |
+|  0x32| `+0xc8`  | (vt predicate)| **is-renderable predicate** (gates anim2d_draw@0x4ad540 — early-exits the draw when this returns 0) |
 |  0x35| `+0xd4`  | `0x004b1b10` | **animation-tick re-bake** — collects `vtable[0x11]`/`[0x12]`, packs into `(0, 0, val_11, val_12)`, dispatches `vtable[0x36]` |
-|  0x36| `+0xd8`  | `0x004b1ad0` | **sub-rect propagator** — copies the 16-byte caller arg into `this+0x4c..+0x58` (the sub-rect read by FUN_004b1980), then if `this+0x5c` is a non-null child pointer, tail-calls `child->vtable[0x36](child, arg)` — pushes the rect DOWN the scene tree |
+|  0x36| `+0xd8`  | `0x004b1ad0` | **sub-rect propagator** — copies the 16-byte caller arg into `this+0x4c..+0x58` (the sub-rect read by ui_view_add_clip@0x4b1980), then if `this+0x5c` is a non-null child pointer, tail-calls `child->vtable[0x36](child, arg)` — pushes the rect DOWN the scene tree |
 |  0x37| `+0xdc`  | `0x004b1ba0` | **per-frame post-draw** — 11-byte trampoline that calls `vtable[0x38](0)`.  Called at end of main body alongside vtable[0x27]. |
 |  0x38| `+0xe0`  | (downstream)| **post-draw apply** (called from vtable[0x37])                  |
 |  0x37| `+0xdc`  | `0x004b1ba0` | **cursor finish** (called per frame after CursorDraw)         |
@@ -570,25 +570,25 @@ siblings of a common base class, or CScreenList inherits the same
 shape).  The actual slots differ — e.g. CScreenList::slot[0] is
 `0x004b97c0`, not `0x004adc50`.  Surveying CScreenList's per-frame
 methods is the next step if we want to understand the scene-table
-dispatch in `FUN_004b8940`.
+dispatch in `ui_screen_list_load_cursors@0x4b8940`.
 
-### vtable[0x28] internals — `FUN_004adc70` (per-frame draw orchestrator)
+### vtable[0x28] internals — `anim2d_add_clip@0x4adc70` (per-frame draw orchestrator)
 
 Read from r2 disasm (not in `all.c` — the cached export pre-dates the
 Ghidra round-trip; re-run `ExportDecompiledC` to pick it up).  This
 slot does NOT touch pixels itself; it advances the animation clock,
 fires `vtable[0x35]` when the frame index changes, then dispatches
-into `FUN_004b1980` (the actual draw).
+into `ui_view_add_clip@0x4b1980` (the actual draw).
 
 Layout assumed for `this+0xa8` = embedded "timing/state" subobject
-(seen in `FUN_004c6000` / `FUN_004c67c0` / `FUN_004c67a0`):
+(seen in `motion2d_get@0x4c6000` / `motion2d_get_length@0x4c67c0` / `motion2d_is_running@0x4c67a0`):
 
 ```
 +0x04  ptr/flag  non-zero ⇒ initialised
-+0x08  int       total_ticks (returned by FUN_004c67c0 — 1-instruction getter)
++0x08  int       total_ticks (returned by motion2d_get_length@0x4c67c0 — 1-instruction getter)
 +0x10  int       state, -1 ⇒ "done"
 +0x14  float     duration / threshold
-+0x20  byte      mode flag (drives FUN_004c6000 branch)
++0x20  byte      mode flag (drives motion2d_get@0x4c6000 branch)
 ```
 
 Algorithm (`__thiscall fastcall`, signature `(this, RECT* clip_rect)`,
@@ -603,17 +603,17 @@ void C2DAnimation::vtable_0x28(C2DAnimation* this, RECT* clip_rect) {
     } else {
         int64_t ticks_lo_hi;                                    // local_8/local_c
         int     duration;                                       // local_10 (out)
-        FUN_004c6000(&this->timing /* +0xa8 */,
+        motion2d_get@0x4c6000(&this->timing /* +0xa8 */,
                      (int*)&ticks_lo_hi, &duration);            // advance clock
-        int total = FUN_004c67c0(&this->timing);                // = timing[+0x08]
+        int total = motion2d_get_length@0x4c67c0(&this->timing);                // = timing[+0x08]
         if (total == 0) total = 1;
 
         float scaled = (float)(int)ticks_lo_hi
                      * (float)this->frame_count
                      / (float)total;
-        new_frame = (int)scaled;                                // FUN_00639c28 = MSVC __ftol
+        new_frame = (int)scaled;                                // 0x639c28 = MSVC __ftol
 
-        if (FUN_004c67a0(&this->timing)) {                      // predicate (mode flag set?)
+        if (motion2d_is_running@0x4c67a0(&this->timing)) {                      // predicate (mode flag set?)
             if ((float)duration > *(float*)0x0066bc84) {        // global threshold
                 new_frame--;                                    // back off one frame
             }
@@ -621,25 +621,25 @@ void C2DAnimation::vtable_0x28(C2DAnimation* this, RECT* clip_rect) {
     }
 
     if (new_frame != this->current_frame /* +0xd4 */) {
-        this->vtable[0x35](this);                               // FUN_004b1b10
+        this->vtable[0x35](this);                               // ui_view_invalidate@0x4b1b10
     }
-    FUN_004b1980(this, clip_rect);                              // actual draw
+    ui_view_add_clip@0x4b1980(this, clip_rect);                              // actual draw
 }
 ```
 
 Notes:
-- `FUN_00639c28` is the standard MSVC `__ftol` helper (float → int
+- `0x639c28` is the standard MSVC `__ftol` helper (float → int
   truncation).  Body lives inside CRT helpers.
 - `*(float*)0x0066bc84` is a `.rdata` const — not yet identified, but
   almost certainly a fractional "we're past 90 % of the frame" cutoff
   used to bias the new_frame value into the previous slot when very
   close to the boundary.
 - `new_frame` is never written back to `this+0xd4`; the write happens
-  inside `vtable[0x35]` (= `FUN_004b1b10`).  That function reloads
+  inside `vtable[0x35]` (= `ui_view_invalidate@0x4b1b10`).  That function reloads
   `vtable[17]` / `vtable[18]` (accessors), zeros two slots, then
   dispatches `vtable[0x36]` with the 16-byte local.
 
-### vtable[0x35] / `FUN_004b1b10` — animation tick re-bake
+### vtable[0x35] / `ui_view_invalidate@0x4b1b10` — animation tick re-bake
 
 ```c
 void C2DAnimation::vtable_0x35(C2DAnimation* this) {
@@ -654,14 +654,14 @@ This is where the C2DAnimation rebakes its draw-time state when the
 frame index changes — collecting "current state" from accessors and
 handing them to the higher-up slot 0x36.  Not yet traced past this.
 
-### `FUN_004b1980` — scene clip-rect push (NOT actual draw)
+### `ui_view_add_clip@0x4b1980` — scene clip-rect push (NOT actual draw)
 
 Computes the final clip RECT (scene origin + caller's clip rect,
 optionally clamped by the scene's stored sub-rect at `+0x4c..+0x58`),
-then dispatches via the global function pointer `_DAT_006daa8c`
-through the 6-byte trampoline `FUN_004bb140` (`jmp dword [0x006daa8c]`).
+then dispatches via the global function pointer `g_imp_sgl_add_clip_rect_r@0x6daa8c`
+through the 6-byte trampoline `sgl_add_clip_rect_r@0x4bb140` (`jmp dword [0x006daa8c]`).
 
-**`_DAT_006daa8c` resolves to `sgl_AddClipRect_r`** — confirmed via
+**`g_imp_sgl_add_clip_rect_r@0x6daa8c` resolves to `sgl_AddClipRect_r`** — confirmed via
 byte-search: the string `"sgl_AddClipRect_r"` lives at `0x006bc5bc`
 directly after a binding-table entry at `0x006bc5b8` that holds
 `0x006daa8c` (the destination slot).  This is the same
@@ -669,7 +669,7 @@ string→pointer-slot deferred-binding table the engine uses for the
 whole sgl API surface (ddraw_Dll.dll loaded at startup, table walked,
 `GetProcAddress` per entry).
 
-So `FUN_004b1980` is **not the per-frame renderer** — it pushes the
+So `ui_view_add_clip@0x4b1980` is **not the per-frame renderer** — it pushes the
 scene's bounding rect onto the active clipper's clip stack.  The
 existing `docs/findings/ddraw-dll.md` note that retail doesn't call
 `sgl_AddClipRect_4i` per frame is consistent: retail uses the `_r`
@@ -678,14 +678,14 @@ resolve to the same SGL implementation internally with thunked arg
 shapes.
 
 This means the **actual pixel-touching for a C2DAnimation frame
-happens elsewhere** — not in the vtable[0x28] → FUN_004b1980 chain.
+happens elsewhere** — not in the vtable[0x28] → ui_view_add_clip@0x4b1980 chain.
 Candidate locations:
-1. Inside `vtable[0x35]` / `FUN_004b1b10` (only fires when frame
+1. Inside `vtable[0x35]` / `ui_view_invalidate@0x4b1b10` (only fires when frame
    index changes; would mean blits are pulled forward to that tick).
 2. Inside `vtable[0x36]` (downstream of `[0x35]`, takes the cached
    `vtable[0x11]/[0x12]` outputs).
 3. Inside another per-frame slot on the active scene that we haven't
-   yet observed being called from `FUN_004b8a40` (the main loop
+   yet observed being called from `main_loop_body@0x4b8a40` (the main loop
    dispatch we surveyed last session).
 
 This rewrites the "drop-in seam" picture: hooking `[0x006daa8c]` only
@@ -693,7 +693,7 @@ intercepts clip-rect pushes, not draws.  We still need to find the
 actual draw seam.
 
 ```c
-void C2DAnimation::FUN_004b1980(C2DAnimation* this, RECT* clip_rect) {
+void C2DAnimation::ui_view_add_clip@0x4b1980(C2DAnimation* this, RECT* clip_rect) {
     int   local_pos[2];       // filled by vtable[0x18](this, &local_pos)
     RECT  local_size_rect;    // filled by vtable[0x10](this, &local_size_rect)
     RECT  out;
@@ -718,27 +718,27 @@ void C2DAnimation::FUN_004b1980(C2DAnimation* this, RECT* clip_rect) {
             out.bottom += clip_rect->top  + local_pos[1] + 1;
         }
     }
-    FUN_004bb140(&out);   // 6-byte trampoline: call dword [0x006daa8c]
+    sgl_add_clip_rect_r@0x4bb140(&out);   // 6-byte trampoline: call dword [0x006daa8c]
 }
 ```
 
-`_DAT_006daa8c` is a writable function pointer in `.data`, zero in the
+`g_imp_sgl_add_clip_rect_r@0x6daa8c` is a writable function pointer in `.data`, zero in the
 static image — filled in at runtime by whoever owns the render
 backend (almost certainly during `SglScreen::Init` / surface
 creation, since this is the seam by which sgl draws get dispatched).
 That's the **drop-in seam** for our renderer: replace the pointer at
-`0x006daa8c` and every `FUN_004b1980` call routes through us with a
+`0x006daa8c` and every `ui_view_add_clip@0x4b1980` call routes through us with a
 final clipped RECT.
 
-### vtable[0x27] → `FUN_004ad540` (per-frame DRAW) and `FUN_004ad680` (blit loop)
+### vtable[0x27] → `anim2d_draw@0x4ad540` (per-frame DRAW) and `anim2d_draw_frame@0x4ad680` (blit loop)
 
 This is the actual pixel-touching path.  Found by xref-trace from
-"who reads `this+0x98..0xa4`?" — `FUN_004ad680` does, with the
+"who reads `this+0x98..0xa4`?" — `anim2d_draw_frame@0x4ad680` does, with the
 double-indexed pattern `*(int*)(*(int*)(this+0xa4) + frame_idx*4)`
 that proves the arrays-of-arrays layout, and its single call site
-is from inside `FUN_004ad540` at 0x004ad662.
+is from inside `anim2d_draw@0x4ad540` at 0x004ad662.
 
-`FUN_004ad540` (the vtable[0x27] entry point, 305 bytes) — guards:
+`anim2d_draw@0x4ad540` (the vtable[0x27] entry point, 305 bytes) — guards:
 
 ```c
 void C2DAnimation::vtable_0x27(C2DAnimation* this, int dx, int dy /*, …*/) {
@@ -752,26 +752,26 @@ void C2DAnimation::vtable_0x27(C2DAnimation* this, int dx, int dy /*, …*/) {
     /* … same FPU timing math as vtable[0x28] …
        compute new_frame from timing subobject at +0xa8 … */
 
-    FUN_004ad680(this, new_frame, color_or_state, dx + origin[0], dy + origin[1]);
+    anim2d_draw_frame@0x4ad680(this, new_frame, color_or_state, dx + origin[0], dy + origin[1]);
 }
 ```
 
-`FUN_004ad680` (522 bytes) — the inner blit loop, walks
+`anim2d_draw_frame@0x4ad680` (522 bytes) — the inner blit loop, walks
 `channel_count[frame_idx]` channels from the 4 parallel arrays:
 
 ```c
-void FUN_004ad680(C2DAnimation* this, int frame_idx, int color_state,
+void anim2d_draw_frame@0x4ad680(C2DAnimation* this, int frame_idx, int color_state,
                   int dx, int dy) {
     if (this->frame_count == 0) return;
 
-    int saved_dst   = sgl_SetRenderDest(color_state);           // FUN_004bb9b0
-    int saved_color = sgl_SetConstantColor(-1);                 // FUN_004bb870
+    int saved_dst   = sgl_SetRenderDest(color_state);           // sgl_set_render_dest@0x4bb9b0
+    int saved_color = sgl_SetConstantColor(-1);                 // sgl_set_constant_color@0x4bb870
     int channel = 0;
     int byte_off = 0;
     while (channel < this->channel_count[frame_idx]) {
         int   handle;
         char  meta[16];
-        int   ok = FUN_004b3d50(
+        int   ok = texture_cache_get_picture@0x4b3d50(
             this->key_a[frame_idx][channel],   // +0x98 — first key
             this->key_b[frame_idx][channel],   // +0x9c — second key
             &handle, &meta);                   // out: tex handle + UV meta
@@ -780,26 +780,26 @@ void FUN_004ad680(C2DAnimation* this, int frame_idx, int color_state,
         if (handle == 0) {
             // Texture lookup MISSED — draw a debug-outline RECT in two
             // colors via 4 line draws (4× sgl_SetConstantColor +
-            // FUN_004bd680 line-draw).  Useful tell: if you see colored
+            // draw_line@0x4bd680 line-draw).  Useful tell: if you see colored
             // outline rectangles on screen where art should be, the
             // texture name lookup is failing.
-            int saved_clip = FUN_004bb7a0(1);
+            int saved_clip = sgl_set_blend_mode@0x4bb7a0(1);
             int x1 = rect[0] + dx, y1 = rect[1] + dy;
             int x2 = rect[0] + dx + rect[2] - 1;
             int y2 = rect[1] + dy + rect[3] - 1;
             sgl_SetConstantColor(*0x006dcd0c);
-            FUN_004bd680(x1, y1, x1, y2);       // left edge
+            draw_line@0x4bd680(x1, y1, x1, y2);       // left edge
             sgl_SetConstantColor(*0x006dcd10);
-            FUN_004bd680(x2, y1, x2, y2);       // right edge
+            draw_line@0x4bd680(x2, y1, x2, y2);       // right edge
             sgl_SetConstantColor(*0x006dcd0c);
-            FUN_004bd680(x1, y1, x2, y1);       // top edge
+            draw_line@0x4bd680(x1, y1, x2, y1);       // top edge
             sgl_SetConstantColor(*0x006dcd10);
-            FUN_004bd680(x1, y2, x2, y2);       // bottom edge
-            FUN_004bb7a0(saved_clip);
+            draw_line@0x4bd680(x1, y2, x2, y2);       // bottom edge
+            sgl_set_blend_mode@0x4bb7a0(saved_clip);
         } else {
             /* texture found — set source, blit RECT via DrawBitmapRect */
-            sgl_SetRenderSource(handle);                       // FUN_004bb9c0
-            sgl_DrawBitmapRect(meta[0], meta[1],               // FUN_004bb330
+            sgl_SetRenderSource(handle);                       // sgl_set_render_source@0x4bb9c0
+            sgl_DrawBitmapRect(meta[0], meta[1],               // sgl_draw_bitmap_rect@0x4bb330
                                rect[0] + dx, rect[1] + dy,
                                rect[2], rect[3]);
         }
@@ -826,7 +826,7 @@ SGL trampolines confirmed via binding-table byte-search:
 ### External BG C2DAnimation (`0x006cc5d0`) — dispatch chain
 
 Resolved 2026-05-26 by `tools/analyze/bg_caller_trace.py` (a Frida
-agent that hooks both `FUN_004ad540` filtered to `this == BG_VA` and
+agent that hooks both `anim2d_draw@0x4ad540` filtered to `this == BG_VA` and
 `fcn.0042f280` unconditionally).  Falsifies the earlier
 "fires once per ~60 frames" hypothesis — the dispatcher fires every
 frame; the *draw* is gated inside the dispatcher by an "is-renderable"
@@ -835,16 +835,16 @@ predicate so most frames it's a no-op.
 The full upstream stack:
 
 ```
-main_loop_body  (FUN_004b8a40, retail's frame body)
+main_loop_body  (main_loop_body@0x4b8a40, retail's frame body)
   ├─ iterates view linked-list at [scene_iterator + 0x8]
   └─ per view: call view->vtable[0x26]    (offset 0x98)
       vtable[0x26] @ 0x4b57b0  =  JMP 0x4b18c0  (one-byte tail-call thunk)
         └─ call view->vtable[0x27]        (offset 0x9c)
             vtable[0x27] @ 0x42f280  (= the parent's draw method)
               ├─ if (view->vtable[0x32]() == 0) early-exit       ← is-renderable predicate
-              ├─ if (FUN_004bb7c0(rect) == 0) early-exit         ← AddClipRect_r-like check
+              ├─ if (sgl_is_rect_in_clipping_region@0x4bb7c0(rect) == 0) early-exit         ← AddClipRect_r-like check
               └─ call embedded_C2DAnimation->vtable[0x27]        ← the actual BG draw
-                  = FUN_004ad540 with this == 0x006cc5d0
+                  = anim2d_draw@0x4ad540 with this == 0x006cc5d0
 ```
 
 The class layout uncovered by the chain:
@@ -853,7 +853,7 @@ The class layout uncovered by the chain:
 |-------------------|-------------------------------------------------|
 | `0x006cc3f0`      | **outer class instance** (global, ctor at `0x00463180`) — vtable `0x66e3c0`                              |
 | `0x006cc3f0 + 0x44 = 0x006cc434` | **inner view sub-object** (BG-parent) — vtable `0x66ccf8` |
-| `0x006cc434 + 0x19c = 0x006cc5d0` | **C2DAnimation** (the BG itself), via `FUN_004acdd0` ctor |
+| `0x006cc434 + 0x19c = 0x006cc5d0` | **C2DAnimation** (the BG itself), via `anim2d_ctor@0x4acdd0` ctor |
 
 The inner view's class has vtable @ `0x66ccf8` (slot 0x27 =
 `fcn.0042f280`).  This vtable shape (slot 0x26 = view-iterator wrapper,
@@ -863,8 +863,8 @@ panel" base class — a UI-region wrapper that owns a single
 C2DAnimation and decides per-frame whether to paint it.
 
 Per-frame cadence in the 20-frame trace: **`fcn.0042f280` fires every
-frame** (19/19), but the inner C2DAnimation's `FUN_004ad540` fires
-only when both `vtable[0x32]` AND `FUN_004bb7c0(rect)` return non-zero.
+frame** (19/19), but the inner C2DAnimation's `anim2d_draw@0x4ad540` fires
+only when both `vtable[0x32]` AND `sgl_is_rect_in_clipping_region@0x4bb7c0(rect)` return non-zero.
 The 60-frame-spacing claim was an early sampling artifact — the
 predicate's `0` result during early frames simply suppressed the draw,
 not the dispatcher.
@@ -879,31 +879,31 @@ C2DAnimation, vtable[0x32] gate.
 
 ### Resolved per-frame call chain for one C2DAnimation
 
-Main loop body (`FUN_004b8a40`) per active scene:
+Main loop body (`main_loop_body@0x4b8a40`) per active scene:
 
 1. `active_scene->vtable[0x28](clip_rect)` →
-   `FUN_004adc70`: advance clock, maybe `vtable[0x35]→[0x36]`
-   re-bake, then `FUN_004b1980` → `sgl_AddClipRect_r(scene_rect)`.
+   `anim2d_add_clip@0x4adc70`: advance clock, maybe `vtable[0x35]→[0x36]`
+   re-bake, then `ui_view_add_clip@0x4b1980` → `sgl_AddClipRect_r(scene_rect)`.
    **No pixels.**
 2. (later in body, "draw phase") `active_scene->vtable[0x27](dx, dy)` →
-   `FUN_004ad540`: same timing math, then `FUN_004ad680(frame_idx,
+   `anim2d_draw@0x4ad540`: same timing math, then `anim2d_draw_frame@0x4ad680(frame_idx,
    color, dx, dy)` → `sgl_DrawBitmapRect` per channel.  **The
    actual draw.**
-3. `active_scene->vtable[0x37]()` → `FUN_004b1ba0` →
+3. `active_scene->vtable[0x37]()` → `ui_view_post_draw@0x4b1ba0` →
    `vtable[0x38](0)` — post-draw apply.
 
-`FUN_004b3d50` is a 115-byte lookup whose `this` is the **texture cache
+`texture_cache_get_picture@0x4b3d50` is a 115-byte lookup whose `this` is the **texture cache
 singleton at static VA `0x006da820`** — hardcoded as `mov ecx, 0x6da820`
-at the FUN_004ad680 call site (0x004ad712).  No pointer indirection,
+at the anim2d_draw_frame@0x4ad680 call site (0x004ad712).  No pointer indirection,
 no vtable, no field load: the cache lives at a known global address
 and every caller bakes the literal into its prologue.
 
-The cache class is reusable — `FUN_004b3dd0` (the simpler
+The cache class is reusable — `texture_cache_find@0x4b3dd0` (the simpler
 `find_by_key_a → Entry*` variant) has **263 callers** total, of which
 only 121 use `mov ecx, 0x6da820`.  The remaining 142 are sibling
 caches at other VAs (not yet enumerated; probably font/sound/string
-caches with the same shape).  `FUN_004b3d50` itself, however, has
-exactly **one caller** (FUN_004ad680) — it's the only place that
+caches with the same shape).  `texture_cache_get_picture@0x4b3d50` itself, however, has
+exactly **one caller** (anim2d_draw_frame@0x4ad680) — it's the only place that
 needs the dual-key (key_a, key_b) → (handle, 16-byte meta) lookup.
 
 #### Texture-cache class layout (instance at 0x006da820)
@@ -929,8 +929,8 @@ loaded".  Not confirmed yet — see open questions.
 
 ```
 Entry:
-  +0x00  vtable          // FUN_004b39e0 calls entry->vtable[0](1) on free
-  +0x04  texture_ptr     // assigned to *out_handle by FUN_004b3d50; null = miss
+  +0x00  vtable          // texture_cache_clear@0x4b39e0 calls entry->vtable[0](1) on free
+  +0x04  texture_ptr     // assigned to *out_handle by texture_cache_get_picture@0x4b3d50; null = miss
   +0x0c  meta_array[]    // base of 16-byte meta blocks (indexed by key_b)
   +0x14  sub_count       // bound for key_b
 ```
@@ -976,9 +976,9 @@ captured by `tools/analyze/cache_count_poll.py`):
 
 ```
 +   3ms  InitInstance.enter        count=0
-+ 599ms  FUN_004b8940.enter        count=0
-+ 605ms  FUN_004b8940.leave        count=2     ← first 2 entries land here
-+ 605ms  FUN_004bf110.leave        count=2
++ 599ms  ui_screen_list_load_cursors@0x4b8940.enter        count=0
++ 605ms  ui_screen_list_load_cursors@0x4b8940.leave        count=2     ← first 2 entries land here
++ 605ms  ini_set_caching@0x4bf110.leave        count=2
 + 605ms  InitInstance.leave        count=2
 + 663ms  COUNT_CHANGE              2  -> 28    ← post-InitInstance bursts begin
 + 668ms  COUNT_CHANGE              28 -> 105
@@ -988,7 +988,7 @@ captured by `tools/analyze/cache_count_poll.py`):
 + 688ms  main_loop.first           count=162
 ```
 
-Phase 1 (`FUN_004b8940`, "load standard settings"): adds 2 entries.
+Phase 1 (`ui_screen_list_load_cursors@0x4b8940`, "load standard settings"): adds 2 entries.
 Likely the cursor + system sprites (keys 15000, 15001).
 
 Phase 2: 160 entries land in five ~5ms bursts during the gap between
@@ -998,33 +998,33 @@ dispatch that processes the WM_CREATE/WM_PAINT/WM_INITDIALOG cascade
 for the main window before the idle handler turns over.
 
 **Insert path resolved (2026-05-25):** the cache is fed indirectly via
-`FUN_004bca00(filename, mode)` — the engine wrapper around
+`load_memory_texture@0x4bca00(filename, mode)` — the engine wrapper around
 `sgl_LoadMemoryTexture`.  Each call loads a single texture (or atlas
 .tga with embedded sub-frame meta) and returns a texture pointer; that
 exact pointer surfaces verbatim as the Entry's `texture_ptr` field.
 Confirmed by `tools/analyze/tex_load_trace.py`: of the 168
-`FUN_004bca00` calls during the 83ms fill window, 162 return values
+`load_memory_texture@0x4bca00` calls during the 83ms fill window, 162 return values
 land 1:1 in cache entries; the remaining 6 are the font .aim files
 (consumed by `sgl_MemoryFont_Create*` instead of the cache).
 
 The Entry struct itself must still be allocated and wired up by some
 code that holds the key and the meta layout — likely a thin allocator
-in the layer between FUN_004bca00 and a separate Entry-builder that
+in the layer between load_memory_texture@0x4bca00 and a separate Entry-builder that
 parses an out-of-band manifest (the 5-burst timing suggests 5
 manifest files).  Tracing that builder is no longer gating: with the
 filename map in hand the drop-in can populate its own cache shape
 however it likes.
 
 **Entry-builder resolved (2026-05-26):** the primary-insert allocator
-is `FUN_004b3c30` (formerly unrenamed in the decompile dump).  Found
-by `tools/analyze/cache_entry_builder.py`: hooks `FUN_0064f7b9`
+is `texture_cache_get_or_load@0x4b3c30` (formerly unrenamed in the decompile dump).  Found
+by `tools/analyze/cache_entry_builder.py`: hooks `0x64f7b9`
 (operator new) plus a 1 ms poll on the cache's `entries[]` array.
 Cross-references every new entry pointer against recent
 operator-new returns — 161 of 162 entries match `op_new(0x2c)` from
-caller VA `0x004b3c73` (= inside FUN_004b3c30 at offset 0x43).
+caller VA `0x004b3c73` (= inside texture_cache_get_or_load@0x4b3c30 at offset 0x43).
 
 ```c
-// FUN_004b3c30  @ 0x004b3c30  (282 bytes) — texture-cache primary insert
+// texture_cache_get_or_load@0x4b3c30  @ 0x004b3c30  (282 bytes) — texture-cache primary insert
 // __thiscall: ECX = cache@0x006da820, arg_20h = key_a, arg_24h = extra
 char insert_or_find(Cache *this, int key_a, ... extra) {
     int  count = this[+0x10];                  // primary count
@@ -1043,19 +1043,19 @@ char insert_or_find(Cache *this, int key_a, ... extra) {
 }
 ```
 
-`Entry::ctor` (`FUN_004b2cc0`, 118 bytes) sets the well-known
-`0x00670b28` vtable.  `Entry::load` (`FUN_004b2de0`) is the function
-that calls `FUN_004bca00 → sgl_LoadMemoryTexture` and populates
+`Entry::ctor` (`texture_entry_ctor@0x4b2cc0`, 118 bytes) sets the well-known
+`0x00670b28` vtable.  `Entry::load` (`texture_entry_load@0x4b2de0`) is the function
+that calls `load_memory_texture@0x4bca00 → sgl_LoadMemoryTexture` and populates
 `texture_ptr` (+0x04) + the 16-byte meta blocks at +0x0c.
 
-The *outer* caller of FUN_004b3c30 is `FUN_004b3ea0` (839 bytes) — a
+The *outer* caller of texture_cache_get_or_load@0x4b3c30 is `texture_cache_load_group@0x4b3ea0` (839 bytes) — a
 "find-or-insert" wrapper that:
 1. Scans the SECONDARY buffer (+0x14/+0x18/+0x1c) first for the key.
 2. On hit, increments refcount and returns.
-3. On miss, falls through to call FUN_004b3c30 (primary insert).
+3. On miss, falls through to call texture_cache_get_or_load@0x4b3c30 (primary insert).
 
 So the prior "6 methods on the cache, none inserts into primary"
-static-RE claim was wrong-ish: FUN_004b3c30 / FUN_004b3ea0 ARE
+static-RE claim was wrong-ish: texture_cache_get_or_load@0x4b3c30 / texture_cache_load_group@0x4b3ea0 ARE
 methods of the cache class (they take `this` in ECX, scan
 `this[+0x08/+0x10/+0x14/...]`); they just weren't part of the
 6-method survey because that survey enumerated a different
@@ -1088,7 +1088,7 @@ What we know that's load-bearing for the eventual port:
 | 15001 | 1   | `images/edit_cursor.tga`                  | text-edit cursor    |
 
 Lookup pattern at runtime (208 hits over the first ~600 frames):
-exactly **two** unique (key_a, key_b) pairs flow through FUN_004b3d50:
+exactly **two** unique (key_a, key_b) pairs flow through texture_cache_get_picture@0x4b3d50:
 - `key_a=15000 key_b=0` → `images/feder0003.tga` (cursor)
 - `key_a=6     key_b=0` → `images/options/Hauptmenu.jpg` (BG)
 
@@ -1114,14 +1114,14 @@ the (key_a, key_b) lookup convention.  Open question.
 
 | VA           | callers (this=tex) | role                                                  |
 |--------------|--------------------|-------------------------------------------------------|
-| `0x004b3d50` |   1                | `lookup(key_a, key_b, &handle, &meta16) → bool` — only used by FUN_004ad680 |
+| `0x004b3d50` |   1                | `lookup(key_a, key_b, &handle, &meta16) → bool` — only used by anim2d_draw_frame@0x4ad680 |
 | `0x004b3dd0` | 121                | `find_by_key_a(key_a) → Entry*` — generic; 263 total callers across all cache instances |
 | `0x004b3ea0` |  24                | `add_to_secondary(...)` — writes +0x14/+0x18/+0x1c only; 25 total callers |
-| `0x004b41f0` |   8                | INI batch-decref — reads `Count`/`Files`/`IDs` sections, calls `FUN_004b4550` per matched key |
+| `0x004b41f0` |   8                | INI batch-decref — reads `Count`/`Files`/`IDs` sections, calls `gfx_texture_cache_release@0x4b4550` per matched key |
 | `0x004b39e0` |   3                | `clear()` — frees both buffers, calls `entry->vtable[0](1)` per entry |
 | `0x004b39a0` |   1                | thin wrapper around `clear` (likely dtor) |
 
-`FUN_004b4550` (1 caller, only from FUN_004b41f0) = `decref+remove`:
+`gfx_texture_cache_release@0x4b4550` (1 caller, only from texture_cache_release_group@0x4b41f0) = `decref+remove`:
 finds entry by key_a in primary, decrements `refcounts[idx]`, clamps
 at 0, and if zero physically removes the slot from all three primary
 arrays (alloc smaller buffers, memcpy with shift, free old, swap
@@ -1139,14 +1139,14 @@ goes through `this` in ECX.  But the 6 known methods only:
 - clear both (39e0, 39a0)
 
 The texture loads themselves are now traced: every cache Entry's
-`texture_ptr` is exactly the return value of `FUN_004bca00 →
+`texture_ptr` is exactly the return value of `load_memory_texture@0x4bca00 →
 sgl_LoadMemoryTexture(filename, mode)`, fired during the 83ms phase-2
 window (see "Title-screen asset map" above).  What we still don't have
 is the call site that allocates each Entry, sets its
 key/texture_ptr/meta and wires it into the primary arrays.  Hypothesis
 based on the 5-burst timing: an INI-parser somewhere reads a
 manifest file (`Files=...; IDs=...; Counts=...`) and calls
-FUN_004bca00 per file + Entry-builder per IDs/Counts row.  Finding
+load_memory_texture@0x4bca00 per file + Entry-builder per IDs/Counts row.  Finding
 that builder is no longer gating — the drop-in can synthesize its
 own Entry shape — so it's deferred to a curiosity-only follow-up.
 
@@ -1157,7 +1157,7 @@ For the title screen drop-in we now have a precise seam choice:
 1. **Hook `[0x006daa28]` (`sgl_DrawBitmapRect`)** — intercept every
    per-channel blit.  Cheapest hook, but you only see post-resolved
    sprites (textures already loaded into the SGL texture cache).
-2. **Hook `FUN_004ad680`** — see every per-channel call with the
+2. **Hook `anim2d_draw_frame@0x4ad680`** — see every per-channel call with the
    `(name_a, name_b)` keys before texture lookup.  Tells us which
    art assets the active scene wants.
 3. **Replace `vtable[0x27]` at the C2DAnimation vtable level** —
@@ -1166,11 +1166,11 @@ For the title screen drop-in we now have a precise seam choice:
    rewrite.
 
 The "missing texture → debug outline rect" path (handle == 0 branch)
-is a great validation tool: hook `FUN_004b3d50` to log which key
+is a great validation tool: hook `texture_cache_get_picture@0x4b3d50` to log which key
 pairs return 0, and we'll know exactly which asset names the game
 expects vs has loaded.
 
-### C2DAnimation init reads (`FUN_004acf90`, 1230 bytes)
+### C2DAnimation init reads (`anim2d_load@0x4acf90`, 1230 bytes)
 
 INI-parser-style loader.  Keys it pulls (string-table xrefs):
 
@@ -1183,14 +1183,14 @@ INI-parser-style loader.  Keys it pulls (string-table xrefs):
 Per-frame the loader allocates 16-byte blocks (`_memset(..., 0, 0x10)`) and
 parses 8 ints into them.  Confirms the "4 channels per frame, each
 channel being a `(x,y)` or `(off,len)` pair" interpretation that
-`FUN_004acea0` (reset) suggested.
+`0x4acea0` (reset) suggested.
 
 Open: what the channels mean semantically (texture index vs UV vs
 animated-offset, etc.) — answer is in `vtable[0x32]` / `vtable[0x36]`
-and the cursor-update path `FUN_004ad540`, which iterate the arrays
+and the cursor-update path `anim2d_draw@0x4ad540`, which iterate the arrays
 with frame_count.
 
-## Audio (Miles) init — FUN_00441e10
+## Audio (Miles) init — sound_mgr_open_device@0x441e10
 
 | VA           | role                                                          |
 |--------------|---------------------------------------------------------------|
@@ -1228,7 +1228,7 @@ hook installers:
 2. **Turbo mode v2** (landed 2026-05-24) — `Interceptor.attach` on
    `winmm!timeGetTime` with `retval.replace()` returning a virtual
    clock that bumps by `g_turbo_step_ms` (default 17) per
-   `FUN_004bd180` onEnter. Main-thread-gated so audio threads keep
+   `frame_limiter@0x4bd180` onEnter. Main-thread-gated so audio threads keep
    wall-clock. The two layers (Sleep no-op + virtualised clock)
    compose: loop spins as fast as the host allows AND each iteration
    advances the engine's perceived time by `turbo_step_ms`, so
@@ -1249,7 +1249,7 @@ hook installers:
 4. **Frame-capture stub** — register a hook on the engine's frame
    counter (`0x006dccec`) write path, or — better — on the DDraw
    `IDirectDraw7::Flip` / `Blt`-to-primary call once located.
-   `DAT_006dccec` makes a reliable "rendered another frame" event
+   `g_frame_count@0x6dccec` makes a reliable "rendered another frame" event
    even before the DDraw hook lands.
 
 5. **~~Pause-flag flip for hidden window~~** — RESOLVED 2026-05-24.
@@ -1284,35 +1284,35 @@ hook installers:
 ## Open questions
 
 - **~~Where is `CYourApp::InitInstance`?~~** RESOLVED — it's
-  `FUN_00463240` at `0x00463240`. Located by grepping the decompile
+  `app_init_instance@0x463240` at `0x00463240`. Located by grepping the decompile
   for `DirectDrawCreate` (zero hits, which itself was the clue),
-  then for `"ddraw"` (two hits both inside `FUN_004bc010`, the
+  then for `"ddraw"` (two hits both inside `sgl_load_settings@0x4bc010`, the
   `gl.cfg` parser), then walking back to its single caller. See the
   new "InitInstance call chain" section above and
   `docs/findings/sgl-renderer.md` for the renderer story.
 
-- **Dual frame-counter increment.** `DAT_006dccec` ticks at TWO
+- **Dual frame-counter increment.** `g_frame_count@0x6dccec` ticks at TWO
   points per main loop iteration: at frame_limiter entry (mid-frame)
   AND at `end_of_frame` entry (post-present). So the absolute frame
-  index is `DAT_006dccec / 2` and the phase (mid=0, post=1) is
-  `DAT_006dccec % 2`. The existing `installFrameCounterHook` in the
+  index is `g_frame_count@0x6dccec / 2` and the phase (mid=0, post=1) is
+  `g_frame_count@0x6dccec % 2`. The existing `installFrameCounterHook` in the
   agent reads from frame_limiter, which means it observes the
   mid-frame phase. Not wrong, but for "back buffer is on screen
-  *now*" semantics, hook `FUN_004b8ff0` onLeave instead. Open
+  *now*" semantics, hook `end_of_frame@0x4b8ff0` onLeave instead. Open
   question: is this *intentional* engine design (some subsystem
   treats the phase bit as a 2-buffer index?) or is it a duplicate-
   increment bug? Won't matter for our drop-in since we'll just
   preserve the behaviour.
 
-- **What does `in_ECX` point at in `FUN_004b8a40`?** Some main game
+- **What does `in_ECX` point at in `main_loop_body@0x4b8a40`?** Some main game
   state class. Field `0x229` is the input-block gate; finding all
   the other accessed offsets would map the class layout. (Probably
   the same `this` that `CYourApp::InitInstance` runs against — a
   `CFrameWnd` subclass, judging from the vtable slots called.)
 
-- **`DAT_006dcd20` is a 2-element array** of pointers used in the
+- **`g_clip_region@0x6dcd20` is a 2-element array** of pointers used in the
   render-target selection. SGL renderer findings make this clearer:
-  `FUN_004bb520` (= `sgl_GetRectClipper`) is called once in the
+  `sgl_get_rect_clipper@0x4bb520` (= `sgl_GetRectClipper`) is called once in the
   setup loop and the result goes into slot 0. In windowed mode
-  `DAT_006dcd04` always wraps to 0, so only slot 0 is ever used.
+  `g_clip_index@0x6dcd04` always wraps to 0, so only slot 0 is ever used.
   Fullscreen behavior TBD; possibly a double-buffer scheme.

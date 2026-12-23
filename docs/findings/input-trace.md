@@ -14,7 +14,7 @@
 
 ## Why hook `DispatchMessage*` (and not the alternatives)
 
-Patrician 3's main loop body (`FUN_004b8a40`) follows the classic Win32
+Patrician 3's main loop body (`main_loop_body@0x4b8a40`) follows the classic Win32
 "pump and dispatch" pattern:
 
 ```c
@@ -273,25 +273,25 @@ the renderer for the cursor" API: `GetCursorPos → ScreenToClient(hwnd) →
 callers anywhere.** Verified two ways:
 
 - `r2 /ad/ call 0x4bb4f0` against `Patrician3.exe` → zero hits.
-- `grep -n "FUN_0501a330\|sgl_GetCursorData" docs/decompiled-sgl/all.c`
+- `grep -n "0x501a330\|sgl_GetCursorData" docs/decompiled-sgl/all.c`
   → only the definition. The SGL DLL doesn't even call it internally.
 
-The thunk exists only because `FUN_004bad00`'s 180-slot resolver
+The thunk exists only because `sgl_load@0x4bad00`'s 180-slot resolver
 populates every entry regardless of whether retail wires it up.
 
 ### Wrapper subclass is WM_SIZE-only, not a message thief
 
 The SGL DLL `ddraw_Dll.dll` subclasses the engine's main HWND
 (`SetWindowLongA(hwnd, GWL_WNDPROC=-4, ...)`, saved-original stashed at
-`screen->+0x78`). The replacement WndProc is `FUN_05024850`
+`screen->+0x78`). The replacement WndProc is `0x5024850`
 (`0x05024850`, 455 B). It special-cases exactly two messages:
 
-- `param_1 == DAT_05088904` (a configurable message ID, presumably a
+- `param_1 == 0x5088904` (a configurable message ID, presumably a
   registered user-defined message; returns 1 immediately).
 - `param_1 == 5` (= `WM_SIZE`) on the active screen: unpack new
   `width/height` from `LOWORD/HIWORD(lParam)`, store at `this+0x64/+0x68`,
-  propagate to `back_buffer` (`FUN_05026000(screen->+0x6c + 0x50, w, h)`),
-  notify FUN_0500fd00's return-object via vtable[0x14].
+  propagate to `back_buffer` (`0x5026000(screen->+0x6c + 0x50, w, h)`),
+  notify 0x500fd00's return-object via vtable[0x14].
 
 Every other message is **unconditionally chained** to the original
 WndProc at `this+0x78` via `CallWindowProcA`. So mouse / keyboard
@@ -305,8 +305,8 @@ to swallow main-window input:
 
 | call site            | idHook | what it watches                              |
 |----------------------|-------:|----------------------------------------------|
-| `FUN_05041e7f:0x5041e7f` |    -1 | `WH_MSGFILTER` — messages bound for dialog boxes, message boxes, menus, or scroll bars (NOT general windows) |
-| `FUN_05043fec:0x05043fec` (line 56318) |     5 | `WH_CBT` — window create / destroy / activate / focus changes |
+| `0x5041e7f:0x5041e7f` |    -1 | `WH_MSGFILTER` — messages bound for dialog boxes, message boxes, menus, or scroll bars (NOT general windows) |
+| `0x5043fec:0x05043fec` (line 56318) |     5 | `WH_CBT` — window create / destroy / activate / focus changes |
 
 Wrapper `ddraw.dll` imports `SetWindowsHookExA`, `CallNextHookEx`,
 `CallWindowProcA`, `SetWindowLongA`, `UnhookWindowsHookEx` but call
@@ -317,9 +317,9 @@ through pattern leaves engine message dispatch intact.
 ### Where input goes if it doesn't go through GetCursorPos
 
 Retail's own `GetCursorPos` call (line 343594 in
-`docs/decompiled/all.c`) is inside `FUN_00659d49` — a 50-byte
+`docs/decompiled/all.c`) is inside `0x659d49` — a 50-byte
 reset/snapshot helper (MFC runtime, mirror of the SGL DLL's
-`FUN_0504ca4c` at line 66231; both write to `+0x5c` in some struct
+`0x504ca4c` at line 66231; both write to `+0x5c` in some struct
 and zero a fixed set of other fields). Not a per-frame poll.
 `GetKeyState` call sites in retail (lines 334788, 337739, 342529,
 342536) are all Shift/Ctrl/Alt modifier guards around specific
@@ -352,7 +352,7 @@ processes for live + replayed input, diff.
 
 The 2026-05-24 conclusion ("input flows through the message map") was
 **correct**; the 2026-05-29 main-menu note ("engine consumes the physical
-OS cursor via `GetCursorPos`/`FUN_004bccc0`") was **wrong** and is
+OS cursor via `GetCursorPos`/`set_display_mode@0x4bccc0`") was **wrong** and is
 superseded. The full path is now pinned, and replay works without touching
 the physical mouse.
 
@@ -360,32 +360,32 @@ the physical mouse.
 
 | addr | meaning |
 |------|---------|
-| `DAT_006dab50` | current cursor **X**, logical 800×600 space (`var_mouse_x`) |
-| `DAT_006dab48` | current cursor **Y**, logical 800×600 space (`var_mouse_y`) |
-| `DAT_006dab4c` / `DAT_006dab44` | client W / H used by the move scaler |
+| `g_mouse_x@0x6dab50` | current cursor **X**, logical 800×600 space (`var_mouse_x`) |
+| `g_mouse_y@0x6dab48` | current cursor **Y**, logical 800×600 space (`var_mouse_y`) |
+| `g_screen_w@0x6dab4c` / `g_screen_h@0x6dab44` | client W / H used by the move scaler |
 
 These are written **only** by the engine's `OnMouseMove`
-(`FUN_004c0d30`), and read by the per-frame poll (`FUN_004b8a40`, hover +
+(`app_main_window_on_mouse_move@0x4c0d30`), and read by the per-frame poll (`main_loop_body@0x4b8a40`, hover +
 hit-test, and the feather-cursor draw) and by the button handlers. The
 engine does **not** poll `GetCursorPos` for position.
 
 ### The mouse message-map handlers (found in a Ghidra-unanalysed gap)
 
 Ghidra never defined the functions at `0x4c0c20`–`0x4c0d80` (they sit in a
-gap between `FUN_004c0a20` and `FUN_004c0e80`), which is why earlier greps
-of `all.c` found no writer for `DAT_006dab50/48`. They are the `CWnd`
+gap between `app_main_window_create@0x4c0a20` and `0x4c0e80`), which is why earlier greps
+of `all.c` found no writer for `g_mouse_x@0x6dab50/48`. They are the `CWnd`
 message-map handlers (table at `0x671040`, entries `{msg,0,0,0,nSig,pfn}`):
 
 | msg | pfn | role |
 |-----|-----|------|
-| `0x200` WM_MOUSEMOVE  | `FUN_004c0d30` | scale client→logical, write `var_mouse_x/y`, dispatch move to active screen (`→FUN_004b93e0`) — **this is what latches the hovered menu item / gold overlay** |
-| `0x201/0x202` L down/up | `FUN_004c0c20` / `_c60` | set/clear button bit `0x6dcbc1`, read `var_mouse_x/y`, dispatch click (`→FUN_004b9320/9350`) — **read the globals, ignore lParam** |
-| `0x204/0x205` R down/up | `FUN_004c0ca0` / `_ce0` | same, bit `0x6dcbc2` |
+| `0x200` WM_MOUSEMOVE  | `app_main_window_on_mouse_move@0x4c0d30` | scale client→logical, write `var_mouse_x/y`, dispatch move to active screen (`→ui_screen_list_on_mouse_move@0x4b93e0`) — **this is what latches the hovered menu item / gold overlay** |
+| `0x201/0x202` L down/up | `0x4c0c20` / `_c60` | set/clear button bit `0x6dcbc1`, read `var_mouse_x/y`, dispatch click (`→ui_screen_list_on_left_down@0x4b9320/9350`) — **read the globals, ignore lParam** |
+| `0x204/0x205` R down/up | `0x4c0ca0` / `_ce0` | same, bit `0x6dcbc2` |
 
-`OnMouseMove`'s scale is `var_mouse_x = client_x * DAT_006dcce0 /
-DAT_006dab4c` (and Y via `_dcce4` / `_dab44`). At the harness's 800×600 1:1
+`OnMouseMove`'s scale is `var_mouse_x = client_x * g_client_w@0x6dcce0 /
+g_screen_w@0x6dab4c` (and Y via `_dcce4` / `_dab44`). At the harness's 800×600 1:1
 windowed mode client == logical, so it's identity. The `SetCursorPos`
-calls in `FUN_004bce..`/`FUN_004bd340` only **re-confine** the OS cursor on
+calls in `FUN_004bce..`/`mouse_confine_to_screen@0x4bd340` only **re-confine** the OS cursor on
 resize — not an input read.
 
 ### Mouse-safe replay (no OS cursor movement) — implemented + verified
@@ -449,7 +449,7 @@ sheets (see `feedback_test_harness_conventions` memory). Two fixes landed:
   visible case reaches `OnMouseMove` via a path the `Peek/GetMessage` hook
   doesn't cover (wrapper WndProc subclass? non-queue delivery on the
   foreground window?). Acceptable for now since tests run headless; if a
-  visible-window guard is ever needed, hook `OnMouseMove` (`FUN_004c0d30`)
+  visible-window guard is ever needed, hook `OnMouseMove` (`app_main_window_on_mouse_move@0x4c0d30`)
   directly and gate on an `injecting` flag set around our `SendMessage`
   calls, rather than filtering the pump.
 

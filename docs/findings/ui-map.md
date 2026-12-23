@@ -73,7 +73,7 @@ Lübeck → Rostock in a crayer: ~201 sim ticks (~64 undocking + 72 at sea + 64 
   a towns × towns byte matrix at `[GAME_WORLD+0x6c]` (Lübeck: Rostock 1, Malmö / Stettin 2, Gdansk 3, Stockholm 5, Hamburg
   6 — around Jutland, Novgorod 9). Crayer days per port call (docking + trading) ≈ 0.3 + 0.75 · d (rd pilot, 50 legs: d1 1.09, d2 1.78,
   d3 2.53, d4 3.43, d5 3.96).
-- **Selection:** `[0x6ce6d0]` (FUN_004885a0's object): +0xac kind (0 none, 1 ship), +0xa0 → a record whose u16 +0 = the
+- **Selection:** `[0x6ce6d0]` (ui_menu_ship_get_selection@0x4885a0's object): +0xac kind (0 none, 1 ship), +0xa0 → a record whose u16 +0 = the
   ship id (`sel_kind`, `sel_ship`). Tab cycles the player's ships in the town view (126 → 109 → 126 with two ships in
   Lübeck); on the sea map Tab does nothing. After a ship docks the sea map stays up; right-click the docked town = its
   trade window for the selected ship.

@@ -19,7 +19,7 @@ quirks #98–#103. **§6 = what needs you.**
    independent runs end in ONE semantic state hash; only 19 address-masked slots (system
    pointers, session handles) differ. ~430 fps to the menu, ~150–200 fps in game.
 4. **Port vs retail on identical state works — and already found real bugs.** The port's
-   trade-price functions (`FUN_0052e1d0` / `FUN_0052e430`) were off by one gold on 5 of 78,132
+   trade-price functions (`price_sell@0x52e1d0` / `price_buy@0x52e430`) were off by one gold on 5 of 78,132
    real calls; fixed by mirroring retail's x87 float32 spills, plus a project-wide trap: under
    the port's `-std=c11`, `0.6f` is not a float32 on x87 (openrecet's `haggle_decide` bug class).
    Now 0 divergences, and with the port **replacing** retail's functions the run ends in the
