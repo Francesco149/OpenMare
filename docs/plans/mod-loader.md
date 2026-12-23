@@ -51,7 +51,6 @@ renderer comes later as a second listener on the same blits, checked against the
 | mod host: Lua, native mods, `mod.*`, names of `kb/` | `loader/host/`, `loader/docs/mods.md` | works; `loader/tests/run.py` |
 | settings pages in the game's options screen, for mods too | `loader/ui/`, `findings/options-screen.md` | works |
 | more than 50 pictures a second | `loader/core/pace.c`, `findings/frame-rate.md` | works, 144 on Windows; not yet seen by a person |
-| the town moves by single pixels | `loader/display/scroll.c`, `findings/town-scrolling.md` | works |
 | hours of play | `loader/tests/soak.py` | found quirk 154 and a full table of types in the mod host, both mended; the long run goes on |
 | real pause, speeds, WASD, rotating autosaves | `mods/` | work; not tried: network games, pause under a film or letter |
 | zip, build on GitHub | `loader/tools/pack.py`, `.github/workflows/loader.yml` | works; nightly pre-releases wait for the variable `OPENMARE_NIGHTLY` |
