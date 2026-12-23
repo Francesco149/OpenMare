@@ -23,7 +23,8 @@ types and comments from `kb/`, verified in rhost and in an emulator, then a stan
   first time, end states equal. Two of them repeat an older movie for their first 32,000 / 23,000 frames. The corpus is 123 scenarios now.
 
 ## ★ NEXT
-The owner's choice (his first session with the standalone on Windows found nothing wrong): what a release needs (open item 7), documentation, or more play into the unproven 1.3 %.
+**The mod loader** (owner, 2026-12-23): Patrician III on a modern machine as if it were a remaster, files to drop into the player's own game, released on GitHub. Handoff and order of work:
+`docs/plans/mod-loader.md`; first step: read the siblings' design, then a DLL that gets into the GOG and the Steam exe.
 
 ## Open, ranked
 1. **The product**: longer sessions by people; church, shipyard, weapon smith, moneylender, council live.

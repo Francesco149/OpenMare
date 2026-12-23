@@ -18,7 +18,7 @@ hand-written modules of `src/` are superseded function by function. Legal line: 
 |---|---|
 | the porting loop, evidence, who owns which file | `docs/AGENT-WORKFLOW.md` |
 | the product `openmare-standalone.exe`, the proof | `docs/standalone.md` |
-| what comes next and why | `docs/plans/mass-port.md`, `docs/FRONT.md` |
+| what comes next and why | `docs/FRONT.md`; the mod loader: `docs/plans/mod-loader.md` |
 | names, types, comments (`kb/`) | `kb/README.md` |
 | rhost, hand hooks, `--port` specs, scenarios, saves | `tools/rhost/README.md`; internals `docs/findings/in-process-retail-host.md` |
 | driving retail, play campaigns | `tools/drive/README.md`, `tools/drive/DRIVER.md`, `docs/plans/campaigns.md` |
