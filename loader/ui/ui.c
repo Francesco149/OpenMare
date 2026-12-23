@@ -25,7 +25,7 @@ enum { FONT_VALUE = 0x6dce78, FONT_LABEL = 0x6dcfc8, FONT_TITLE = 0x6dd070, FONT
 #define ESC AT(u8, 0x6dcbdb)            /* Esc went down; the screen that acts on it sets it to 0 */
 #define TOWN_VIEW AT(void *, 0x6e51ac)  /* not NULL = a game is running */
 
-enum { ROWS = 11, TOP = 110, PITCH = 32, X_MINUS = 510, X_PLUS = 718, X_LABEL = 494, X_LEFT = 200, X_HELP = 742, Y_HELP = 494, Y_END = 532, WHITE = -1, DIM = 0x80ffffff, GOLD = 0xfff1680c };
+enum { ROWS = 11, TOP = 110, PITCH = 32, X_MINUS = 510, X_PLUS = 718, X_LABEL = 494, X_LEFT = 200, X_HELP = 742, Y_HELP = 497, Y_END = 532, WHITE = -1, DIM = 0x80ffffff, GOLD = 0xfff1680c };
 
 /* ---- pages ---- */
 typedef struct { const om_row *r; char now[64], open[64], start[64]; } state;           /* the value: on the screen, when the page was opened, when the game started */
@@ -107,7 +107,7 @@ static int is_off(const state *s) { return s->r->off && s->r->off(s->r); }
 
 /* ---- the widgets ---- */
 typedef struct { void *minus, *plus, *left, *right, *act, *track, *slider, *down, *up; } slot;
-static slot g_slot[ROWS + 1];                           /* 0 = the chooser of the page */
+static slot g_slot[ROWS + 1];                           /* from the top; the first one is the chooser of the page */
 static void *g_enter, *g_ok, *g_cancel;                 /* Enhancements; OK and Cancel of our pages */
 static char g_ini[MAX_PATH];
 static int g_built, g_theirs, g_was_visible[128];       /* the children that are not ours come first in the list */
@@ -170,8 +170,10 @@ static void *slider(int x, int y)
     return s;
 }
 static int row_y(int i) { return TOP + i * PITCH; }
+static int chooser(void) { return g_pages > 1; }        /* it takes the first place; with one page there is none and the rows start there */
 static int most(int i, int kind)                        /* does any page have such a row in place i? */
 {
+    if ((i -= chooser()) < 0) return kind == OM_CHOICE;
     for (int p = 0; p < g_pages; p++) if (i < g_page[p].n && g_row[g_page[p].first + i].r->kind == kind) return 1;
     return 0;
 }
@@ -179,14 +181,14 @@ static void build(void)                                 /* what the pages need a
 {
     for (int i = 0; i <= ROWS; i++) {
         slot *s = &g_slot[i]; int y = row_y(i);
-        if (!s->left && (!i || most(i - 1, OM_SWITCH) || most(i - 1, OM_CHOICE))) s->left = button(LEFT, X_MINUS, y), s->right = button(RIGHT, X_PLUS, y);
-        if (!i) continue;
-        if (!s->minus && most(i - 1, OM_NUMBER)) s->minus = button(MINUS, X_MINUS, y), s->plus = button(PLUS, X_PLUS, y);
-        if (!s->act && most(i - 1, OM_ACTION)) {
+        if (!s->left && (most(i, OM_SWITCH) || most(i, OM_CHOICE))) s->left = button(LEFT, X_MINUS, y), s->right = button(RIGHT, X_PLUS, y);
+        if (!s->minus && most(i, OM_NUMBER)) s->minus = button(MINUS, X_MINUS, y), s->plus = button(PLUS, X_PLUS, y);
+        if (!s->act && most(i, OM_ACTION)) {
             v3 b = size(scr() + MINUS), a = size(scr() + CANCEL);
             s->act = text_button(CANCEL, NULL, (X_MINUS + X_PLUS + g_width - a.x) / 2, y + (b.y - a.y) / 2);
+            AT(int, (u8 *)s->act + 0xc8) = 0xff808080;  /* its text when greyed out */
         }
-        if (!s->track && most(i - 1, OM_SLIDER)) {      /* the parts lie to each other as those of the music volume */
+        if (!s->track && most(i, OM_SLIDER)) {      /* the parts lie to each other as those of the music volume */
             v3 b = size(scr() + MINUS), d = offset(scr() + DOWN), t = offset(scr() + TRACK), u = offset(scr() + UP), k = offset(scr() + 0x1990);
             int by = y + (b.y - size(scr() + DOWN).y) / 2 - d.y;
             s->track = track(t.x, t.y + by); s->slider = slider(k.x, k.y + by); s->down = button(DOWN, d.x, d.y + by); s->up = button(UP, u.x, u.y + by);
@@ -195,20 +197,21 @@ static void build(void)                                 /* what the pages need a
 }
 
 /* ---- a page ---- */
-static state *at_slot(int i) { return i > 0 && i <= g_page[g_at].n ? &g_row[g_page[g_at].first + i - 1] : NULL; }
+static state *at_slot(int i) { i -= chooser(); return i >= 0 && i < g_page[g_at].n ? &g_row[g_page[g_at].first + i] : NULL; }
 static void refresh(void)                               /* the widgets as the values say */
 {
     for (int i = 0; i <= ROWS; i++) {
         slot *w = &g_slot[i]; state *s = is_open ? at_slot(i) : NULL;
         int kind = s ? s->r->kind : -1, n = 0, k = s ? place(s, &n) : 0, off = s && is_off(s);
-        if (is_open && !i && g_pages > 1) kind = OM_CHOICE, k = g_at, n = g_pages;
+        if (is_open && !i && chooser()) kind = OM_CHOICE, k = g_at, n = g_pages;
         int arrows = kind == OM_SWITCH || kind == OM_CHOICE;
         able(w->left, !off && k != 0); able(w->right, !off && k < n - 1);
         able(w->minus, !off && k > 0); able(w->plus, !off && k < n - 1);
         able(w->down, !off); able(w->up, !off); able(w->slider, !off); able(w->act, !off);
         show(w->left, arrows); show(w->right, arrows);
         show(w->minus, kind == OM_NUMBER); show(w->plus, kind == OM_NUMBER);
-        show(w->track, kind == OM_SLIDER); show(w->slider, kind == OM_SLIDER); show(w->down, kind == OM_SLIDER); show(w->up, kind == OM_SLIDER);
+        show(w->track, kind == OM_SLIDER); show(w->slider, kind == OM_SLIDER && !off);  /* a slider has no grey look: it loses its knob */
+        show(w->down, kind == OM_SLIDER); show(w->up, kind == OM_SLIDER);
         show(w->act, kind == OM_ACTION);
         if (kind == OM_ACTION) F(0x4c7780, int, const char *)(w->act, s->r->def);
         if (kind == OM_SLIDER && !AT(u8, (u8 *)w->slider + 0x43)) {
@@ -263,9 +266,9 @@ static void page_frame(void)
 {
     if (fired(g_ok)) { V(g_ok, 0x2c, void, int)(g_ok, 1); page_close(1); return; }
     if (fired(g_cancel)) { V(g_cancel, 0x2c, void, int)(g_cancel, 1); page_close(0); return; }
-    int turn = fired(g_slot[0].right) - fired(g_slot[0].left);
+    int turn = chooser() ? fired(g_slot[0].right) - fired(g_slot[0].left) : 0;
     if (turn && g_at + turn >= 0 && g_at + turn < g_pages) { g_at += turn; g_hover = -1; refresh(); dirty(0, 0, 800, 600); return; }
-    for (int i = 1; i <= ROWS; i++) {
+    for (int i = chooser(); i <= ROWS; i++) {
         state *s = at_slot(i); slot *w = &g_slot[i];
         if (!s) break;
         int n, k = place(s, &n), to = k;
@@ -281,7 +284,7 @@ static void page_frame(void)
         if (to == k) continue;
         put(s, to < 0 ? 0 : to > n - 1 ? n - 1 : to);
         refresh();
-        for (int j = 1; j <= g_page[g_at].n; j++) if (j == i || at_slot(j)->r->off) row_dirty(j);
+        for (int j = chooser(); at_slot(j); j++) if (j == i || at_slot(j)->r->off) row_dirty(j);
         dirty(X_LEFT - 20, Y_HELP, 760, Y_END);
     }
     u8 *s = scr();
@@ -306,25 +309,16 @@ static void fitted(int dest, int font, int x, int mid, const char *t, int mode, 
     while (width(font, b) > room && n > 1) { n = (n < 120 ? n : 120) - 1; strcpy(b + n, "..."); }
     text(dest, font, x, mid - size((void *)font).y / 2, b, mode, color);
 }
-static void help(int dest, const char *t)
+static void help(int dest, const char *t)                /* in one line, or in the two that differ least */
 {
-    char line[256]; int y = Y_HELP;
-    for (int l = 0; l < 2 && *t; l++) {
-        size_t n = 0, good = 0;
-        for (;;) {
-            while (t[n] && t[n] != ' ') n++;
-            if (n > 250) break;
-            memcpy(line, t, n); line[n] = 0;
-            if (width(FONT_SMALL, line) > X_HELP - X_LEFT && good) break;
-            good = n;
-            if (!t[n]) break;
-            n++;
-        }
-        line[good] = 0;
-        text(dest, FONT_SMALL, X_HELP, y, line, 2, WHITE);
-        y += size((void *)FONT_SMALL).y + 1;
-        for (t += good; *t == ' '; t++) {}
+    char l[2][256]; int room = X_HELP - X_LEFT, best = 1 << 30, at = 0, n = (int)strlen(t);
+    if (width(FONT_SMALL, t) > room) for (int i = 1; i < n && i < 256; i++) if (t[i] == ' ') {
+        snprintf(l[0], 256, "%.*s", i, t);
+        int a = width(FONT_SMALL, l[0]), b = width(FONT_SMALL, t + i + 1), d = a > b ? a - b : b - a;
+        if (a <= room && d < best) best = d, at = i;
     }
+    snprintf(l[0], 256, "%.*s", at ? at : n, t); snprintf(l[1], 256, "%s", at ? t + at + 1 : "");
+    for (int i = 0, h = size((void *)FONT_SMALL).y; i < 2; i++) if (*l[i]) fitted(dest, FONT_SMALL, X_HELP, Y_HELP + h / 2 + i * (h + 1), l[i], 2, WHITE, room);
 }
 static void page_draw(u8 *s, int dest, int x, int y, int z)
 {
@@ -333,11 +327,11 @@ static void page_draw(u8 *s, int dest, int x, int y, int z)
     V(s + BACK, 0x9c, void, int, int, int, int)(s + BACK, dest, x, y, z);
     text(dest, FONT_TITLE, ox + 759, oy + 13, "Enhancements", 2, 0x90000000);
     text(dest, FONT_TITLE, ox + 757, oy + 11, "Enhancements", 2, WHITE);
-    if (g_pages > 1) {
+    if (chooser()) {
         fitted(dest, FONT_LABEL, ox + X_LABEL, oy + row_y(0) + hb / 2, "Page", 2, WHITE, X_LABEL - X_LEFT);
         fitted(dest, FONT_VALUE, mid, oy + row_y(0) + hb / 2, g_page[g_at].title, 3, WHITE, room);
     }
-    for (int i = 1; i <= ROWS; i++) {
+    for (int i = chooser(); i <= ROWS; i++) {
         state *st = at_slot(i); char b[160];
         if (!st) break;
         const om_row *r = st->r;
@@ -349,7 +343,7 @@ static void page_draw(u8 *s, int dest, int x, int y, int z)
         fitted(dest, FONT_VALUE, mid, my - (mark ? 6 : 0), shown(st), 3, color, room);
         if (mark) fitted(dest, FONT_SMALL, mid, my + 8, "after restart", 3, GOLD, room);
     }
-    if (g_hover > 0 && at_slot(g_hover)->r->help) help(dest, at_slot(g_hover)->r->help);
+    if (g_hover >= 0 && at_slot(g_hover)->r->help) help(dest, at_slot(g_hover)->r->help);
     C(0x4bb9b0, int, int)(back);
     F(0x4b58c0, int, int, int, int, int)(s, dest, x, y, z);
 }
