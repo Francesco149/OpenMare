@@ -740,6 +740,35 @@ static void engine_hooks_install(void)
     rh_entry_jmp(VA_SRAND, (void *)my_srand, 5);
     rh_log("hooks: present, srand at their entries\n");
 }
+/* --turn-ms N: the limiter's 20 ms become N, so the same time takes more turns.  --sim-rng: the world's ticks draw from a random stream of their own, so that
+ * more turns (more draws by the pictures) leave them alone.  --attach DLL: the mod loader inside this run (docs/findings/frame-rate.md) */
+static uint32_t g_sim_rand = 0x1234567;
+static int (__attribute__((thiscall)) *g_advance)(void *, uint32_t, uint32_t);
+static int __attribute__((thiscall)) sim_advance(void *w, uint32_t a, uint32_t b)
+{
+    uint32_t *r = ((uint32_t *(__cdecl *)(void))(uintptr_t)g_getptd)() + 5, pictures = *r;
+    *r = g_sim_rand;
+    int v = g_advance(w, a, b);
+    g_sim_rand = *r; *r = pictures;
+    return v;
+}
+static void pace_install(void)
+{
+    if (O.turn_ms) {
+        static const uint8_t cmp[3] = { 0x83, 0xF9, 20 }, add[3] = { 0x83, 0xC0, 20 };
+        engine_entry(0x4bd1a9u, cmp, 3, "turn-ms"); engine_entry(0x4bd1b0u, add, 3, "turn-ms");
+        *(uint8_t *)0x4bd1ab = *(uint8_t *)0x4bd1b2 = (uint8_t)O.turn_ms;
+    }
+    if (O.sim_rng) {
+        static const uint8_t adv[6] = { 0x8B, 0x44, 0x24, 0x04, 0x53, 0x55 };
+        engine_entry(0x530e80u, adv, 6, "sim-rng");
+        uint8_t *c = stub_page();
+        memcpy(c, adv, 6); c[6] = 0xE9; *(int32_t *)(c + 7) = (int32_t)(0x530e86u - ((uint32_t)(uintptr_t)c + 11));
+        g_stub_top = c + 16;
+        g_advance = (void *)c;
+        rh_entry_jmp(0x530e80u, (void *)sim_advance, 6);
+    }
+}
 static int g_probe_len = 5;
 /* --rng-log: "kind frame state-before < who < who .." per draw, in order.  c = the CRT's rand, g = rng_next (a generator object),
  * b = battle_rand.  Goes in front of whatever stands at the entry (retail's code or the jmp to a port), so both runs log alike;
@@ -890,6 +919,14 @@ static void __cdecl pre_present(void)
  * Between two body calls of level d nothing of retail's is live but the frames of the level-d driver and above: a
  * savestate (rh_snap.c) saves [gesp, top) + the context stack, and restores only at the same level / stack. The
  * per-frame work stays in the present hook (pre_present). (openrecet's tick coroutine, made re-entrant for P3.) */
+static void attach_loader(void)
+{
+    HMODULE m = LoadLibraryA(O.attach);
+    void (*go)(void) = m ? (void (*)(void))GetProcAddress(m, (LPCSTR)1000) : NULL;
+    if (!go) rh_fatal("--attach %s: error %lu", O.attach, GetLastError());
+    go();
+    rh_log("attached: %s\n", O.attach);
+}
 #define VA_LOOP_BODY 0x004b8a40u    /* its entry carries the jmp to hook_loop_entry: retail's driver and a ported one alike */
 uint32_t g_loop_body;                /* what enter_body calls: retail's body behind its entry patch, or the port's (rh_port.c) */
 void rh_loop_set_body(const void *fn) { g_loop_body = (uint32_t)(uintptr_t)fn; }
@@ -1018,6 +1055,7 @@ static void host_stack_init(void)
     static const uint8_t body[5] = { 0xA0, 0x46, 0xA8, 0x6D, 0x00 };                    /* mov al,[0x6da846] */
     if (!g_loop_body) { engine_entry(VA_LOOP_BODY, body, 5, "main_loop_body"); g_loop_body = (uint32_t)(uintptr_t)make_trampoline(VA_LOOP_BODY, 5); }
     rh_entry_jmp(VA_LOOP_BODY, (void *)hook_loop_entry, 5);
+    if (O.attach) { attach_loader(); O.attach = NULL; }     /* after ours: its hooks go in front */
 }
 
 static void finish(const char *why)
@@ -1132,6 +1170,9 @@ static void parse(int argc, char **argv)
         else if (!strcmp(a, "--show")) O.quiet = 0;
         else if (!strcmp(a, "--show-at")) { O.quiet = 0; O.show_at = 1; if (sscanf(ARG(), "%d,%d", &O.show_x, &O.show_y) != 2) rh_fatal("--show-at X,Y"); }
         else if (!strcmp(a, "--quiet")) O.quiet = 1;
+        else if (!strcmp(a, "--turn-ms")) O.turn_ms = strtoul(ARG(), 0, 0);
+        else if (!strcmp(a, "--sim-rng")) O.sim_rng = 1;
+        else if (!strcmp(a, "--attach")) O.attach = ARG();
         else if (!strcmp(a, "--no-arena")) O.no_arena = 1;
         else if (!strcmp(a, "--no-overlay")) O.no_overlay = 1;
         else if (!strcmp(a, "--no-fiber")) O.no_fiber = 1;
@@ -1351,6 +1392,7 @@ int main(int argc, char **argv)
     rh_snap_wrap_wrapper();                          /* ... and the wrapper's own imports that write its (tracked) memory */
     rh_thread_snap_register();
     engine_hooks_install();
+    pace_install();
     if (!O.no_mfc_hash_fix) rh_log("mfc-hash-fix: %d/3 CMapPtrToPtr hash sites hash a first-seen sequence number\n", mfc_hash_fix_install());
     if (!O.no_uninit_fix) uninit_fix_install();
     load_volatile();

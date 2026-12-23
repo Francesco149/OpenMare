@@ -6,7 +6,7 @@
 #include "om.h"
 
 static LPSTR (WINAPI *real_GetCommandLineA)(void);
-static int g_begun;
+static int g_begun, g_host;
 
 static void begin(const char *how)
 {
@@ -14,7 +14,8 @@ static void begin(const char *how)
     g_begun = 1;
     om_thread = GetCurrentThreadId();
     om_settings_load();
-    int e = om_edition();
+    int e = g_host ? OM_KNOWN : om_edition();           /* a host has changed the code already; it answers for the build */
+    if (g_host) om_edition_name = "the host's";
     HMODULE exe = GetModuleHandleW(NULL), gog = GetModuleHandleA("ddraw.dll");
     om_log("start: %s, edition %s", how, om_edition_name);
     if (e != OM_KNOWN) { om_log("the loader does nothing in a build it does not know"); return; }
@@ -23,6 +24,7 @@ static void begin(const char *how)
         if (n) om_log("%d imports taken back from ddraw.dll", n);
     }
     om_frame_init();
+    om_pace_init();
     om_display_init();
     om_host_init();
 }
@@ -38,13 +40,15 @@ static LPSTR WINAPI my_GetCommandLineA(void)
 }
 
 /* For a host that has the game's code at its addresses in a process of its own (tools/rhost, openmare-standalone.exe) */
-__declspec(dllexport) void OpenMareAttach(void) { begin("called by a host"); }
+static HMODULE g_self;
+__declspec(dllexport) void OpenMareAttach(void) { if (!om_game_dir[0]) om_log_open(g_self); g_host = 1; begin("called by a host"); }
 
 BOOL WINAPI DllMain(HINSTANCE self, DWORD why, LPVOID r)
 {
     (void)r;
     if (why != DLL_PROCESS_ATTACH) return TRUE;
     DisableThreadLibraryCalls(self);
+    g_self = self;
     if (GetEnvironmentVariableA("OPENMARE_OFF", NULL, 0) || !om_is_the_game()) return TRUE;
     om_log_open(self);
     om_crash_init();
