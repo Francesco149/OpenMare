@@ -73,6 +73,24 @@ default = true
 label = "Load unpacked route files"
 description = "Trade routes written by simple tools (.rou files without compression) can be loaded. #132"
 
+[config.buy_max]
+type = "bool"
+default = true
+label = "Buy what you can afford"
+description = "Short of gold, a click on 50 or Max bought nothing although a single barrel was affordable. Now you get what the gold allows. #82"
+
+[config.seized]
+type = "bool"
+default = true
+label = "Letter about seized goods"
+description = "When a boycotted town empties your trading office, the letter about it arrives. In the original it was nearly always lost. #116"
+
+[config.alderman_rank]
+type = "bool"
+default = true
+label = "The Alderman has his title"
+description = "A citizen who is Alderman is no longer called Lord Mayor in letters and texts. Changes no rule. #113"
+
 [config.weekly]
 type = "bool"
 default = true
@@ -168,3 +186,51 @@ type = "bool"
 default = false
 label = "Winter storms as planned"
 description = "All six winter storms of the original's table can appear, at their places. Makes winter harder. Differs from the original. #75"
+
+[config.spring_storms]
+type = "bool"
+default = false
+label = "Harmless storms in spring"
+description = "Storms before the end of May do no damage, as planned. In the original only every third one is harmless, all year. Differs from the original. #147"
+
+[config.town_pirates]
+type = "bool"
+default = false
+label = "Reward for a town's pirates"
+description = "A hostile town sends pirates against your ships: you get the letter and, for four captured ships, 4,000 gold. More pirates come. Differs from the original. #116"
+
+[config.convoy_thanks]
+type = "bool"
+default = false
+label = "Thanks for every guest"
+description = "Bring home a convoy with ships of several traders, and your name gains from all of them, not only the last one's. Differs from the original. #141"
+
+[config.convoy_repute]
+type = "bool"
+default = false
+label = "Convoys hurt your name too"
+description = "Buying up scarce goods hurts your name with a convoy as it does with a single ship. Differs from the original. #88"
+
+[config.frozen_ports]
+type = "bool"
+default = false
+label = "No orders to frozen ports"
+description = "The sea map takes no order to a port closed by ice. In the original the ship sets out and is stopped before the port. Differs from the original. #122"
+
+[config.icebergs]
+type = "bool"
+default = false
+label = "Ice floes on the sea map"
+description = "Shows three ice floes the game has but never draws, while Cologne, Torun or Novgorod is frozen. One lies on the mark of Gdansk. Changes no rule. #122"
+
+[config.export_tax]
+type = "bool"
+default = false
+label = "Export tax on the right goods"
+description = "A hostile town taxes a good that it makes for the whole Hanse. In the original the choice is close to chance. Differs from the original. #117"
+
+[config.ai_pays]
+type = "bool"
+default = false
+label = "Rivals pay for the last goods"
+description = "Other traders pay when they empty a town's market. In the original they get the last barrels for nothing. Differs from the original. #80"

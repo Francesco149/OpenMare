@@ -757,7 +757,7 @@ The tables are at `0x673a08` and `0x6739e8`. The one value that varies is the to
 
 A player cannot use rule 1, because an amount below one unit is rounded to nothing. But `ship_ai_buy_cargo@0x519920` takes the goods out of the stock *before* it asks for the price. If less than a unit remains, the price is 0 and the cargo is free. Otherwise it is priced from the lower stock, which is dearer, but the ship's owner is charged only 5/6 of it. `town_build_tower@0x523830` also takes first and asks later.
 
-> 📍 `price_buy@0x52e430`, `ship_ai_buy_cargo@0x519920` (stock written `0x519ad5`, price asked `0x519ade`); `findings/trade-window.md`
+> 📍 `price_buy@0x52e430`, `ship_ai_buy_cargo@0x519920` (stock written `0x519ad5`, price asked `0x519ade`); `findings/trade-window.md`; fix `ai_pays` in `mods/fixes` (the ships; not the tower)
 
 ## 81. A ship's stored load is rounded up to whole barrels, its free hold is not
 **Class:** oddity · **Status:** confirmed 2026-12-23 (assembly) · **In play:** nothing visible
@@ -780,9 +780,9 @@ If a ship or office order costs more than the merchant has, `price_buy_affordabl
 
 If the scaled amount rounds to 0, it returns 0 at once and never tries a single unit. Large orders have a worse average price than small ones (quirk #79), so this happens when the gold covers one unit alone but not one unit at the average price of the large order.
 
-Two details: the divisor stays the cost of the *original* order in every round, and the growing loop wants the price strictly below the gold (`jl` at `0x52f507`), so it never spends exactly everything. The arithmetic is 64-bit; the convoy's copy is not (quirk #83).
+Two details: the divisor stays the cost of the *original* order in every round, and the growing loop wants the price strictly below the gold (`jl` at `0x52f507`), so it never spends exactly everything. The arithmetic is 64-bit; the convoy's copy is not (quirk #83). That copy also drops an order that scales to 0, and has no growing loop at all.
 
-> 📍 `price_buy_affordable@0x52f3e0`; callers `op_ship_buy_goods@0x537450`, `op_office_buy_goods@0x53d3c0`
+> 📍 `price_buy_affordable@0x52f3e0`; callers `op_ship_buy_goods@0x537450`, `op_office_buy_goods@0x53d3c0`; fix `buy_max` in `mods/fixes` (not for convoys)
 
 ## 83. A convoy's purchase can overflow 32 bits and then buys too little or nothing
 **Class:** bug · **Status:** confirmed 2026-12-23 (assembly) · **In play:** a big order by a convoy that you cannot fully pay may do nothing, although you could pay for most of it
@@ -852,7 +852,7 @@ The window's weapons view (type 5) lists 11 rows. Rows 0..3 take their good from
 
 Sales are always booked before the stock rises. Ship and office purchases are booked *after* the stock fell. `op_convoy_trade@0x539300` books each ship's purchase *before* it lowers the stock (`0x539649` against `0x539667`). If the stock was above T1 / 2, a single ship that drains it is punished; the first ship of a convoy is not.
 
-> 📍 `merchant_book_sale@0x4f8690`, `merchant_book_purchase@0x4f8840`; `findings/trade-window.md`
+> 📍 `merchant_book_sale@0x4f8690`, `merchant_book_purchase@0x4f8840`; `findings/trade-window.md`; fix `convoy_repute` in `mods/fixes`
 
 ## 89. A trading office belongs to two chains at once, one per town and one per merchant
 **Class:** fact · **Status:** amended 2026-12-23 (assembly) · **In play:** nothing visible
@@ -1116,16 +1116,16 @@ A town without a merchant as mayor has one of its four notables in the office, i
 
 The test can even hit the wrong man. If the Alderman is merchant 0..3 and his home town has a citizen as mayor in the slot of the same number, that mayor gets rank 7.
 
-The rank selects the word in texts such as the recommendation in the Alderman's office (word table 0x6a0608).
+The rank selects the word in texts such as the recommendation in the Alderman's office (word table 0x6a0608). Nothing else reads a citizen's rank: the votes of the council (0x53b138) count merchants only.
 
-> 📍 `town_reset_citizen_ranks@0x529f20`, 0x529f6a..0x529f7f
+> 📍 `town_reset_citizen_ranks@0x529f20`, 0x529f6a..0x529f7f; 0x529133..0x529151; fix `alderman_rank` in `mods/fixes`
 
 ## 114. The barns of a finished overland route are placed from a random starting point
-**Class:** bug · **Status:** confirmed 2026-12-23 (assembly) · **In play:** the two barns stand in an arbitrary spot of each town
+**Class:** bug · **Status:** amended 2026-12-24 (assembly, and the search run for every town of the standard map) · **In play:** nothing on the standard map: each town has one place for a barn at most
 
 When the last delivery of the Alderman's overland route arrives, `sched_run_alderman_mission@0x4eafe4` builds a barn (type 0x27) in both towns. It asks `town_map_find_site@0x4f9c80` for a free tile. That function uses its two output variables as input too: the search spirals outward from the tile they name. A coordinate beyond the map is replaced by the town's default (+0x5c, +0x5d of the map).
 
-The caller never fills the two variables ([esp+0x1c] and [esp+0x20], passed at 0x4eb536 and 0x4eb54d). For the first town the search starts from whatever earlier functions left on the stack. For the second town it starts from the first town's result, which means nothing on another map. Only the low bytes matter to the search. The place is still a legal one, so the player sees a barn in an odd corner at worst.
+The caller never fills the two variables ([esp+0x1c] and [esp+0x20], passed at 0x4eb536 and 0x4eb54d). For the first town the search starts from whatever earlier functions left on the stack. For the second town it starts from the first town's result, which means nothing on another map. Only the low bytes matter to the search. A barn needs a tile marked for it (kind 24), and the search returned the same tile from every starting point tried: 22 of the 24 towns have one, Hamburg and Luebeck none. Without one the leftovers stay in the variables, but `town_build` refuses the place and no barn is built. Only a map of one's own with two marked tiles in a town would show the mistake.
 
 > 📍 0x4eb52d..0x4eb5bc, `town_build@0x521900`
 
@@ -1143,9 +1143,9 @@ That branch can never run. In front of it stands `mov edx, offset 0x4f3690; test
 
 Scheduler type 30 (`sched_run_town_offence@0x4dfd44`) runs the offence of a foreign town against the League. In the kind where the town sends out pirates, stage 2 waits for a human's ship to pass, puts a pirate next to it and stores **the ship's number**, cut to one byte, in +0x16 (0x4dff97). Stage 3 reads +0x16 as **a merchant's number** (0x4dffed). The letter about the attack (65), promising a bonus for each pirate, the thank-you letter with 4,000 gold after four captured ships (66), and further pirates then go to the merchant who happens to have that number. If no merchant has it, the event ends after the first pirate. The player is served only when the low byte of the ship's number equals his own.
 
-Stage 4 belongs to boycotts: a mob empties the player's trading office in the town. The letter about it (67) should follow if any good was worth mentioning, but the flag is overwritten for each of the 24 goods and tested after the loop (0x4e0243, 0x4e0274). Only the last good counts: the office must have held 200 units of carbines. Otherwise the goods vanish without a word.
+Stage 4 belongs to boycotts: a mob empties the player's trading office in the town. The letter about it (67) should follow if any good was worth mentioning, but the flag is overwritten for each of the 24 goods and tested after the loop (0x4e0243, 0x4e0274). Only the last good counts: the office must have held 200 units of carbines. Otherwise the goods vanish without a word. As a rule the event ends with this stage, so the letter changes nothing else.
 
-> 📍 `sched_run_town_offence@0x4dfd44`, `ships_spawn_town_pirate@0x5063c0` (creates the pirate)
+> 📍 `sched_run_town_offence@0x4dfd44`, `ships_spawn_town_pirate@0x5063c0` (creates the pirate); fixes `town_pirates` and `seized` in `mods/fixes`
 
 ## 117. A foreign town's export tax is decided by comparing it with one other town, not with all
 **Class:** bug · **Status:** amended 2026-12-23 (assembly) · **In play:** which town taxes which good is close to arbitrary
@@ -1156,7 +1156,7 @@ The loop that adds up the Hanse runs once per town, but its town pointer is buil
 
 The winner gets the good in town +0x6f0, and `price_buy@0x52e430` then charges 15 % more for it there. For offence kind 1 (the special tax) +0x6f0 is set to 25, which is no good.
 
-> 📍 `sched_run_town_offence_start@0x4e0334`; `findings/economy-records.md`
+> 📍 `sched_run_town_offence_start@0x4e0334`; `findings/economy-records.md`; fix `export_tax` in `mods/fixes`
 
 ## 118. Fast forward after a won siege can crash the game
 **Class:** bug · **Status:** confirmed 2026-12-23 (assembly; the crash was reproduced in retail) · **In play:** win a siege, press F12 while the enemy is still leaving, stop some weeks later in the same town: crash
@@ -1195,16 +1195,18 @@ Usually that is a byte of `battle_unit_avoid_box@0x60bcda`, taken from a pointer
 > 📍 `battle_collide_ships@0x608f70`, `battle_hull_nearest_edge@0x60adbf`
 
 ## 122. The sea map never notices that a port is frozen, because it tests a 16-bit value for bit 26
-**Class:** bug · **Status:** amended 2026-12-23 (assembly; the intent is inferred) · **In play:** the map accepts orders to frozen ports, and three animations never play
+**Class:** bug · **Status:** amended 2026-12-24 (assembly, and both seen in the game with the right flags) · **In play:** the map accepts orders to frozen ports, and three ice floes are never shown
 
 Bit 26 (0x4000000) of a town's state flags means "port closed by ice". Three places of the sea map test this bit, but not in the town's flags. They load a 16-bit word from the table of map sites (+0x2c, 0x6ddbbc) into a cleared register, and such a value has no bit 26. The test is always false.
 
-- `ui_nav_map_tick_storms@0x459380` (0x45959e) skips three animations meant for three fixed stretches of water that contain such a port.
+- `ui_nav_map_tick_storms@0x459380` (0x45959e) skips three pictures of ice floes (`EisbergID`), each meant for a fixed area with such a port in it. On the standard map the areas hold Cologne, Novgorod and Torun, all up a river.
 - `ui_nav_map_harbour_open@0x45bdc0` (0x45be25 and 0x45beba) should refuse a click on such a port, or into one of those three areas. It always answers yes. Five functions for routes and clicks rely on it.
+
+The floes were placed for another state of the map: that of Torun lies on the mark of Gdansk, that of Cologne in the bay north of the Rhine's mouth.
 
 The ice itself works: the ship sails there and is held off the port by `ships_tick@0x506720`, which reads the right flags (see 108).
 
-> 📍 0x45959e, 0x45be25, 0x45beba; `findings/weather-season.md`
+> 📍 0x45959e, 0x45be25, 0x45beba; areas 0x66d76c, places 0x69852c; `findings/weather-season.md`; fixes `frozen_ports` and `icebergs` in `mods/fixes`
 
 ## 123. A councillor who refuses your bribe is recorded as bought by trader number 1
 **Class:** bug · **Status:** confirmed 2026-12-23 (assembly) · **In play:** after a bribe that was too small, the man says he has just spoken to a competitor; his seat is lost at the next council vote
@@ -1251,7 +1253,7 @@ For the Alderman's mission "found a town" the game looks for the three goods the
 
 - skins: fisherman; fish: brewery; beer: workshop; iron goods: apiary; honey: grain farm; grain: cattle farm; meat and leather: sawmill; timber: weaving mill; cloth: saltworks; salt: iron smelter; pig iron: sheep farm; wool: vineyard; wine: pottery; pottery: brickworks; bricks: pitch maker; pitch: hemp farm; hemp: whale oil.
 
-A lack of whale oil has a rule of its own, `or 40020h` (`0x533011`). It switches on the grain farm and a production modifier for the hunting lodge, not the fisherman. A lack of spices sets nothing. The site is still chosen for the good that was really missing. Changing the 3 at `0x532ff3` to 4 repairs the list, but not the whale oil.
+A lack of whale oil has a rule of its own, `or 40020h` (`0x533011`). It switches on the grain farm and a production modifier for the hunting lodge, not the fisherman. The right bit is 0x20000, again one place lower than 0x40000: `town_new_setup` answers it with the fisherman (`+0x898`) and the output of whale oil (`+0x2cc`, which `0x50e6e5` multiplies by the workers). A lack of spices sets nothing. The site is still chosen for the good that was really missing. Changing the 3 at `0x532ff3` to 4 repairs the list, `or 20000h` the whale oil.
 
 > 📍 `alderman_new_town_businesses@0x532e30`, table `0x672c88`, `town_new_setup@0x5458d0`. The shift was first described by the [P3Modding wiki](https://github.com/P3Modding/p3modding.github.io/blob/master/src/bugs/new-settlement-ware-production.md).
 
@@ -1387,7 +1389,7 @@ Other traders may join your convoy. When it arrives and breaks up, each guest pa
 
 If the convoy breaks up before its goal, a different loop counts every foreign ship, and you lose 0.2 of standing and 30 of reliability for each. The penalty is complete, the reward is not.
 
-> 📍 `convoy_disband@0x50a580`, `merchant_captain_repute@0x4f9050`.
+> 📍 `convoy_disband@0x50a580`, `merchant_captain_repute@0x4f9050`; fix `convoy_thanks` in `mods/fixes`
 
 ## 142. The Hanseatic League's own pirate hunt exists but cannot be called
 **Class:** oddity · **Status:** confirmed 2026-12-23 (assembly) · **In play:** a third kind of joint fleet, beside boycott and blockade, that nobody ever sees
@@ -1443,7 +1445,7 @@ There are two kinds of summer storm: type 0 damages ships, type 1 does not (quir
 
 On a float the lowest byte is the end of the mantissa. It is zero only when the division comes out even. The spawner runs on every third day from day 90 to 333; on the 28 of those that are divisible by 9 the storm is harmless, on the other 54 it is not, in April as in November.
 
-> 📍 `sched_spawn_summer_storm@0x4e3f44`, constant 0x672844; `findings/weather-season.md`
+> 📍 `sched_spawn_summer_storm@0x4e3f44`, constant 0x672844; `findings/weather-season.md`; fix `spring_storms` in `mods/fixes`
 
 ## 148. A captain who retires after changing ships hangs the game
 **Class:** bug · **Status:** confirmed 2026-12-23 (assembly; the loop was run in the game) · **In play:** the game stands still for good on the day the captain leaves
@@ -1501,3 +1503,13 @@ A freed text of up to 64 letters is a link in a list of free ones, and the link 
 With the game at a normal speed two events rarely meet. They do at high speed, or when the player leaves the window open. All other lists of texts in the program copy their texts properly.
 
 > 📍 0x46a534, 0x46a559 (all destroyed, none may be), 0x4699c7, 0x4699ec (all, only the first may be); fix `events` in `mods/fixes`; to see it: `[dev] check_strings = on` (`loader/core/strings.c`)
+
+## 155. In the contest for a town's favour the same player always wins, and he pays for both
+**Class:** bug · **Status:** confirmed 2026-12-24 (script and interpreter; not played) · **In play:** only with two or more human players: who gained more favour in the town does not matter
+
+The job is the script `missions_addon/WettbewerbAnsehen.p2m`. It picks two human players with an office in the same town, takes a stake from each and compares after 50 days how much their reputation there has grown. Two slips:
+
+- Instruction 116 is "if the first gained more go to 117, else go to 117". The branch for the second player (122..127) is never reached. The first gets "Won" and the prize, worked out from his own gain; the second gets "Lost".
+- Instructions 94..103 run once for each player, to send the letter and take the stake. The payments (99, 102) name the first player's variable both times, and both stakes stand in each round. He pays the sum of the two stakes twice, the second player nothing.
+
+> 📍 `mission_script_run@0x4ecf64` (commands 28 and 0xf8); the scripts were read with their jumps for `findings/fixes.md`

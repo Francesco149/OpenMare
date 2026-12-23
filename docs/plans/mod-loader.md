@@ -57,7 +57,7 @@ renderer comes later as a second listener on the same blits, checked against the
 | the town scrolls by the pixel | `loader/display/scroll.c`, `findings/town-scrolling.md` | works under wine, both editions; the feel at 144 on a real screen is open |
 | any screen size, widescreen | `findings/screen-modes.md`, `loader/display/size.c` | works under wine at eight sizes |
 | the overview window, windows for mods | `mods/overview`, `mod.ui.window` | works |
-| 27 mistakes of the original as switches | `mods/fixes`, `findings/fixes.md` | proven one by one in staged situations |
+| 38 switches for mistakes of the original | `mods/fixes`, `findings/fixes.md` | proven one by one in staged situations |
 | fewer interruptions by news, the nine hidden statistics pages | `mods/letters`, `mods/statistics`, `findings/letters.md`, `findings/statistics-pages.md` | work, single and network games (`findings/network-with-loader.md`) |
 | network games | `findings/network-with-loader.md`, `loader/tests/network.py` | the same world on both computers, two copies on one machine under wine: with and without the loader, different settings, GOG with Steam's code, saves loaded again; not tried: two real machines, Windows |
 | the recorded games with the loader inside | `loader/tests/off.py`, rhost `--attach` | all 123 with everything switched off: the same random numbers, pictures and files as without it (two state words apart, both explained); again before a release |
@@ -66,7 +66,7 @@ renderer comes later as a second listener on the same blits, checked against the
 
 Then:
 1. A real run on Windows by the owner: the GOG copy is ready at `C:\om-play\Patrician III` on cutestation (updated from the zip); Steam's wrapped exe needs Steam running.
-2. Comfort, second set, ranked in `reference/mods-and-wishes.md`: the open fixes in `findings/fixes.md`.
+2. Comfort, second set, ranked in `reference/mods-and-wishes.md`. Of the fixes only those for network games are open (`findings/fixes.md`).
 3. The GPU renderer in the order of `plans/gpu-renderer.md`: mirror, sharp text, zoom, larger pictures.
 4. Release: hours of play on both editions (`loader/tests/soak.py`, `--card`), `loader/tests/off.py`, the owner's go. Then: `loader/CHANGELOG.md` gets its date, tag `loader-v0.1.0` = `OM_VERSION`; the workflow builds and
    makes a **draft** with these notes; publish it on GitHub; `LOADER_DOWNLOAD` in `tools/site/build.py` shows the download on the site.
