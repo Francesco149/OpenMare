@@ -34,6 +34,7 @@ static void begin(const char *how)
     else if (others != OM_NO_DISPLAY) om_display_init();
     if (!g_host || om_get_int("dev", "host-ui", 0)) om_ui_init();        /* .. and compares pictures with the original's */
     if (g_host && om_get_int("dev", "host-scroll", 0)) dp_scroll_set("smooth");     /* on a cell the pictures must be the original's: the recorded games compare them */
+    if (g_host) om_zoom_host(om_get_int("dev", "host-zoom", 0));
     om_host_init();
     om_hooks_end();
 }

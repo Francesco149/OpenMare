@@ -68,6 +68,8 @@ const char *card_open(ID3D11Device *d, ID3D11DeviceContext *c);     /* NULL = do
 void card_close(void);
 void card_prepare(uint32_t targets, uint32_t large, uint32_t scale);    /* the buffers for the next M_BEGIN: 0.1 s for a large screen */
 int card_ready(void);                                   /* the driver has made what card_open and card_prepare want; never waits */
+void card_handed(void);                                 /* a packet is complete */
+int card_free(void);                                    /* at most one of the packets handed on is not finished; never waits */
 long card_draw(const uint8_t *packet, uint32_t bytes);  /* < 0: the device is lost */
 void card_plain(int on);                                /* a test: the picture of scale 1 in the same size; 0 = back */
 ID3D11ShaderResourceView *card_picture(void);           /* w * scale x h * scale */

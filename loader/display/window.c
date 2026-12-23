@@ -143,6 +143,7 @@ static void move_to(POINT g, WPARAM keys)
     g_sent = g;
     next(WM_MOUSEMOVE, keys, MAKELPARAM(g.x, g.y));
 }
+void dp_mouse_again(void) { if (dp.focus && g_sent.x >= 0) move_to(g_sent, g_buttons); }      /* something else is below it now */
 static void let_go(void)                                /* the game hears of no key while it is in the background: what is pressed counts as released */
 {
     static const struct { int mk; UINT up; } b[] = { { MK_LBUTTON, WM_LBUTTONUP }, { MK_RBUTTON, WM_RBUTTONUP }, { MK_MBUTTON, WM_MBUTTONUP } };

@@ -111,9 +111,14 @@ static HRESULT mirror_draw(void)                        /* what has arrived; not
     if (card.limit != limit) om_log("mirror: no room on the graphics card for %d times the size", card.limit + 1);
     for (int i = 0; dp_mirror_next(&p, &n); i++) {
         if (i == 3) { SetEvent(g_wake); break; }
+        if (g_mirror && !card_free()) {                 /* it is still busy with the last two: the packet waits, and in the end the game notices */
+            for (DWORD t = GetTickCount(); !card_free() && GetTickCount() - t < 50; ) Sleep(1);
+            if (!card_free()) { SetEvent(g_wake); break; }
+        }
         const uint32_t compared = card.compared; const int limit = card.limit;
         const HRESULT hr = g_mirror ? card_draw(p, n) : S_OK;
         if (FAILED(hr)) { dp_mirror_drawn(); return hr; }
+        if (g_mirror) card_handed();
         if (card.limit != limit) om_log("mirror: no room on the graphics card for %d times the size", card.limit + 1), dp_mirror_want(1);
         if (card.different) {
             g_strikes++;

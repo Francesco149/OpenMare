@@ -17,6 +17,8 @@ disassembly and from runs of the game with `rd`, two of them networked. Screens 
   other = joining (`0x54ae50`: InitConnect, JoinServer, ConnectSettings). Outgoing operations: `op_submit@0x54aa70` (spins with
   `Sleep(1)` at 52 pending).
 
+**Random numbers**: each machine has a stream of its own; what the world needs is drawn by slot 0 and sent as an operation ([town-scrolling.md](town-scrolling.md) "Zoom and the random numbers").
+
 ## Playing two sides on one machine
 
 The bunker sandbox shares the host network (`--share-net`), so two `rd` sessions there are two players:

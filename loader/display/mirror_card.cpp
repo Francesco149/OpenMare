@@ -100,11 +100,12 @@ static void letters(void)
     }
 }
 
+static ID3D11Query *q_done[2]; static uint32_t g_handed;       /* the last two packets */
 void card_close(void)
 {
     drop(u_picture); drop(v_picture); drop(t_picture); drop(u_targets); drop(u_large); drop(u_result);
     for (auto &v : v_in) drop(v);
-    drop(cs_draw); drop(cs_show); drop(cs_check); drop(cs_enlarge); drop(q_ready);
+    drop(cs_draw); drop(cs_show); drop(cs_check); drop(cs_enlarge); drop(q_ready); for (auto &q : q_done) drop(q);
     drop(b_ops); drop(b_tiles); drop(b_lists); drop(b_store); drop(b_letters); drop(b_targets); drop(b_large); drop(b_result); drop(b_back); drop(b_const);
     if (g) VirtualFree(g, 0, MEM_RELEASE);
     g = NULL; dev = NULL; ctx = NULL; g_begin = {}; card.serial = 0; card.w = card.h = card.scale = 0; g_numbers = {}; g_room = 0;
@@ -155,6 +156,19 @@ int card_ready(void)
     if (q_ready && ctx->GetData(q_ready, NULL, 0, D3D11_ASYNC_GETDATA_DONOTFLUSH) == S_FALSE) return 0;
     drop(q_ready);
     return 1;
+}
+/* A driver takes work without end and copies every upload into the memory of this process until the card gets to it: a slow card (wine's software one: 1.2 GB in 10 s) used up
+ * the 2 GB, and the SGL stopped with "Out of memory".  So a packet is only handed on when the last but one is finished */
+void card_handed(void)
+{
+    const D3D11_QUERY_DESC q = { D3D11_QUERY_EVENT, 0 }; auto &d = q_done[g_handed % 2];
+    if (!d && FAILED(dev->CreateQuery(&q, &d))) { d = NULL; return; }
+    ctx->End(d); g_handed++;
+}
+int card_free(void)                                     /* 0 = it still has two packets to draw */
+{
+    ID3D11Query *d = q_done[g_handed % 2];
+    return !d || ctx->GetData(d, NULL, 0, 0) != S_FALSE;
 }
 ID3D11ShaderResourceView *card_picture(void) { return v_picture; }
 

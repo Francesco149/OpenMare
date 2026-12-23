@@ -2,6 +2,7 @@
 --
 -- The game itself scrolls with the arrow keys and at the edges.  So this mod moves nothing for them: it holds the arrow keys down for W A S D, keeps the mouse
 -- two pixels away from an edge that shall not scroll, and changes the two numbers that say how fast it goes.
+local ffi = require('ffi')
 local mem, input, game = mod.mem, mod.input, mod.game
 local town, map = mod.sym.ptr('g_town_view'), mod.sym.ptr('g_ui_nav_map')
 local mouse_x, mouse_y = mod.sym.ptr('g_mouse_x'), mod.sym.ptr('g_mouse_y')
@@ -57,7 +58,10 @@ local function edges(keep)                                      -- the limits th
 end
 
 ---------------------------------------------------------------- dragging
-local MAP_X, MAP_Y, VIEW_X, VIEW_Y, VIEW_W, VIEW_H = 0x29e4, 0x29e6, 0x14, 0x18, 0x2c, 0x30
+local MAP_X, MAP_Y, VIEW_X, VIEW_Y, GET_W, GET_H = 0x29e4, 0x29e6, 0x14, 0x18, 0x44, 0x48
+local function size(v, slot)                                    -- asked of the view itself: a zoomed one answers with its size on the screen, its fields hold another
+  return ffi.cast('int (__thiscall *)(void *)', mem.read_u32(mem.read_u32(v) + slot))(ffi.cast('void *', v))
+end
 local from
 local function drag(on)
   if not on or not cfg.drag or not input.down('mouse_middle') then from = nil return end
@@ -67,7 +71,7 @@ local function drag(on)
   local is_town = view == town[0]
   if not from or from.v ~= v then
     local l, t = mem.read_i32(v + VIEW_X), mem.read_i32(v + VIEW_Y)
-    if x < l or y < t or x >= l + mem.read_i32(v + VIEW_W) or y >= t + mem.read_i32(v + VIEW_H) then return end    -- it has to begin in the view
+    if x < l or y < t or x >= l + size(v, GET_W) or y >= t + size(v, GET_H) then return end    -- it has to begin in the view
     from = { v = v, x = x, y = y }
     if is_town then from.sx, from.sy = game.town_place()
     else from.sx, from.sy = mem.read_i16(v + MAP_X), mem.read_i16(v + MAP_Y) end
@@ -75,7 +79,7 @@ local function drag(on)
   local dx, dy = from.x - x, from.y - y
   if is_town then game.town_place(from.sx + dx, from.sy + dy)
   elseif from.dx ~= dx or from.dy ~= dy then
-    map_center(view, from.sx + dx + math.floor(mem.read_i32(v + VIEW_W) / 2), from.sy + dy + math.floor(mem.read_i32(v + VIEW_H) / 2))
+    map_center(view, from.sx + dx + math.floor(size(v, GET_W) / 2), from.sy + dy + math.floor(size(v, GET_H) / 2))
   end
   from.dx, from.dy = dx, dy
 end
