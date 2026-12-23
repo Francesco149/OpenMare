@@ -1,0 +1,38 @@
+<h2>What this is</h2>
+<div class="plate" style="width:330px">{{front_clip}}</div>
+<p><b>OpenMare is Patrician III on a new engine.</b> The game's own program, {{fns}} functions and {{kb}} KB of machine code from 2003, has been translated to C, and so have its five libraries (renderer, archives, images, video, network).
+The result is <code>openmare-standalone.exe</code>: put it in the folder of your own copy, start it, and you play Patrician III. The original <code>Patrician3.exe</code> is still read, but only for its tables, texts and pictures.
+Not one of its instructions runs.</p>
+<p>It is meant to be <b>the same game, bugs included</b>. So most of the work is not the translation but the comparison: every function is run beside the original on the same data, and whole recorded games must end with the same random numbers and the same pixels.
+What we found on the way is on two pages: <a href="quirks.html">quirks and bugs of the engine</a>, and <a href="hidden.html">things the game hides</a>.</p>
+<p>Why? The game sells to this day and has no source code. A program in C can be read, repaired and carried to machines on which a Windows program of 2003 will not start.</p>
+<h2>Status</h2>
+<table class="d"><tr><th style="width:36%">question</th><th style="width:15%">answer</th><th>how we know</th></tr>
+<tr><td>Does the game run without the original's code?</td><td class="g">yes</td><td>At every start the program checks its own memory: where the original's code would be there are only stop instructions and jumps into ours. If that fails, it ends.</td></tr>
+<tr><td>Does it play like the original?</td><td class="g">{{games}} of {{games}} games</td><td>{{games}} recorded games, {{hours}} hours at normal speed, played by the original and by the port: same frame count, same random numbers, same picture in every frame.</td></tr>
+<tr><td>Functions translated</td><td class="g">{{translated}} of {{fns}}</td><td>Of the other eight, four are part of the save packer, which was rewritten by hand as one piece, three can be reached by nothing, one is a false entry in the listing.</td></tr>
+<tr><td>Functions compared beside the original in play</td><td class="g">{{clean}}, {{diverged}} differ</td><td>{{clean_pct}} % of the code bytes. {{never}} more were reached and cannot be run twice (they show a picture, write a file ..).</td></tr>
+<tr><td>Functions compared in an emulator</td><td class="g">{{emu}} of {{emu_tried}}</td><td>Original and port get the same made-up memory. {{emu_bad}} differ, on states the game should never produce; {{emu_no}} do something the emulator cannot.</td></tr>
+<tr><td>Code that neither play nor emulator has run</td><td class="y">29,881 bytes, 1.3 %</td><td>Mostly one-off mission steps and a few clicks on the sea map. If there is an error left, it is likely there.</td></tr>
+<tr><td>Played by a person on Windows 11</td><td class="g">yes, first session</td><td>Nothing wrong found on 23 December 2026. Before that it was played under wine: half an hour side by side with the original, and network games between the two.</td></tr>
+<tr><td>Can I download it?</td><td class="r">not yet</td><td>The C is made from <i>your</i> copy of the game by the tools in the repository, and is not published. That needs the GOG version (English), IDA Pro and some patience: <a href="{{gh}}/blob/master/docs/plans/mass-port.md">how</a>.</td></tr>
+<tr><td>Other versions, languages, systems</td><td class="r">no</td><td>Only the English GOG build. The C still uses the original's memory addresses; a 64-bit or Linux version is a later step.</td></tr>
+</table>
+<h3>Seven months in one picture</h3>
+{{chart}}
+<p class="small dim">Share of the engine's code bytes that exist in C. The brown line is the first attempt: function by function, by hand. In December a generator took over, working from the decompiler's syntax trees. The green line counts only code that ran beside
+the original and gave the same result.</p>
+<h2>From the test games</h2>
+{{front_stills}}
+<p>Nobody records {{hours}} hours of a trading game by hand: nearly all of the {{games}} games were played by AI agents, which see the game through a small command line. They have been mayors and pirates, starved towns, lost sieges and got married.
+<a href="play.html">Films and pictures</a>, <a href="games.html">the full list</a>.</p>
+<h2>What is missing</h2>
+<ul>
+<li>Long games by people who know every corner. If you own the GOG version and can build it, tell us what feels wrong.</li>
+<li>Reaching the last 1.3 %: a boarded AI merchant and the trial that follows, a harbour battle won by hand, the rarer Alderman missions.</li>
+<li>Readable code. {{named_pct}} % of the code has names and a line of explanation, but generated C is still generated C.</li>
+<li>A way to build it without IDA Pro.</li>
+</ul>
+<!--side-->
+<div class="box"><h4>Log</h4><div class="small">{{news}}</div></div>
+<div class="box"><h4>Thanks</h4><div class="small">To the <a href="https://p3modding.github.io/">P3Modding</a> people, who documented the archives, routes, town sums and sea battles of this game years before us. We check against their wiki and copy nothing.</div></div>

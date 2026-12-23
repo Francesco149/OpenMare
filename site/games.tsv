@@ -1,0 +1,124 @@
+name	group	what
+rd-battle-manual	Battles	Steers a sea battle by hand, loses a boarding and sees one ship flee.
+rd-battle-save-load	Battles	Saves during a sea battle, loads it again and sees the enemy flee.
+rd-battle-won	Battles	Fights a manual battle with five small ships and captures a pirate cog.
+rd-boarding-battle	Battles	Boards enemy ships by hand, losing twice and winning once.
+rd-sea-battle	Battles	Attacks the pirate Beneke in an automatically resolved battle and loses.
+rd-sink-ship	Battles	Fights a manual sea battle and sinks an enemy ship.
+rd-town-raid-lost	Battles	Attacks Malmo's defences by hand and loses every ship.
+rd-town-raid-manual	Battles	Steers a fleet against Groningen's tower, wins the raid and takes the loot.
+rd-child	Family and church	Waits after the wedding until a daughter is born.
+rd-marriage	Family and church	Finds a bride through the broker, marries and holds a wedding feast.
+rd-social	Family and church	Donates to the church, holds a feast and bribes at the bath house.
+rd-buildings-tour	First steps	Opens the window of each building in Luebeck during a new game.
+rd-first-purchase	First steps	Starts a new game and buys goods at the Luebeck market.
+rd-first-voyage	First steps	Loads the first ship, sails to another Hanse town and sells goods there.
+rd-sell-goods	First steps	Buys salt into the office and sells it back using every quantity button.
+rd-tutorials	First steps	Starts tutorial parts two to five and reads through their instruction pages.
+rh-boot	First steps	Starts the game, lets the intro finish and reaches the main menu without input.
+rh-newgame	First steps	Starts a new single game from the main menu and arrives in Luebeck.
+rd-year-1	Long games	Lets a trade route run through a year and its town elections.
+rd-year-2	Long games	Runs on through another year of elections from where the first ended.
+rd-riga-courier	Menus and saves	Starts with changed settings, fails a courier job and reaches the final score table.
+rd-save-load	Menus and saves	Saves a game, changes things and loads the save again.
+rd-sweep-menus	Menus and saves	Works through the options, start-up settings and load screen, including deleting a save.
+rd-sweep-multiplayer	Menus and saves	Sets up a hot seat game where two players take turns and chat.
+rd-sweep-multiplayer-shares	Menus and saves	Sells and buys company shares in a multiplayer game.
+rd-views-survey	Menus and saves	Pages through statistics, chronicle, town panels, news and the ship list.
+rd-campaign-blackdeath	Missions and campaigns	Starts the Black Death mission, saves it and loads it again.
+rd-fire-win	Missions and campaigns	Feeds the poor after the Luebeck fire and wins the mission.
+rd-flying-trader-1	Missions and campaigns	Plays the Flying Trader campaign to travelling merchant through several story letters.
+rd-found-town	Missions and campaigns	Supplies a new town and wall until Windau is founded.
+rd-mission-lock	Missions and campaigns	Tries to take a second Alderman mission while one is still open.
+rd-missions-load-1	Missions and campaigns	Loads saved campaign missions to check that they resume.
+rd-missions-load-2	Missions and campaigns	Loads the other saved campaign missions to check that they resume.
+rd-missions-start-1	Missions and campaigns	Starts campaign missions from the menu and saves them for later loading.
+rd-missions-start-2	Missions and campaigns	Starts further campaign missions from the menu and saves them.
+rd-missions-start-3	Missions and campaigns	Starts the remaining campaign entries from the menu and saves them.
+rd-overland-fail	Missions and campaigns	Lets the deadline of an overland route mission pass and fails it.
+rd-overland-route	Missions and campaigns	Delivers the goods for an overland route from Cologne to Bremen on time.
+rd-poor-harvest	Missions and campaigns	Supplies a starving town through winter and wins the Poor Harvest mission.
+rh-campaign-church	Missions and campaigns	Starts a campaign in Luebeck and clicks on the church.
+rd-alderman	Politics	Is called to be the Alderman's agent and accepts an overland route mission.
+rd-alderman-elected	Politics	Completes more pirate hunts, stays mayor and is elected Alderman.
+rd-alderman-powers	Politics	Uses the Alderman's office to call a Hanse Day and vote on measures.
+rd-council-meeting	Politics	Proposes a tax motion and sees the town council pass it.
+rd-demotion	Politics	Lets reputation fall and loses offices while keeping the Patrician rank.
+rd-extra-tax	Politics	Passes an extra tax in the council and sees it collected.
+rd-hanse-blockade	Politics	Bribes enough seats to blockade London and waits for the blockade to end.
+rd-hanse-measure	Politics	Carries a boycott of Bergen at the Hanse Day and is fined for breaking it.
+rd-mayor	Politics	Wins the election for Lord Mayor of Luebeck.
+rd-mayor-coffers	Politics	Takes gold from the town coffers as mayor and loses some standing.
+rd-mayor-term	Politics	Orders defences, forms a town guard and passes a council motion as mayor.
+rd-news-council	Politics	Reads all the news, then calls a council meeting and votes.
+rd-patrician	Politics	Waits for promotion to Patrician and is passed over.
+rd-patrician-free	Politics	Raises reputation with trading, donations and loans until promoted to Patrician.
+rd-rank-up	Politics	Sells goods to the prince and is promoted to Councillor.
+rd-town-hall	Politics	Reads the town hall pages and toggles the candidacy for office.
+rd-trial-acquit	Politics	Is convicted of smuggling once and acquitted once by bribing the judges.
+rd-auto-route	Routes and convoys	Hires a captain and sets up a first automatic trade route.
+rd-convoy	Routes and convoys	Arms a lead ship and forms a private convoy.
+rd-convoy-joiner	Routes and convoys	Waits with a public convoy until another merchant joins and pays.
+rd-convoy-leave	Routes and convoys	Removes ships from a convoy and then disbands it.
+rd-convoy-orders	Routes and convoys	Turns a departing convoy back, leaves it and gives orders to grouped ships.
+rd-convoy-trade	Routes and convoys	Buys and sells goods for a whole convoy through its trade window.
+rd-expedition	Routes and convoys	Sends a convoy to explore the Mediterranean and receives its report.
+rd-expedition-contract	Routes and convoys	Watches a siege, runs three contract expeditions and loses the last cog.
+rd-expedition-trade	Routes and convoys	Sends trading and contract expeditions to the Mediterranean and reads the results.
+rd-public-convoy	Routes and convoys	Forms a public convoy and sails it without anyone joining.
+rd-route-convoy	Routes and convoys	Puts a convoy on an automatic route that trades at each stop.
+rd-route-months	Routes and convoys	Runs an automatic route with bad price limits until it halts itself.
+rd-route-steady	Routes and convoys	Keeps an automatic route trading beer and iron goods without halting.
+rd-hideout-won	Sea and pirates	Attacks a pirate hideout three times until it is destroyed.
+rd-hire-pirate	Sea and pirates	Hires a pirate in a tavern to raid on the player's behalf.
+rd-piracy-trial	Sea and pirates	Attacks a town under the pirate flag and is fined after a trial.
+rd-pirate-hideout	Sea and pirates	Finds a pirate hideout for the Alderman, attacks it and is beaten off.
+rd-pirate-hunt	Sea and pirates	Takes the Alderman's mission against a wanted pirate and captures the ship.
+rd-pirate-line	Sea and pirates	Turns pirate, chases ships and attacks Malmo twice without success.
+rd-pirate-line-2	Sea and pirates	Raids Groningen with a fleet, takes its loot and serves the punishment.
+rd-repair	Sea and pirates	Upgrades and renames a ship at the shipyard.
+rd-repair-damage	Sea and pirates	Pays the Luebeck shipyard to repair a ship damaged in battle.
+rd-sea-orders	Sea and pirates	Sets sea waypoints, box-selects ships and uses the overview map and spyglass.
+rd-shipyard	Sea and pirates	Orders a new ship, waits for delivery and hires its sailors.
+rd-sweep-ships-map	Sea and pirates	Tries ship selection, hotkeys, sea map orders, routes and crew transfers.
+rd-builder-tycoon	Town and building	Opens offices in six towns, starts production and sets up three routes.
+rd-builder-tycoon-2	Town and building	Extends production to seven towns, adds barns and schools and is re-elected mayor.
+rd-builder-tycoon-3	Town and building	Upgrades and adds ships, demolishes and auctions businesses, and takes loans.
+rd-business-auction	Town and building	Joins the guild and auctions off a brickworks.
+rd-production	Town and building	Builds a brickworks and watches it send bricks to the office.
+rd-production-chain	Town and building	Builds businesses in Aalborg and Luebeck and links them by convoy.
+rd-sweep-town-windows	Town and building	Presses the buttons on the less visited pages of each town building.
+rd-town-tour	Town and building	Visits a rival's office, both auctions, the town gate and the shipyard.
+rd-contract	Trade	Accepts a town hall offer for wool, delivers the loads and gets paid.
+rd-fleet-build	Trade	Builds seven ships from a new game and reaches the Councillor rank.
+rd-grant-loan	Trade	Lends money to a citizen and gets it back with interest.
+rd-guild-auction	Trade	Borrows the guild fee, joins the guild and sells a ship at auction.
+rd-guild-wait	Trade	Joins a guild and waits months for an auction that never comes.
+rd-loan	Trade	Borrows from the money lender and repays the loan.
+rd-loan-default	Trade	Takes a loan, fails to repay it and has goods impounded.
+rd-manager	Trade	Hires an office manager, gives trading orders and reads the profit pages.
+rd-med-contract	Trade	Delivers part of a Mediterranean skin contract and lets the rest expire.
+rd-month-boundary	Trade	Fast-forwards past the first of August and reads the monthly news.
+rd-outfitting	Trade	Moves weapons and cutlasses between a docked ship and the office.
+rd-pilot-trade	Trade	Trades with one small ship from thirty thousand gold to the Trader rank.
+rd-price-guarantee	Trade	Delivers part of a price guarantee order and gains only reliability.
+rd-prince-delivery	Trade	Agrees to supply the local prince and makes two deliveries from the office.
+rd-ship-office-transfer	Trade	Moves goods between office and ship, then tries to buy more than affordable.
+rd-smuggler	Trade	Takes smuggling jobs from taverns, lets one expire and completes another.
+rd-tavern-people	Trade	Buys a tip from the informer and takes on a traveller at taverns.
+rd-town-notices	Trade	Tries to accept a town hall contract as a Shopkeeper and is refused.
+rd-weapons-trader	Trade	Buys ship weapons at the smith, loads them and visits the tavern trader.
+rh-trade-1	Trade	Plays a trading session with mouse and keyboard and ends by saving the game.
+rh-voyage-1	Trade	Continues a trading game, then loads a campaign from inside the game.
+rd-fire	War and disaster	Lives through the great fire of Luebeck and rebuilds two houses.
+rd-plague	War and disaster	Watches the Black Death spread from town to town for nine weeks.
+rd-siege-live	War and disaster	Follows a siege of Luebeck until the town falls.
+rd-siege-watch	War and disaster	Checks the towns for signs of a siege and finds none.
+rd-storm	War and disaster	Sails through winter storms and loses a ship that has no captain.
+rd-war-buy	War and disaster	Offers the mercenaries too little, then pays enough to end the siege.
+rd-war-mayor	War and disaster	Prepares Luebeck's defences as mayor until mercenaries lay siege to it.
+rd-war-outlaws	War and disaster	Hires a pirate and a burglar, attacks Riga and is fined for piracy.
+rd-war-reelect	War and disaster	Wins re-election, loses a cog attacking Stettin and delivers into a besieged town.
+rd-war-sortie	War and disaster	Orders a sortie that beats the besieging mercenaries and plays into the next year.
+rd-war-surr	War and disaster	Surrenders Luebeck to the besieging mercenaries at the town gate.
+rd-winter-ice	War and disaster	Waits out winter while ice closes the port of Ladoga to a ship.

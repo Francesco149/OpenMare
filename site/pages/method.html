@@ -1,0 +1,49 @@
+<h2>From machine code to C</h2>
+<pre class="art"> your Patrician3.exe + DLLs
+        |
+        v
+ IDA Pro + decompiler ----> one syntax tree per function
+                                   |            kb/  names, types, comments (ours)
+                                   v              |
+                            tools/port/emit.py <--+
+                                   |
+                                   v
+                     C, one file per original source file  ---> openmare-standalone.exe
+                                   |
+        +--------------------------+---------------------------+
+        v                          v                           v
+ beside the original        instead of the original     in an emulator
+ (each call compared)       (whole games compared)      (made-up memory)</pre>
+<p>The first attempt went function by function, by hand, and reached 11 % in half a year. Other projects feed the decompiler's <i>text</i> to scripts and lose types on the way. OpenMare takes the decompiler's <b>syntax trees</b>: they still know the width and
+sign of every value, the place of every variable on the stack and the calling convention, so the output is C that can stand in for the original function at the same address. Ten seconds for the whole engine.</p>
+<p>What the trees get wrong was the real work: arguments lost where two calls share a stack slot, constants mistaken for code addresses, floating point rounding, records that the decompiler split into pieces. Each cause was fixed in the generator, not in its output.
+Close to two hundred functions are written by hand: the save packer, the drawing loops in assembler, the maths library.</p>
+<h2>Making the original repeat itself</h2>
+<p>To compare two programs, one of them has to do the same thing twice. Windows games do not: clocks, threads, memory addresses, mouse moves and leftovers in memory differ every time. <a href="{{gh}}/tree/master/tools/rhost">rhost</a> loads the original into our own
+process and takes these away:</p>
+<table class="d"><tr><th style="width:38%">what differs between two runs</th><th>what rhost does</th></tr>
+<tr><td>the clock</td><td>a clock of its own that moves only when the game sleeps: 50 frames are one second, however long they take</td></tr>
+<tr><td>threads</td><td>run as fibres, one after the other, always in the same order</td></tr>
+<tr><td>addresses of memory blocks and DLLs</td><td>fixed places for everything</td></tr>
+<tr><td>memory nobody has set</td><td>filled with zeros, because the game does read it (<a href="quirks.html">quirks</a>)</td></tr>
+<tr><td>window handles that end up in tables</td><td>numbered in the order of appearance</td></tr>
+<tr><td>mouse, keyboard, focus, the desktop</td><td>only what the recording says; the window is never shown</td></tr>
+<tr><td>sound, videos, files</td><td>silent and instant; what the game writes goes to a folder of the run</td></tr>
+</table>
+<p>After that, two runs end with the same memory but for a few known places, at several times normal speed.</p>
+<h2>Three ways to compare</h2>
+<ul>
+<li><b>Beside.</b> When the game calls a function, the state is kept, the original runs, the state is put back, the port runs, and everything they wrote is compared: {{clean}} functions, {{diverged}} differences.</li>
+<li><b>Instead.</b> The port's functions replace the original's and a whole game is played. Frame count, random numbers and every picture must agree. This finds what the first way cannot: rare paths, order, timing.</li>
+<li><b>Emulator.</b> For code no game has reached, original machine code and compiled C run on the same invented memory: {{emu}} of {{emu_tried}} agree.</li>
+</ul>
+<p>As a last test, games were recorded <i>after</i> everything had passed, picked for code that no older game had touched. All eleven played like the original at the first try.</p>
+<h2>No code of the original: how sure?</h2>
+<p>The program builds the game's memory from the files on your disk: tables, texts and variables are copied, a section with code is <b>never copied</b>. In its place stand stop instructions, with a jump into our code where a function begins.
+At every start an audit goes through these ranges byte by byte, writes a report and ends the program if anything is off. A second check, over the finished exe, finds no function of the original in it and no piece of its data.</p>
+<h2>Limits</h2>
+<ul>
+<li>"Like the original" was tested in {{games}} games and an emulator. That is a lot, and not a proof.</li>
+<li>Some functions read memory nobody ever set. We reproduce what the original finds there in the cases we have seen. A new sea battle could still go another way.</li>
+<li>Pictures were compared at the last step before Windows. Whether it <i>feels</i> the same, and sounds the same, needs people.</li>
+</ul>

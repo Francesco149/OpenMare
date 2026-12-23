@@ -1,0 +1,9 @@
+date	text
+23 Dec 2026	Page opened; source public. First session by a person on Windows 11: nothing wrong found.
+23 Dec 2026	Eleven new games recorded *after* the engine was finished, chosen for code nobody had run: 11 of 11 play like the original at the first try.
+23 Dec 2026	With every function replaced, the whole set of test games plays like the original: same frames, same random numbers, same pixels. The day before it was 52 of 104.
+22 Dec 2026	`openmare-standalone.exe` starts without a line of the original's code: videos, new game, trade, a voyage, save, load, a network game against the original.
+22 Dec 2026	The generator turns 7,101 functions into C in one go. Half a year by hand had done 11 %.
+13 Nov 2026	Agents start playing: the game can be stepped, clicked, read and rewound from a command line.
+23 Oct 2026	Start over on verification: the original now runs hidden inside our own process, always the same way.
+23 May 2026	First commit.

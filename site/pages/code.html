@@ -1,0 +1,11 @@
+<h2>Engine map</h2>
+<p>The game's program, cut into its source files. The borders come from traces the compiler left: the start-up code of each file is listed in link order, and the files are linked in alphabetical order of their (German) class names.
+Module names are ours, class names such as CNavMap are the original's. Point at a name for a note.</p>
+<p class="small"><b>played</b>: functions that some test game runs. <b>equal beside the original</b>: called in both programs on the same memory, same result every time. <b>equal in the emulator</b>: same result on made-up memory.
+The bar: <span class="bar" style="display:inline-block;vertical-align:middle;width:30px"><i style="width:100%"></i></span> bytes equal beside the original,
+<span class="bar" style="display:inline-block;vertical-align:middle;width:30px"><i class="b" style="width:100%"></i></span> played only.</p>
+{{modules}}
+<h3>The libraries</h3>
+<table class="d"><tr><th>file</th><th class="n">functions</th><th class="n">KB</th><th class="n">own code in C</th><th class="n">equal beside the original</th><th class="n">equal instead of it</th></tr>{{dlls}}</table>
+<p class="small dim">The rest of each library is the compiler's runtime, translated as well and counted elsewhere. SchnellTransfer.dll (network, 3,733 functions) was checked by playing: twelve days of a network game between original and port, same savegame on both sides.
+Three helpers of other companies run as they are: Miles (sound), Intel's JPEG reader and the Bink video player.</p>

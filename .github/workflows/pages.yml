@@ -1,0 +1,33 @@
+# The web page: built from master's own numbers and texts (tools/site/build.py), pictures and films from the branch site-media
+name: pages
+on:
+  push:
+    branches: [master]
+    paths: ["site/**", "tools/site/**", "docs/port-ledger.json", "docs/findings/engine-quirks.md", "kb/modules.tsv", "tests/scenarios/**", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: site-media
+          path: build/site-media
+      - run: python3 tools/site/build.py --media build/site-media
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/site
+      - id: deployment
+        uses: actions/deploy-pages@v4

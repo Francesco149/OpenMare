@@ -1,0 +1,18 @@
+<h2>Films</h2>
+<p>Replays of games that AI agents played. In these pictures <b>the port is running</b>, with all code of the original blanked out: the recorded clicks go in, the new engine does the rest. Real speed unless noted; no sound.</p>
+{{clips}}
+<h2>Pictures</h2>
+<p>Click for full size (1280 x 1024 is the game's largest mode).</p>
+{{stills}}
+<h2>How an agent plays</h2>
+<p>The game runs hidden and stands still between commands. An agent says what to do and reads what happened as text, with a screenshot when it needs one. Every state can be saved and gone back to, so a lost election costs a minute and not an evening.</p>
+<pre class="art">./rd new R --from fresh              <span class="dim">a new run, or one that goes on from an older game</span>
+./rd click R 640 512                 <span class="dim">click in the window</span>
+./rd wait R --until EXPR             <span class="dim">let time pass until something in memory is true</span>
+./rd text R                          <span class="dim">every text on the screen, with its place</span>
+./rd look R                          <span class="dim">a picture</span>
+./rd ck R save NAME | load NAME      <span class="dim">savestates of the whole game; also "undo"</span>
+./rd verify R                        <span class="dim">play the run again from the start: same end?</span>
+./rd file R NAME                     <span class="dim">keep it as a test game</span></pre>
+<p>What is kept is only the list of clicks and keys with their frame numbers. Played back, it gives the same game every time, in the original and in the port: that is what makes it a test. The guide the agents work from grew into a
+<a href="{{gh}}/blob/master/docs/reference/game-guide.md">game guide</a> of its own.</p>
