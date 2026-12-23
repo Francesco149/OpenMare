@@ -47,6 +47,9 @@ int  om_patch(uint32_t va, const void *old, const void *now, int n);    /* only 
 /* ---- mute.c: [dev] mute ---- */
 void om_mute_init(void);
 
+/* ---- strings.c: [dev] check_strings ---- */
+void om_strings_init(void);
+
 /* ---- frame.c: the place between two frames, on the game's thread ---- */
 typedef void (*om_fn)(void);
 void om_frame_init(void);

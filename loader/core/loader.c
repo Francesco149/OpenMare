@@ -25,6 +25,7 @@ static void begin(const char *how)
         if (n) om_log("%d imports taken back from ddraw.dll", n);
     }
     om_mute_init();
+    om_strings_init();
     om_frame_init();
     om_pace_init();
     if (!g_host && others != OM_NO_DISPLAY) om_display_init();     /* a host has a screen of its own .. */

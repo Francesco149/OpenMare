@@ -173,6 +173,14 @@ local function pointer_type(sig)                                -- "int __thisca
   if conv then return fmt('%s (%s *)%s', ret, conv, args), ret end
   return fmt('%s (*)%s', head, args), head
 end
+-- Every parse of such a type takes a place in LuaJIT's table of types, for good, and that has 65,536: a mod that calls mod.sym.call in every frame filled it in
+-- minutes, and then all mods failed one after the other.  So each type is made once.
+local pointer_types = {}
+local function pointer_ctype(sig)
+  local t = pointer_types[sig]
+  if not t then t = ffi.typeof((pointer_type(sig))) pointer_types[sig] = t end
+  return t
+end
 local sym = {}
 local function look(name, kind)
   local va, k, t = host.sym(name)
@@ -215,7 +223,7 @@ function sym.call(f, sig)                                       -- a function of
   if type(f) == 'string' then va, t = look(f, 'func') if not va then error(t, 2) end end
   sig = sig or t
   if not sig then error(tostring(f) .. ': its type is not known, give one', 2) end
-  return ffi.cast(pointer_type(sig), va)
+  return ffi.cast(pointer_ctype(sig), va)
 end
 
 ---------------------------------------------------------------- mod.hook.typed: a chain of mods around one function
