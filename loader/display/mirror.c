@@ -37,12 +37,21 @@ static void broken(const char *why)
     if (g_on && said++ < 5) om_log("mirror: %s, it begins anew", why);
     g_on = 0;
 }
+static DWORD g_slow_at, g_pause; static int g_slow;
 static int fresh(void)                                  /* waits for a packet to fill */
 {
     const DWORD t = GetTickCount(); const uint64_t t0 = ticks();
     if (g_sent - g_done >= 3) S.waits++;
     while (g_sent - g_done >= 3) {
-        if (GetTickCount() - t > (dp.renderer == CHECK ? 3000 : WAIT_MS)) { broken("the graphics card did not keep up"); return 0; }
+        if (GetTickCount() - t > (dp.renderer == CHECK ? 3000 : WAIT_MS)) {
+            /* a card that is too slow: 1 s of the CPU's picture, then 2, 4 ..; after the eighth time within minutes no more */
+            if (GetTickCount() - g_slow_at > 120000) g_slow = 0;
+            g_slow_at = GetTickCount(); g_pause = 1000u << g_slow++;
+            broken("the graphics card did not keep up");
+            if (g_slow == 8) om_log("mirror: too slow here: off until the next start");
+            g_waited += ticks() - t0;
+            return 0;
+        }
         WaitForSingleObject(g_free, 20);
     }
     g_waited += ticks() - t0;
@@ -175,7 +184,7 @@ static uint32_t g_room;                                 /* pixels */
 static void begin(uint32_t bits, int w, int h)          /* the first frame, or everything anew */
 {
     g_epoch = g_wanted;
-    if (!g_epoch || g_sent != g_done || !fresh()) return;
+    if (!g_epoch || g_sent != g_done || g_slow == 8 || (g_slow && GetTickCount() - g_slow_at < g_pause) || !fresh()) return;
     memset(g_bucket, 0, sizeof g_bucket); memset(g_pic, 0, sizeof g_pic);
     for (int i = 1; i <= PICTURES; i++) g_pic[i].chain = i < PICTURES ? i + 1 : 0;
     g_spare = 1; g_ring = STORE_END; g_released = 0; g_tick++; g_on = 1;
@@ -410,7 +419,8 @@ static int hook_all(void)
         { 0x501d070, on_gone, 0 }, { 0x5012e60, on_gone, 1 }, { 0x50019f0, on_show, 0 } };
     static void *orig[64]; int n = 0;
     uint8_t *code = VirtualAlloc(NULL, 64 * 32, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
-    if (!code) return 0;
+    DWORD was;                                          /* Steam's library does not call its section of code that writes itself executable, and MinHook looks */
+    if (!code || !VirtualProtect((void *)(uintptr_t)SGL(0x508d000), 0xd2ba, PAGE_EXECUTE_READWRITE, &was)) return 0;
     for (int f = 0; f < 5; f++) for (int i = 0; i < family[f].n; i++) {
         const uint8_t *p = (const uint8_t *)(uintptr_t)SGL(family[f].first + 18 * i);
         if (p[0] != 0x60 || p[1] != (f < 3 ? 0xe8 : 0x36)) { om_log("mirror: %x is not what it should be", family[f].first + 18 * i); return 0; }
@@ -480,4 +490,23 @@ int dp_mirror_frame(const void *bits, int pitch, int w, int h, unsigned serial) 
         }
     }
     return ok;
+}
+
+/* In a host (tools/rhost: the recorded games) there is no DirectDraw of ours: there the secondary surface is the screen, and every frame is compared.
+ * settings.ini: [dev] mirror = on */
+static int (__cdecl *end_was)(void);
+static int __cdecl end_of_frame(void)
+{
+    static unsigned serial;
+    if (!g_sgl && GetModuleHandleA("ddraw_Dll.dll")) dp_mirror_sgl(GetModuleHandleA("ddraw_Dll.dll"));
+    if (!g_sgl && AT(uint8_t, 0x508d410) == 0x60) g_sgl = (HMODULE)0x5000000;          /* rhost maps it itself */
+    const uint32_t s = g_sgl ? U32(SGL(0x5080b38)) : 0;
+    if (s) { const surf f = look(s); if (f.pixels) dp_mirror_frame((const void *)(uintptr_t)f.pixels, f.pitch, f.w, f.h, ++serial); }
+    return end_was();
+}
+void om_mirror_host(void)
+{
+    if (!om_get_int("dev", "mirror", 0)) return;
+    dp.renderer = CHECK; dp.stats = 1;
+    if (om_hook(0x4b8ff0, (void *)end_of_frame, (void **)&end_was)) dp_present_mirror_only();
 }

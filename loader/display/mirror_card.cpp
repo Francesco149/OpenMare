@@ -333,6 +333,9 @@ static void show(void)
 static void check(void)                                 /* waits for the card: a millisecond or two of the thread that shows pictures */
 {
     static const uint32_t start[8] = { 0, ~0u, ~0u, 0, 0 };
+    static int every = -1;                              /* a test: OM_TEST_WRONG=N spoils a pixel before each Nth comparison */
+    if (every < 0) { char e[16]; every = GetEnvironmentVariableA("OM_TEST_WRONG", e, sizeof e) ? atoi(e) : 0; }
+    if (every && card.compared % every == uint32_t(every) - 1) { const uint32_t p = 0x123456; put(b_targets, (g_begin.screen + g_begin.w * 100 + 100) * 4, &p, 4); }
     ID3D11UnorderedAccessView *u[3] = { u_targets, NULL, u_result }, *none[3] = { NULL, NULL, NULL };
     ctx->UpdateSubresource(b_result, 0, NULL, start, 0, 0);
     constants(g_begin.screen);

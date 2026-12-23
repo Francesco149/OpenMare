@@ -92,10 +92,11 @@ static void mirror_open(void)
     dp_mirror_want(1);
 }
 static void mirror_close(void) { if (g_mirror) dp_mirror_want(0); g_mirror = 0; card_close(); }
-static HRESULT mirror_draw(void)                        /* everything that has arrived */
+static HRESULT mirror_draw(void)                        /* what has arrived; not without end, a slow card has to show something in between */
 {
     const uint8_t *p; uint32_t n;
-    while (dp_mirror_next(&p, &n)) {
+    for (int i = 0; dp_mirror_next(&p, &n); i++) {
+        if (i == 3) { SetEvent(g_wake); break; }
         const uint32_t compared = card.compared;
         const HRESULT hr = g_mirror ? card_draw(p, n) : S_OK;
         dp_mirror_drawn();
@@ -302,6 +303,26 @@ static DWORD WINAPI run(void *)
     }
     close();
     return 0;
+}
+static DWORD WINAPI run_mirror(void *)                  /* in a host: draws and compares, shows nothing */
+{
+    HMODULE lib = LoadLibraryA("d3d11.dll");
+    PFN_D3D11_CREATE_DEVICE create = lib ? (PFN_D3D11_CREATE_DEVICE)(void *)GetProcAddress(lib, "D3D11CreateDevice") : NULL;
+    static const D3D_FEATURE_LEVEL level[] = { D3D_FEATURE_LEVEL_11_0 };
+    if (!create || (FAILED(create(NULL, D3D_DRIVER_TYPE_HARDWARE, NULL, 0, level, 1, D3D11_SDK_VERSION, &g_dev, NULL, &g_ctx)) && FAILED(create(NULL, D3D_DRIVER_TYPE_WARP, NULL, 0, level, 1, D3D11_SDK_VERSION, &g_dev, NULL, &g_ctx)))) {
+        om_log("mirror: no device");
+        return 0;
+    }
+    for (mirror_open(); WaitForSingleObject(g_wake, INFINITE) == WAIT_OBJECT_0; ) {
+        const HRESULT hr = mirror_draw();
+        if (FAILED(hr)) { om_log("mirror: %08lx", (unsigned long)hr); mirror_close(); return 0; }
+    }
+    return 0;
+}
+void dp_present_mirror_only(void)
+{
+    g_wake = CreateEventA(NULL, FALSE, FALSE, NULL);
+    CreateThread(NULL, 0, run_mirror, NULL, 0, NULL);
 }
 void dp_present_start(HWND h)
 {

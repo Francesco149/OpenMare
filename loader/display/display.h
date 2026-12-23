@@ -44,6 +44,7 @@ void dp_mirror_want(int on);                            /* everything anew, plea
 void dp_mirror_trust(void);                             /* a comparison was right */
 
 /* present.cpp */
+void dp_present_mirror_only(void);                      /* a device and the thread, no window: for tests */
 void dp_present_start(HWND h);
 void dp_present_stop(void);
 void dp_present_picture(const void *bits, int pitch, int w, int h);     /* copies; never waits for the screen */

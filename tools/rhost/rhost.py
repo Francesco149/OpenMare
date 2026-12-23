@@ -133,6 +133,8 @@ WINE_EXE = "om-rhost.exe"
 def wine_env():
     env = {k: v for k, v in os.environ.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY")}   # headless: wine's null driver
     env.update(WINEPREFIX=WINE_PREFIX_HL, WINEDEBUG="-all", WINEDLLOVERRIDES="mscoree,mshtml=")
+    if os.environ.get("RHOST_DISPLAY"):         # an X display, for an attached DLL that needs Direct3D (loader: [dev] mirror)
+        env.update(DISPLAY=os.environ["RHOST_DISPLAY"], LIBGL_ALWAYS_SOFTWARE="1", GALLIUM_DRIVER="llvmpipe")
     return env
 
 
