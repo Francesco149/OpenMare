@@ -60,3 +60,4 @@ td.nav .box:not(.menu){display:none}.menu>div{display:flex;flex-wrap:wrap;gap:4p
 table.d{display:block;overflow-x:auto;overflow-wrap:normal}.small,.fig,.q .src,#foot{font-size:11.5px}
 table.gal,table.gal tbody{display:block}table.gal tr{display:flex;flex-wrap:wrap}table.gal td{width:100%!important;box-sizing:border-box;padding-right:0}table.gal.s td{width:50%!important;padding-right:6px}
 .plate{float:none;width:auto!important;margin:0 0 8px}}
+.plate:empty{display:none}
