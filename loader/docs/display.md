@@ -55,6 +55,8 @@ Design and what comes on top of it: [`gpu-renderer.md`](../../docs/plans/gpu-ren
 - **`mirror.c`** hooks 45 drawing entries, Lock, Unlock, ChangePalette, FreeMemoryTexture, Resize, the constructor, `Blt_RC` and the ripples, at the first picture. It alone decides where on the card a picture (store, 128 MB, least recently
   used out) or a surface that is drawn into (targets, 5 screens + 24 MB, 128 MB at most) lies; `mirror_card.cpp` only follows. So nothing has to come back, and after a loss both sides begin with an empty card.
 - **Packets**: three of 8 MB, one being filled, two on their way. A frame that needs more goes in parts. The game waits only for the third, 100 ms at most (`check`: 3 s); then the CPU's picture for 1 s, 2 s, 4 s .., after the eighth time until the next start.
+- **Never more than two packets with the driver** (`card_free`): it takes work without end and keeps a copy of every upload in the game's memory until the card gets to it. Wine's software Direct3D, a hundred times too slow, had 1.4 GB of them after 20 s of a
+  zoomed town, the SGL found no room and stopped with the box "Out of memory": that was the hang, no loop in a shader. Now memory stands still (590 MB there, driver and all), the game notices after 100 ms, and the CPU's picture at zoom 1 is back.
 - **Trust.** After every beginning frames are compared until one is right; only then the card's picture is shown and the copy of the CPU's is left out. A difference: a line in the log with the rectangle and the calls there (their
   callers only with `check`), the CPU's picture in the same frame, a new beginning; the third time it stays off until the next start. Lost device: the same without counting.
 - **The beginning.** All hooks go in at once, before the first picture (`om_hooks_begin`: MinHook lists every thread of the machine for each hook, 48 ms a time on Windows 11; 57 of them were the stall of 2.8 s). The driver makes the
@@ -83,7 +85,7 @@ A view of a town draws whatever size it is told (`+0x2c`, `+0x30`, scroll buffer
 - **Glide**: 130 ms; the view has the larger of the two sizes meanwhile, the visible part moves with fractions of a pixel, also when scrolling. `om_town_place` speaks of the screen's pixels while zoomed, so dragging follows the hand.
 - **Filter**: larger: a cubic curve that stays between its four neighbours; smaller: by area. `[dev] zoom-filter = 1`: sharp squares.
 - **Missing while zoomed**: the ripples on the water (read from the CPU's surface).
-- **Tests**: `[dev] zoom-test = on`: zoom 1 by way of the target, the CPU draws too; with `renderer = check` every picture is compared. `OpenMareZoom(percent)`, exported, 0 only asks. `[dev] patience = 4000`: for a "card" that is a program; under wine the town at a zoom still hangs there after some seconds.
+- **Tests**: `[dev] zoom-test = on`: zoom 1 by way of the target, the CPU draws too; with `renderer = check` every picture is compared. `OpenMareZoom(percent)`, exported, 0 only asks. `[dev] patience = 4000`: for a "card" that is a program; wine's software Direct3D then shows two to four zoomed pictures a second, enough for tests.
 
 ## Tests
 `tools/ml.py start gog --wm --screen 2560x1440 --ini 'display.stats=on'`, then `do` with `grab` (with the pointer), `g W H X Y` (click a pixel of the game), `other` (a second program for Alt+Tab).
