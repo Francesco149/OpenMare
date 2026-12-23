@@ -11,7 +11,7 @@ local ships, world, town_view = mod.sym.ptr('g_ships'), mod.sym.ptr('g_game_worl
 
 local SIM = {}
 for name in ([[captain diet convoy_speed convoy_route convoy_buy weapons route_file bribe_refused bribe_limit beggars new_town hull_sides gun_mounts feast mayor_vote
-               expedition winter_storms]]):gmatch('%S+') do SIM[name] = true end
+               expedition winter_storms debt]]):gmatch('%S+') do SIM[name] = true end
 
 ---------------------------------------------------------------- bytes
 local function bytes(s) return (s:gsub('%s+', ''):gsub('%x%x', function(h) return string.char(tonumber(h, 16)) end)) end
