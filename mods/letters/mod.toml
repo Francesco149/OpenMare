@@ -1,0 +1,28 @@
+[mod]
+name = "Letters"
+version = "1.0"
+authors = ["OpenMare"]
+description = "Fewer interruptions by news. Every letter stays in the list. What is announced, and how long letters are kept, is set in the game: News (F7), the button with the question mark."
+
+[loader]
+api = "1.1"
+
+[config.windows]
+type = "string"
+values = ["pirates", "news", "original"]
+labels = ["pirates as a line", "all news as a line", "as the original"]
+default = "pirates"
+label = "Windows with a film"
+description = "They stop the game. Pirates: only \"X has struck again\" becomes a line of text. All news: also feasts, famine, plague, fire, blockades, discoveries."
+
+[config.together]
+type = "bool"
+default = true
+label = "Good news in one line"
+description = "Repairs, launchings, finished buildings, route reports, taxes and the like share one line that counts them, instead of a line and a sound each."
+
+[config.important]
+type = "bool"
+default = true
+label = "Always announce what matters"
+description = "Loans due, court, missions, elections, offers and losses get a line even if you have switched off the lines for that kind of letter."
