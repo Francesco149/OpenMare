@@ -869,3 +869,12 @@ wrong cell_w samples from the wrong horizontal slot in the atlas.
 4. **Separate Ghidra import of `ddraw_Dll.dll`**. The real DDraw surface
    creation, format negotiation, mode switching, and frame flow lives
    there. A follow-up `docs/findings/ddraw-dll.md` will capture it.
+
+## What the game never uses (2026-12-23, `tools/port/dead.py -t sgl -l`)
+
+Half of the DLL has no caller in the game. The larger pieces:
+- **The 3D scene** (0x5028de8..0x502e6f4: objects, lights, sorting, hand-written triangle loops with arguments in esi / edi / ebp, plain and SSE). `sgl_CreateWorld` and
+  `sgl_SetActiveWorld` have no caller, so the world 0x506e928 is always 0; `sgl_DrawScene`, which `ui_screen_clear_backbuffer` does call, returns at once. The C of these functions
+  reads registers nobody sets and could not work; nothing gets there.
+- **Polygons** (`sgl_2dPoly*`, `sgl_3dPoly*`, slots +70h..+ACh of the renderers' tables, 0x5026780..0x5028b00): exported, never called by the exe or VTO.dll.
+- TrueType fonts, texture saving, the state dump.

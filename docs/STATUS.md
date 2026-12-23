@@ -2,7 +2,7 @@
 
 > **DERIVED FILE** — `python3 tools/gen_port_ledger.py` (the pre-commit hook runs it). Do not edit.
 
-**Emitted: 7224 of 7232 engine functions. Clean in shadow: 4632 (81.6 % of the code bytes), diverged: 0. Clean under replace: 4881. Passing in the emulator: 7142 (93.2 %).**
+**Emitted: 7224 of 7232 engine functions. Clean in shadow: 4628 (81.4 % of the code bytes), diverged: 0. Clean under replace: 4877. Passing in the emulator: 7209 (99.1 %).**
 
 ## The generated port (`Patrician3.exe`, engine = below 0x638a16)
 
@@ -16,21 +16,21 @@ of retail and the scenario ends like retail. Emulator: it matches retail's machi
 | held back: retail's code runs | 8 | 1,448 | 0.1 % |
 | no syntax tree from the decompiler | 0 | 0 | 0.0 % |
 | reached by the corpus (retail coverage) | 4515 | 1,870,305 | 83.1 % |
-| compared with retail in shadow | 4632 | 1,836,201 | 81.6 % |
-| … clean | 4632 | 1,836,201 | 81.6 % |
+| compared with retail in shadow | 4628 | 1,831,126 | 81.4 % |
+| … clean | 4628 | 1,831,126 | 81.4 % |
 | … diverged | 0 | 0 | 0.0 % |
 | reached in shadow, never compared | 56 | 40,501 | 1.8 % |
-| clean under replace | 4881 | 1,974,112 | 87.7 % |
-| passes in the emulator (lockstep) | 7142 | 2,097,238 | 93.2 % |
-| mismatches in the emulator | 13 | 17,866 | 0.8 % |
-| unsupported by the emulator | 34 | 62,942 | 2.8 % |
+| clean under replace | 4877 | 1,969,037 | 87.5 % |
+| passes in the emulator (lockstep) | 7209 | 2,229,640 | 99.1 % |
+| mismatches in the emulator | 8 | 15,554 | 0.7 % |
+| unsupported by the emulator | 5 | 3,625 | 0.2 % |
 | named in kb/ | 5861 | 2,032,101 | 90.3 % |
 | with a doc line | 5861 | 2,032,101 | 90.3 % |
 | `this` typed | 1952 | 774,341 | 34.4 % |
 
 Coverage did not trap 849 of these functions (they are newer than its list): they count as not reached.
 
-A verdict counts only for the C that exists now. Left out because the C changed since: shadow 0, replace 0, emulator 33.
+A verdict counts only for the C that exists now. Left out because the C changed since: shadow 4, replace 4, emulator 0.
 
 | other code (not in the numbers above) | functions | code bytes | emitted | compared in shadow | … clean | clean under replace |
 |---|---:|---:|---:|---:|---:|---:|
@@ -54,17 +54,18 @@ deterministic; port functions are verified against it on identical state.
 types and comments from `kb/`, verified in rhost and in an emulator, then a standalone. **Both exist now:**
 - **Every function in place of retail's (`replace:all`): the whole corpus, 112 of 112 scenarios, plays like retail** (frame, rng, pixels; master 50996e5, 2026-12-23 00:55) and ends in an equal state but for bytes retail never sets.
 - **`openmare-standalone.exe`** (`docs/standalone.md`): the port on the live system, retail's files give data only; the proof passes, C++ exceptions as in retail. Played under wine (32 minutes beside retail, network games with a
-  retail host); on Windows 11 its check passes, nobody has played it there yet. Under rhost (`standalone --all`, older build) 29 of 31 scenarios ended like retail, none reached retail code.
-- **Emulator:** 7,170 of 7,222 exe functions pass, 92.2 % of the blocks reached; 66 KB (3 %) run by neither it nor the corpus.
+  retail host); on Windows 11 its check passes, nobody has played it there yet. Under rhost with every retail code section INT3 (`standalone --all`) the whole corpus
+  plays like retail too: 112 of 112, pixels included (2026-12-23).
+- **Emulator:** 7,209 of 7,222 exe functions pass; 29,881 bytes (1.3 %) that something can reach were run by neither it nor the corpus.
 
 ## ★ NEXT
-1. The whole corpus with `standalone --all` (every code section of exe and DLLs INT3).
+1. **Hold-out**: new scenarios the port was never tuned on (branch `drive`, two players, chosen by `blocks.tsv`): how many play like retail the first time?
 2. `shadow:all`: every reached function beside retail on the same state (branch `engine`).
 
 ## Open, ranked
 1. **The product**: played at a Windows desktop (human queue 0); church, shipyard, weapon smith, moneylender, council live; sound heard by somebody.
 2. **`shadow:all`** (branch `engine`): 2,349 of 4,515 reached functions clean; 460ef0 4653a0 47c9b0 4c1230 differ in state, unexplained.
-3. **Emulator** (branch `emu`): 17 mismatches, 11 unsupported, 24 undefined-data; the 66 KB.
+3. **Emulator**: 8 mismatches (states the game should not produce), 5 unsupported; the 29,881 bytes (`lockstep.py blocks`): `mission_script_run`, the sea map's right click and tick first.
 4. **Coverage**: the corpus reaches functions holding 82.7 % of the engine's code bytes (94 scenarios; ~120 KB of the rest looks dead, `docs/game/coverage-matrix.md`). New play is chosen by unreached code
    (`tools/port/coverage_report.py`). Unseen: a crime-14 trial (boarding an AI merchant), the extra tax's forced loans, a trial in a 1-seat case, the AI's mission types 11 / 19 / 20 / 45, a manual harbour battle won (0x6100d9, 0x610c09), a network game.
 5. **Speed:** in game ~300 ticks/s under wine (~820 Windows); skip proven-pure render work in live sessions.

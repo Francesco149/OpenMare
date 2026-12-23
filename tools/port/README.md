@@ -26,9 +26,15 @@ Setup, once: `uv venv $OPENMARE_EPHE/lockstep/venv && VIRTUAL_ENV=$OPENMARE_EPHE
 - **More blocks**: a traced run knows which cell, argument or call result fed each compare; those are set to the value, the value ± 1 and the sign edges.
   A pointer or index that would fault is replaced first (`mend`), so that a state goes on where it would have ended; two such changes are tried together
   (`both`: `a < n && b >= n`); the state that reached new code last is taken up first.
+- **Which states are traced**: every one that came to a block nobody had seen, proven or not, and six for each jump with an unseen side. A state that runs until its budget is gone
+  is taken apart loop by loop (`unloop`): the jumps that go one way to the very end are turned where that began. Conditions kept in registers (`setl; and; test`) are made true together
+  (`alltrue`); a counter's constant (`cmp edi, 15h`) sets how long loops run (`wantk`); a cell the function wrote itself can be changed by a call (`K_POKE`: another thread, a callback).
+- **Arguments** are compared as far as the callee reads them (`read_bytes` in lockstep.py): a caller may leave the upper half of an `int` as it was when 16 bits are all anybody looks at.
 - **Before a mismatch counts**, retail runs eleven times more with other garbage in everything nobody set: what changes is masked, and a state in which
   retail's own path depends on it is dropped. So is one whose index leaves its array (in the frame or among the globals).
-- Everything is deterministic: the same sources give the same verdict and `show` replays it.
+- Everything is deterministic: the same sources give the same verdict and `show` replays it. (Until 2026-12-23 it was not: a store the harness refuses still happened, and stayed in the
+  port's code for every function after it.)
+- Debugging: `LS_AT=VA` says how the states that reach a block end (`LS_AT_LOG=1`: the log of the first that does not return), `LS_JCC=VA` what a jump compares and where that came from, `LS_UNLOOP=1` the loops.
 
 | verdict | meaning |
 |---|---|

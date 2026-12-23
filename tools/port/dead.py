@@ -206,6 +206,8 @@ def analyse():
     for l in open(os.path.join(HERE, "dead.tsv")):
         if l.strip() and l[0] != "#":
             t, frm, to, _why = l.rstrip("\n").split("\t")
+            if to == "-":
+                continue
             lo, hi = (int(x, 16) for x in (frm + "-" + frm).split("-")[:2])
             for v in range(lo, hi + 1, 4):
                 cuts.setdefault((t, v), set()).add(-1 if to == "*" else int(to, 16))
@@ -274,6 +276,17 @@ def dead(name):
     M, why = _cached()
     m = M[name]
     return {va + m.delta: m.size.get(va) or sum(z - a for a, z in m.nodes[va]) for va in m.nodes if va > 0 and (name, va) not in why}
+
+
+def dead_code(name):
+    """[(first, behind the last)]: code inside living functions that no state reaches (dead.tsv, `-`), where rhost has it"""
+    out = []
+    for l in open(os.path.join(HERE, "dead.tsv")):
+        p = l.split("\t")
+        if l[0] != "#" and p[0] == name and p[2] == "-":
+            lo, hi = (int(x, 16) + RUNS_AT.get(name, 0x10000000) - 0x10000000 if name in RUNS_AT else int(x, 16) for x in p[1].split("-"))
+            out.append((lo, hi))
+    return out
 
 
 _C = []

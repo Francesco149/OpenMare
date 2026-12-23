@@ -50,8 +50,8 @@ until the generated function at the same VA passes the same scenarios; then they
 5. ◐ The same pipeline for `ddraw_Dll.dll` (SGL: 2,650 functions emitted, 90 held back), Archiver (878 / 24), AIM (438 / 17), Vto (703 / 26): exported, emitted, compile.
    All four in rhost, alone and with the exe, their static libraries included: rh-boot, rh-newgame, rd-loan, rd-save-load play like retail, state equal but for residue; shadow: 421 functions compared, 1 diverged (junk). SchnellTransfer: a target of `ida.py` now. Third-party DLLs (Miles `mss32`, Intel
    JPEG `ijl11`, Bink) load as the game loads them.
-6. ◐ `rhost.py standalone --all`: the exe's and the DLLs' code is INT3 but for the lines of `tools/port/sa_keep.tsv` (data, and what rhost replaces itself; `docs/findings/standalone-list.md`). ☐ over the whole corpus.
-   ☑ The product exe on the live system and the proof (`docs/standalone.md`). ☐ C++ exceptions, a played network game, a sitting on Windows 11.
+6. ☑ `rhost.py standalone --all`: the exe's and the DLLs' code is INT3 but for the lines of `tools/port/sa_keep.tsv` (data, and what rhost replaces itself; `docs/findings/standalone-list.md`). Whole corpus: 112 of 112 (2026-12-23).
+   ☑ The product exe on the live system and the proof (`docs/standalone.md`). ☑ C++ exceptions, a played network game. ☐ A sitting on Windows 11.
 7. ◐ `STATUS.md` / ledger are counted from `docs/port-evidence.tsv` (`tools/port/evidence.py add BATCHDIR` after every batch; a changed function loses its evidence).
    ☐ Documentation passes per subsystem through `kb/`, format specs in `docs/formats/`.
 
