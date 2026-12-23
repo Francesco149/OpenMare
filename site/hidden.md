@@ -10,7 +10,7 @@ The game you bought contains a second window: **"Patrizier 2 Debug Window"**, wi
 
 It shows what the game never tells: population and mood of every town by class, stock, consumption and production of the whole Hanse, pirate nests with their ships and crews, all convoys, the town treasuries, your reputation split into its parts, and the queue of coming events. A dialog leafs through all merchants with their cash, ships and businesses. One page is called "Daniels Tabelle", Daniel's table: the best goods to carry from one town to every other.
 
-For those who want to try: `0x4103d0` builds the object, `0x4105d0` opens the window.
+For those who want to try: start OpenMare with `openmare-standalone.exe --debug-window` and the window opens beside your game (Ctrl+Shift+D brings it back after closing). In the original exe, `0x4103d0` builds the object and `0x4105d0` opens the window.
 
 ## Its cheat menu: fire, plague, siege, Alderman at a click
 tag: hidden
