@@ -37,6 +37,8 @@ MASKS = ["18,572,128,20", "133,430,152,39", "292,542,152,39"]
 INI = "[display]\nfps = {}\npace_clock = game\n"
 TEN = ["rh-newgame", "rd-views-survey", "rd-sweep-menus", "rd-sweep-town-windows", "rd-sweep-ships-map", "rd-battle-manual", "rd-town-raid-manual",
        "rd-save-load", "rd-tavern-people", "rd-storm"]
+# bytes retail copies from its stack without ever setting them, which hold what ran there before: with mods, their Lua.  Scenario -> the heap words.
+UNSET = {"rd-sweep-town-windows": {"2074c9ac"}}     # ui_dialog_parchment_open@0x41d9b0 keeps the whole 32-byte request (rep movsd at 0x41da05)
 KEYS = ("status", "reason", "frame", "vclock", "rng", "state_sem", "state_cmp", "fb")
 BAD_LOG = re.compile(r"error|switched off|not the bytes|\bhook [0-9a-f]+:|hooks: no|no import|does nothing|too much|Lua:|no memory", re.I)
 
@@ -199,7 +201,8 @@ def compare(case, n, ref, ref_res, run, res):
 
 def host_words(opt, tmp, case, names):
     """state hashes that differ and nothing else: both runs again with their end dumps → {scenario: note} for those where every word that differs
-    is one that says nothing about the game (rhs.py RESIDUE) or an address of the host's memory on both sides (the DLL moves what lies behind it)"""
+    is one that says nothing about the game (rhs.py RESIDUE), an address of the host's memory on both sides (the DLL moves what lies behind it) or,
+    with mods, one of UNSET"""
     runs = [(n, *rhost.scenario_inputs(n)) for n in names]
     a, _ = batch(opt, runs, "off-wref", extra="--dump-at end")
     b, _ = batch(opt, runs, f"off-w{case}", attach=os.path.join(tmp, case), extra="--dump-at end")
@@ -209,10 +212,13 @@ def host_words(opt, tmp, case, names):
         if not all(map(os.path.exists, dumps)):
             continue
         said = io.StringIO()
-        rhs.diff(*dumps, 0, out=said)
-        kinds = dict((k, int(v)) for k, v in re.findall(r"([a-z-]+(?:\([a-z]+\))?)=(\d+)", said.getvalue()))
-        if "layout differs" not in said.getvalue() and kinds and set(kinds) <= set(rhs.RESIDUE) | {"ext-ptr(both)"}:
-            out[n] = f"state: {kinds.get('ext-ptr(both)', 0)} word(s) holding a host address differ, else equal"
+        rhs.diff(*dumps, 100, out=said)                  # prints the words that could matter
+        said = said.getvalue()
+        kinds = dict((k, int(v)) for k, v in re.findall(r"([a-z-]+(?:\([a-z]+\))?)=(\d+)", said.split("\n  ")[0]))
+        words = set(re.findall(r"^  ([0-9a-f]{8}) ", said, re.M))
+        allowed = set(rhs.RESIDUE) | {"ext-ptr(both)"} | ({"value"} if case == "b" else set())
+        if "layout differs" not in said and kinds and set(kinds) <= allowed and words <= UNSET.get(n, set()):
+            out[n] = f"state: {kinds.get('ext-ptr(both)', 0)} word(s) holding a host address and {len(words)} holding a byte retail never set differ, else equal"
     shutil.rmtree(a)
     shutil.rmtree(b)
     return out
