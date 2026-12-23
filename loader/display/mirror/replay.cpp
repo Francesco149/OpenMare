@@ -184,7 +184,7 @@ static vector<uint32_t> read_back(uint32_t id)
     vector<uint32_t> v((uint32_t *)m.pData, (uint32_t *)m.pData + t.w * t.h); ctx->Unmap(back_b, 0);
     return v;
 }
-static uint64_t total, wrong;
+static uint64_t total, wrong, by_entry[E_COUNT];
 static vector<s_op> frame_ops;
 static void compare(const char *what, uint32_t frame, uint32_t id, const uint32_t *want)
 {
@@ -247,7 +247,7 @@ int main(int argc, char **argv)
                 const Picture q = pictures.at(s.dst); target(s.dst, q.w, q.h);
                 Op o = {}; o.kind = COPY; o.src = q.at; o.pitch = q.w; o.rect[2] = q.w, o.rect[3] = q.h; o.step[0] = o.step[1] = 65536; draw(s.dst, o);
             }
-            frame_ops.push_back(s); call(s);
+            frame_ops.push_back(s); by_entry[s.entry]++; call(s);
         } else if (head[0] == T_UPLOAD) {
             const s_upload &u = *(s_upload *)p; uploads += u.w * u.h * 4;
             if (!targets.count(u.id)) { const Picture q = pictures.at(u.id); target(u.id, q.w, q.h); }
@@ -275,5 +275,8 @@ int main(int argc, char **argv)
     if (!frames) return 2;
     printf("%u frames, %llu pixels compared, %llu differ; per frame: %llu calls, %.1f dispatches, %llu tiles, %.1f calls per tile, %llu bytes of lists; %llu bytes of pictures, %llu uploaded around the entries, %llu calls not drawn\n",
            frames, total, wrong, S.ops / frames, double(S.dispatches) / frames, S.tiles / frames, double(S.entries) / double(S.tiles ? S.tiles : 1), S.op_bytes / frames, S.texture_bytes, uploads, S.skipped);
+    printf("entries (stream.h) and calls:");
+    for (int i = 0; i < E_COUNT; i++) if (by_entry[i]) printf(" %d:%llu", i, by_entry[i]);
+    printf("\n");
     return wrong != 0;
 }

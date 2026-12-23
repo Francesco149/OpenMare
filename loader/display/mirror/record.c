@@ -1,7 +1,8 @@
 /* record.c: a listener on the SGL's drawing entries. Census of a whole game (census.tsv) and the stream of chosen frames (stream_A.bin, for replay.cpp).
  *
  *   rhost --attach record.dll        reads record.ini beside itself:  window A B  (frames; several lines)   auto N  (up to N times: two frames
- *                                  after a call from a new place, or after the town has scrolled)
+ *                                  after a call from a new place, or after the town has scrolled)   full  (the game draws everything in every frame)
+ *                                  check  (hashes every source once a frame: which change without a call that says so?)
  *
  * A test program, not part of winmm.dll. The addresses are those of GOG's ddraw_Dll.dll at its own base (0x5000000), where rhost puts it. */
 #define __USE_MINGW_ANSI_STDIO 1
@@ -17,6 +18,7 @@
 #define SECONDARY U32(0x5080b38)
 static char g_dir[MAX_PATH];
 static struct { uint32_t a, b; } g_win[16];
+static int g_check, g_full, g_phase; static uint64_t g_order[4];     /* calls before, inside and behind the draw function of the town or the sea map */
 static int g_nwin, g_auto, g_new, g_more;
 static uint32_t g_frame, g_scene;
 static FILE *g_out;
@@ -48,9 +50,10 @@ static map g_hist;      /* scene, what, bucket -> frames */
 static map g_state;     /* clip mode etc. of the fills: scene, mode, colour alpha -> count */
 static map g_now;       /* this frame: entry, caller, dst class */
 static map g_pairs;     /* entry, caller of the whole run */
+static map g_early;     /* caller, on the world's part of the screen, scene -> calls before the world is drawn */
 static map g_seen;      /* stream: id -> hash */
 static map g_used;      /* this frame: pixels of sources -> 1 */
-static struct { uint32_t calls, passes, dirty; uint32_t written[16]; int nw; } F;
+static struct { uint32_t calls, passes, dirty; uint32_t written[16]; int nw, nearly; struct { uint32_t caller, on_world; } early[256]; } F;
 
 static uint32_t hash(const uint8_t *p, uint32_t n)
 {
@@ -118,6 +121,20 @@ static uint32_t caller(const uint32_t *sp)
     return 0;
 }
 
+static map g_known;     /* surface object -> hash, palette's hash, 1 = something said that it changes, pixels */
+static void told(uint32_t object) { if (g_check && object) at(&g_known, object, 0, 0, 0)->n[2] = 1; }
+static void __cdecl on_make(int x, const uint32_t *sp) { (void)x; told(sp[6]); }      /* the constructor of all surfaces: ecx */
+static void check(uint32_t object, const surf *f, uint32_t who)
+{
+    cell *c = at(&g_known, object, 0, 0, 0);
+    if (c->n[3] != f->pixels) c->n[2] = 1;
+    const uint32_t h = hash((uint8_t *)(uintptr_t)f->pixels, f->pitch * f->h), p = f->palette ? hash((uint8_t *)(uintptr_t)f->palette, 1024) : 0;
+    if (c->n[0] && (c->n[0] != h || c->n[1] != p)) at(&g_hist, c->n[2] ? 1 : 0, 6, c->n[0] != h, who)->n[0]++;
+    c->n[0] = h; c->n[1] = p; c->n[2] = 0; c->n[3] = f->pixels;
+}
+/* 0x5013800 gives a surface its pixels, often at an address that another one has just left */
+static int (__fastcall *resize_was)(uint32_t s, int edx, int w, int h, int c);
+static int __fastcall resize(uint32_t s, int edx, int w, int h, int c) { const int r = resize_was(s, edx, w, h, c); told(s); return r; }
 static s_op g_last;
 static void __cdecl on_entry(int e, const uint32_t *sp)
 {
@@ -148,13 +165,15 @@ static void __cdecl on_entry(int e, const uint32_t *sp)
         cell *c = at(&g_src, o.src, s.w | s.h << 16, (o.palette ? 1 : 4) | (s.flags & 0xffff) << 8 | s.mode << 24, 0);
         if (!c->n[0]) c->n[1] = g_frame;
         c->n[0]++; c->n[2] = g_frame;
-        at(&g_used, o.src, s.pitch * s.h, 0, 0)->n[0]++;
+        if (!at(&g_used, o.src, s.pitch * s.h, 0, 0)->n[0]++ && g_check) check(src, &s, o.caller);
         for (int i = 0; i < F.nw; i++) if (F.written[i] == o.src) { F.passes++; F.nw = 0; break; }      /* reads what was drawn before: the GPU has to finish that first */
     }
+    if (area) told(dst);
     if (area) { int i = 0; while (i < F.nw && F.written[i] != o.dst) i++; if (i == F.nw && i < 16) F.written[F.nw++] = o.dst; }
     int again = o.entry == g_last.entry && o.src == g_last.src && o.sx == g_last.sx && o.sy == g_last.sy && o.dx == g_last.dx && o.dy == g_last.dy && o.w == g_last.w && o.h == g_last.h && o.caller == g_last.caller;
     g_last = o;
-    F.calls++;
+    F.calls++; g_order[g_phase]++;
+    if (!g_phase && area && F.nearly < 256) F.early[F.nearly].caller = o.caller, F.early[F.nearly++].on_world = x0 < I32(0x6dab4c) - 284 && y1 > 42;
     cell *c = at(&g_pairs, e, o.caller, 0, 0);
     if (!c->n[0]++) g_new = 1;
     c = at(&g_now, e, o.caller, surf_class(dst), 0);
@@ -192,7 +211,7 @@ static int stub(uint32_t va, void *fn, int arg)
 #define ARG(sp, i) ((sp)[9 + 1 + (i)])                                /* behind pushad, the flags and the return address */
 static uint32_t object(uint32_t s) { int32_t i = (int32_t)s; return i == -1 || i == -4 ? SECONDARY : i <= 0 ? 0 : s; }
 
-static uint32_t *g_calm; static uint8_t *g_before; static uint32_t g_before_of;
+static uint32_t *g_calm, *g_same; static uint8_t *g_before; static uint32_t g_before_of;
 static struct { uint32_t s, caller; } g_held[8]; static int g_nheld;
 static void __cdecl on_lock(int x, const uint32_t *sp)
 {
@@ -202,6 +221,7 @@ static void __cdecl on_lock(int x, const uint32_t *sp)
     surf f = look(s);
     cell *c = at(&g_locks, g_scene, who, surf_class(s), write);
     c->n[0]++; c->n[2] = f.pitch * f.h; c->n[3] = f.w | f.h << 16;
+    if (write) told(s);
     if (write) for (uint32_t i = 0; i < g_src.cap; i++) if (g_src.c[i].used && g_src.c[i].key[0] == f.pixels) g_src.c[i].n[3]++;
     if (g_nheld < 8) g_held[g_nheld].s = s, g_held[g_nheld++].caller = who;
     if (g_rec && write && f.pitch == f.w * 4 && f.pixels && !f.palette) {
@@ -223,6 +243,7 @@ static void __cdecl on_unlock(int x, const uint32_t *sp)
     if (g_calm) {
         uint32_t other = 0, far_ = 0;
         for (uint32_t i = 0; i < f.w * f.h; i++) if ((now[i] ^ g_calm[i]) & 0xffffff) { other++; for (int k = 0; k < 24; k += 8) if (abs((int)(now[i] >> k & 255) - (int)(g_calm[i] >> k & 255)) > 8) { far_++; break; } }
+        for (uint32_t i = 0; i < f.w * f.h; i++) if ((now[i] ^ g_same[i]) & 0xffffff) at(&g_hist, g_scene, 4, 0, 0)->n[0]++;
         cell *c = at(&g_hist, g_scene, 3, 0, 0); c->n[0]++; c->n[1] += n; c->n[2] += other; c->n[3] += far_;
         free(g_calm); g_calm = NULL;
     }
@@ -233,7 +254,7 @@ static void __cdecl on_unlock(int x, const uint32_t *sp)
     at(&g_locks, g_scene, who, surf_class(s), 1)->n[1] += n;
     free(g_before); g_before = NULL;
 }
-static void __cdecl on_free(int x, const uint32_t *sp) { (void)x; drop(ARG(sp, 0)); at(&g_locks, g_scene, caller(sp + 9), 5, 0)->n[0]++; }
+static void __cdecl on_free(int x, const uint32_t *sp) { (void)x; told(ARG(sp, 0)); drop(ARG(sp, 0)); at(&g_locks, g_scene, caller(sp + 9), 5, 0)->n[0]++; }
 static void __cdecl on_shift(int x, const uint32_t *sp)
 {
     (void)x;
@@ -249,7 +270,20 @@ static void __cdecl on_show(int x, const uint32_t *sp)               /* Blt_RC g
     F.dirty += s.w * s.h;
     if (g_rec) put(T_SHOW, &s, sizeof s, NULL, 0);
 }
-static void __cdecl on_palette(int x, const uint32_t *sp) { (void)x; at(&g_locks, g_scene, caller(sp + 9), 4, 0)->n[0]++; }
+static void __cdecl on_palette(int x, const uint32_t *sp) { (void)x; told(ARG(sp, 0)); at(&g_locks, g_scene, caller(sp + 9), 4, 0)->n[0]++; }
+typedef char (__fastcall *draw_fn)(void *view, int edx, int a, int b, int c, int d);
+static draw_fn town_was, sea_was;
+static char world(draw_fn was, void *v, int edx, int a, int b, int c, int d) 
+{
+    const int before = g_phase; const uint32_t n = F.calls;
+    if (g_phase != 1) g_phase = g_phase == 2 ? 3 : 1;
+    const char r = was(v, edx, a, b, c, d);
+    if (F.calls == n) g_phase = before;                               /* hidden: only one of the two draws */
+    else if (g_phase == 1) g_phase = 2;
+    return r;
+}
+static char __fastcall town(void *v, int edx, int a, int b, int c, int d) { g_scene |= 1; return world(town_was, v, edx, a, b, c, d); }
+static char __fastcall sea(void *v, int edx, int a, int b, int c, int d) { return world(sea_was, v, edx, a, b, c, d); }
 static void __cdecl on_mark(int bit, const uint32_t *sp) { (void)sp; g_scene |= bit; }
 
 /* water_ripple_apply_to_surface reads the pixel it moves from the surface it is writing to, so some were changed a moment before. How many would differ if it
@@ -267,17 +301,21 @@ static void __cdecl on_ripple(int bit, const uint32_t *sp)
     const surf f = look(g_before_of); const int32_t *clip = (int32_t *)(uintptr_t)ARG(sp, 3);
     const int ox = *(int32_t *)(t + 12017 * 4), oy = *(int32_t *)(t + 12018 * 4), pitch = *(int32_t *)(t + 4) + 2;
     const uint8_t *height = (uint8_t *)(uintptr_t)*(uint32_t *)(t + 36), *limit = (uint8_t *)0x6e52c7;
-    const int16_t *b = (int16_t *)(t + 54);
     g_calm = malloc(f.pitch * f.h); memcpy(g_calm, g_before, f.pitch * f.h);
+    free(g_same); g_same = malloc(f.pitch * f.h); memcpy(g_same, g_before, f.pitch * f.h);
+    for (int own = 0; own < 2; own++) {                                /* 1: in place, as the game does it; must give the game's picture, or these loops are wrong */
+    const int16_t *b = (int16_t *)(t + 54);
+    uint32_t *out = own ? g_same : g_calm; const uint8_t *in = own ? (uint8_t *)g_same : g_before;
     for (int i = 0; i < blocks; i++, b += 4) {
         const int bx = 8 * b[-1] - ox, by = 8 * b[0] - oy;
         for (int y = max(by, clip[1]); y < min(by + 8, clip[3]); y++) for (int x = max(bx, clip[0]); x < min(bx + 8, clip[2]); x++) {
             const uint8_t *h = height + ox + x + pitch * (y + oy);
             const int down = h[pitch] - h[0], fx = x + 2 * ((h[1] - h[0]) / 4), fy = y + down / 2;
             if (fx < 0 || fy < 0 || fx >= (int)f.w || fy >= (int)f.h) continue;
-            const uint8_t *from = g_before + fy * f.pitch + fx * 4; uint8_t *to = (uint8_t *)(g_calm + y * f.w + x);
+            const uint8_t *from = in + fy * f.pitch + fx * 4; uint8_t *to = (uint8_t *)(out + y * f.w + x);
             for (int k = 0; k < 3; k++) to[k] = limit[from[k] - down];
         }
+    }
     }
 }
 static uint32_t bucket(uint32_t v) { uint32_t b = 0; while (v) v >>= 1, b++; return b; }
@@ -296,14 +334,14 @@ static void hook_sgl(void)
     int ok = 0;
     for (int k = 0; k < 5; k++) for (int i = 0; i < fam[k].n; i++) ok += stub(fam[k].first + 18 * i, on_entry, fam[k].e + i);
     ok += stub(0x501d630, on_lock, 0); ok += stub(0x501d650, on_unlock, 0); ok += stub(0x501d610, on_palette, 0);
-    ok += stub(0x501d070, on_free, 0); ok += stub(0x500f340, on_shift, 0); ok += stub(0x50019f0, on_show, 0);
+    ok += stub(0x501d070, on_free, 0); ok += stub(0x5012e60, on_make, 0); ok += stub(0x500f340, on_shift, 0); ok += stub(0x50019f0, on_show, 0);
+    MH_CreateHook((void *)0x5013800, resize, (void **)&resize_was); MH_EnableHook((void *)0x5013800);
     char p[MAX_PATH + 32]; snprintf(p, sizeof p, "%s\\hooks.txt", g_dir);
-    FILE *f = fopen(p, "w"); fprintf(f, "%d of 51 places\n", ok); fclose(f);
+    FILE *f = fopen(p, "w"); fprintf(f, "%d of 52 places\n", ok); fclose(f);
 }
 static void __cdecl on_frame(int x, const uint32_t *sp)              /* the entry of end_of_frame: everything is drawn, nothing copied yet */
 {
     (void)x; (void)sp;
-    static uint32_t showed;
     if (!g_ready) { if (U32(0x5080b38) && *(uint8_t *)0x508d410 == 0x60) hook_sgl(), g_ready = 1; return; }
     if (g_rec) { for (int i = 0; i < g_ntargets; i++) picture(T_PICTURE, g_targets[i]); }
     uint32_t sc = g_scene | (U32(0x6dab4c) > 800 ? 0x1000 : 0);
@@ -319,13 +357,15 @@ static void __cdecl on_frame(int x, const uint32_t *sp)              /* the entr
     at(&g_hist, sc, 0, bucket(F.calls), 0)->n[0]++; at(&g_hist, sc, 1, bucket(F.dirty / 1024), 0)->n[0]++;
     if (g_now.c) memset(g_now.c, 0, g_now.cap * sizeof(cell)), g_now.n = 0;
     if (g_used.c) memset(g_used.c, 0, g_used.cap * sizeof(cell)), g_used.n = 0;
-    memset(&F, 0, sizeof F); (void)showed;
-    g_frame++;
+    g_frame++; if (g_phase) for (int i = 0; i < 4; i++) at(&g_hist, sc, 5, i, 0)->n[0] += g_order[i];
+    if (g_phase) for (int i = 0; i < F.nearly; i++) at(&g_early, F.early[i].caller, F.early[i].on_world, sc, 0)->n[0]++;
+    memset(g_order, 0, sizeof g_order); g_phase = 0; memset(&F, 0, sizeof F);
+    if (g_full) *(volatile uint32_t *)0x6dcb94 = 1;
     if (g_frame % 500 == 0) {
         char p[MAX_PATH + 32]; snprintf(p, sizeof p, "%s\\census.tsv", g_dir);
         FILE *f = fopen(p, "w");
         fprintf(f, "end\t%x\t0\t0\t0\t%u\t0\t0\t0\n", 0, g_frame);
-        dump(f, "ops", &g_ops); dump(f, "frames", &g_frames); dump(f, "src", &g_src); dump(f, "locks", &g_locks); dump(f, "hist", &g_hist); dump(f, "state", &g_state);
+        dump(f, "ops", &g_ops); dump(f, "frames", &g_frames); dump(f, "src", &g_src); dump(f, "locks", &g_locks); dump(f, "hist", &g_hist); dump(f, "state", &g_state); dump(f, "early", &g_early);
         fclose(f);
     }
     int in = 0;
@@ -344,12 +384,13 @@ void Start(void)
 {
     char p[MAX_PATH + 32], line[128]; snprintf(p, sizeof p, "%s\\record.ini", g_dir);
     FILE *f = fopen(p, "r");
-    while (f && fgets(line, sizeof line, f)) if (sscanf(line, "auto %d", &g_auto) == 1) continue; else if (g_nwin < 16 && sscanf(line, "window %u %u", &g_win[g_nwin].a, &g_win[g_nwin].b) == 2) g_nwin++;
+    while (f && fgets(line, sizeof line, f)) if (sscanf(line, "auto %d", &g_auto) == 1) continue; else if (!strncmp(line, "full", 4)) g_full = 1; else if (!strncmp(line, "check", 5)) g_check = 1; else if (g_nwin < 16 && sscanf(line, "window %u %u", &g_win[g_nwin].a, &g_win[g_nwin].b) == 2) g_nwin++;
     if (f) fclose(f);
     MH_Initialize();
     g_code = VirtualAlloc(NULL, 128 * 32, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
     stub(0x4b8ff0, on_frame, 0);
-    stub(0x588880, on_mark, 1);          /* town_view_draw */
+    MH_CreateHook((void *)0x588880, town, (void **)&town_was); MH_EnableHook((void *)0x588880);      /* town_view_draw */
+    MH_CreateHook((void *)0x44ab70, sea, (void **)&sea_was); MH_EnableHook((void *)0x44ab70);        /* ui_nav_map_draw */
     stub(0x610709, on_mark, 2);          /* a sea battle, inside it */
     stub(0x44cbf0, on_mark, 4);          /* the sea map's ships */
     stub(0x59e8e0, on_ripple, 8);          /* ripples */
