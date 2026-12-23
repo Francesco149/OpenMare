@@ -823,10 +823,10 @@ va	kind	name	module	type	doc
 4670b0	func	ui_event_window_load	ui_event_window		Reads videos, animations and frame of the event window (virtual slot +0x8).
 4673f0	func	ui_draw_picture_frame	ui_event_window		Draws the frame around a picture rectangle.
 4674e0	func	ui_event_window_draw	ui_event_window		Draws picture, text and buttons of the current event (virtual slot +0x9c).
-469380	func	ui_event_window_can_start	ui_event_window		Checks whether an event window may open now; else marks the event as pending ?
+469380	func	ui_event_window_can_start	ui_event_window		Opens the empty event window if nothing else is open, else marks the event as pending.
 469510	func	ui_event_window_close	ui_event_window		Closes the event window and continues music and game (virtual slot +0x118).
 469700	func	ui_event_window_flush_queue	ui_event_window		Opens the next event that was queued while another window was open ?
-469af0	func	ui_event_window_start	ui_event_window		Opens the event window for an event code with two values and two texts.
+469af0	func	ui_event_window_start	ui_event_window		Fills the event window for an event code with two values and two texts; with the option for event videos off it closes the window and prints a line instead.
 46ad00	func	ui_event_window_tick	ui_event_window		Handles the buttons of the event window (virtual slot +0xf4).
 46aea0	func	ui_event_window_invalidate_area	ui_event_window		Marks the area of the event window dirty ?
 46af10	func	static_init_ui_event_window_2	ui_event_window		Static initialiser of a source file: sets the shared locale guard and registers an empty exit handler.
@@ -2214,9 +2214,9 @@ va	kind	name	module	type	doc
 4d6530	func	chron_post	chronicle		Posts a letter record to one merchant, or to several for a negative merchant number (-1, -2).
 4d6680	func	chron_post_to	chronicle		Adds a copy of a letter record to the list of one merchant.
 4d6780	func	chron_trim_merchant	chronicle		Removes old letters from the list of one merchant.
-4d69d0	func	chron_delete	chronicle		Removes one letter from a merchant's list by its record index.
-4d6a50	func	chron_remove_agreement	chronicle		Removes the letter of a pending agreement from a merchant's list.
-4d6af0	func	merchant_set_letter_filter	chronicle		Copies a merchant's 32 bytes of letter settings. ?
+4d69d0	func	chron_delete	chronicle		Marks one letter of a merchant as read, by its record index; despite the name it removes nothing.
+4d6a50	func	chron_remove_agreement	chronicle		Removes one letter from a merchant's list by its record index: agreements that ended, and what the player deletes.
+4d6af0	func	merchant_set_letter_filter	chronicle		Stores a merchant's letter settings: 8 bytes (how long each kind is kept, sound of events) and the bits for sounds and lines.
 4d6b40	func	chron_grow	chronicle		Enlarges the letter and chronicle pool by 200 records.
 4d7340	func	chron_remove_matching	chronicle		Removes the letters of one kind that match a key from a merchant's list. ?
 4d74c0	func	chron_settle_payment	chronicle		Takes a sum from a merchant and marks the matching letter as settled. ?
@@ -2224,6 +2224,8 @@ va	kind	name	module	type	doc
 4d7900	func	chron_find_pledge	chronicle		Finds the next letter of code 113 for a key in a merchant's list. ?
 4d7960	func	chron_compact	chronicle		Checks and rebuilds the free chain of the letter and chronicle pool. ?
 4d7ac0	func	chron_has_rank_letter	chronicle		Tells whether a merchant already has a rank letter for a level.
+4d7b10	func	chron_announce	chronicle	void __stdcall chron_announce(uint32_t merchant, chronicle_rec_t *letter)	Tells the local player of a new letter: a sound and a line at the top right, as his letter settings for its kind say. The merchant is read as 16 bits.
+4d7d50	func	chron_announce_pending	chronicle		Hot seat: announces the letters that came while others played, at the start of a turn.
 4d8010	func	sched_init_static	sched		Static initialiser of a global of this source file.
 4d8040	func	sched_exit_static	sched		Runs at exit: the counterpart of the static initialiser.
 4d8080	func	sched_save_size	sched		Returns the save size of the scheduler pool with its extra blocks.
@@ -5942,6 +5944,8 @@ va	kind	name	module	type	doc
 6a26bc	data	s_menu_bath_title		const char *[1]	Title of the bath house side menu.
 6a2b2c	data	s_menu_weapon_smith_title		const char *[1]	Title of the weapon smith side menu and window.
 6a4390	data	s_market_square_title		const char *[1]	Title of the celebration window.
+6a4570	data	s_letter_labels		const char *[3]	Formats of the line that announces a letter: official, personal, trade.
+6a52d0	data	s_letter_titles		const char *[134]	Title of each letter by its code; codes 60 to 64 bring their own in the record.
 6a57c8	data	s_building_names		const char *[45]	Names of the building types, indexed by the type byte of a building record.
 6a59b8	data	s_menu_shipyard_entries		const char *[6]	Labels of the shipyard side menu entries, in page order.
 6a59d0	data	s_menu_shipyard_title		const char *[1]	Title of the shipyard side menu.
@@ -5961,6 +5965,8 @@ va	kind	name	module	type	doc
 6bed6c	data	g_mouse_max_x		int32_t	Right mouse limit.
 6bed70	data	g_mouse_max_y		int32_t	Lower mouse limit.
 6beee0	data	g_default_ini_path			Default ini file name used when a caller passes none ?
+6c0198	data	k_letter_kind		uint8_t[134]	Kind of each letter by its code: 1 official, 2 personal, 3 trade, 4 only kept (chronicle, missions), never listed.
+6c0220	data	k_letter_keep		uint32_t[6]	How long letters are kept, in ticks, by the setting 0..5: always, 40, 20, 10, 5 days, not at all.
 6c3b18	data	grain_farm_overlay_period		int32_t	Range of the random start time of the grain farm overlays ?
 6c3b4c	data	hemp_farm_overlay_period		int32_t	Range of the random start time of the hemp farm overlays ?
 6c455c	data	town_gate_building_index		uint16_t	Building index of the gate being placed, 0xffff when there is none
