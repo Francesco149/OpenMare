@@ -74,7 +74,7 @@ void host_error(int m, const char *what, const char *msg)
     if (g_stuck) { g_stuck = 0; lua_sethook(g_L, NULL, 0, 0); if (m) o->errors = ERRORS; }
     if (o->off) return;
     if (!o->errors || (now - o->first > 60000 && o->errors < ERRORS)) { o->errors = 0; o->first = now; }
-    if (++o->errors <= 3 || o->errors > ERRORS) {
+    if (++o->errors <= 3 || o->errors > ERRORS || !strcmp(what, "its start")) {        /* why a mod did not start is always said */
         snprintf(b, sizeof b, "error in %s: %s", what, msg ? msg : "?");
         host_say(m, b);
     }
