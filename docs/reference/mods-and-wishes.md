@@ -32,7 +32,7 @@ A map editor ships with the game. Ascaron's last patch is said to be **1.1b beta
 ### Facts from these projects that bear on our design
 - `version.dll` **is** loaded by the Steam exe (hutzi ships it), but a Windows compatibility mode on the exe makes Windows use its own instead
   ([hutzi, Install](https://github.com/hutzi/patrician3-enhanced-2027#install)). Old advice tells players to set exactly such a mode. bmx666 uses `winmm.dll`.
-- Their names are taken: a folder may already hold their `version.dll`, `winmm.dll`, `ddraw.dll`, `ddraw_Dll.dll` or a patched exe. Detect and say so.
+- Their names are taken: a folder may already hold their `version.dll`, `winmm.dll`, `ddraw.dll`, `ddraw_Dll.dll` or a patched exe. The loader looks for them and says so (`loader/core/others.c`).
 - The exe is 32-bit without the large-address flag: after ~1-2 h the D3D11 renderer ran out of 2 GB (NVIDIA driver heap leak with threaded
   optimisation, plus an unchecked `malloc` in AIM), [issue](https://github.com/onethree7/patrician-d3d11/issues). Run our soak test for hours.
 - The Steam engine ignores `TextureCacheSize`; its 16 MB cache causes stutter in towns (hutzi: 29 -> 47 fps with 256 MB). Waiting for vblank cost ~15 % in a siege.

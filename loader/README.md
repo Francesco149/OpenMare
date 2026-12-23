@@ -19,6 +19,7 @@ winmm.dll ── the game imports it, and Windows looks in the game's folder fir
  │            winmm.c  passes the 193 real functions on        loader.c  start-up at the game's first GetCommandLineA (Steam's wrapper has
  │            edition.c  which build; Steam's = GOG's            decrypted the code by then, and nothing of the game has run)
  │            imports.c hook.c  import tables, function hooks   frame.c  the place between two frames     log.c crash.c settings.c
+ │            others.c  another mod in the folder (version.dll, a replaced ddraw_Dll.dll) or a patched exe: stays off and tells the player once
  ├─ display/  the renderer library (ddraw_Dll.dll, "SGL") keeps drawing on the CPU, as in 2003, but the DirectDraw below it is ours: plain memory.
  │            Finished pictures go to a Direct3D 11 swap chain on a thread of its own: borderless, any size, Alt+Tab, sharp scaling, no wrapper
  ├─ host/     the mods: Lua (LuaJIT without the JIT, with the FFI) and native DLLs, the `mod.*` API of the sibling loaders ([docs/mods.md](docs/mods.md)).  host.c start,
@@ -32,8 +33,8 @@ winmm.dll ── the game imports it, and Windows looks in the game's folder fir
 listener on the same stream of blits: at scale 1 its picture must equal the CPU's, which is a test for every frame of the 123 recorded games; at scale 2 and more it can draw better pictures
 of the same sprites (plan: [`gpu-renderer.md`](../docs/plans/gpu-renderer.md), test programs: `display/mirror/`). Until it exists, and wherever it fails, the CPU picture is there.
 
-**One build of the game.** Both editions are the same program ([`editions.md`](../docs/findings/editions.md)), so every address in here is one of `kb/`, written as a number. On an unknown build the loader
-stays out of the way and says so in the log.
+**One build of the game.** Both editions are the same program ([`editions.md`](../docs/findings/editions.md)), so every address in here is one of `kb/`, written as a number. On an unknown build, and beside
+another mod (`others.c`; `[loader] beside_others = on` starts it all the same), the loader stays out of the way and says so: once in a message, always in the log.
 
 **Hosts.** `OpenMareAttach` (ordinal 1000) starts the loader in a process that has the game's code at its addresses: `tools/rhost` for the recorded games, later `openmare-standalone.exe`.
 

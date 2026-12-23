@@ -30,13 +30,17 @@ BEFORE YOU START
   Steam: "Verify integrity of game files". GOG: "Verify / Repair".
 
 OTHER MODS
-Some other mods use files called winmm.dll, version.dll or ddraw_Dll.dll.
-- Another winmm.dll: only one of the two can be there. Keep a copy of the other one
-  before you unzip, and put it back if you remove this loader.
+Other mods for this game change the same things, so it is one or the other. If the
+loader finds one, it stays off, tells you once, and the game starts with the other mod.
+- version.dll: take it out of the folder to play with OpenMare.
 - ddraw_Dll.dll is part of the game. If a mod has replaced it, restore the original
   (verify the game files, as above).
-- version.dll of another mod: if something goes wrong, take it out and try again.
+- Another winmm.dll: only one of the two can be there. Keep a copy of the other one
+  before you unzip, and put it back if you remove this loader.
 - ddraw.dll in a GOG install belongs to GOG. Leave it there.
+To try two at once anyway, write this into openmare\settings.ini:
+  [loader]
+  beside_others = on
 
 LINUX AND STEAM DECK (Proton)
 Put this into the game's launch options in Steam:

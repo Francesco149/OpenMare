@@ -18,14 +18,15 @@ static void begin(const char *how)
     if (g_host) om_edition_name = "the host's";
     HMODULE exe = GetModuleHandleW(NULL), gog = GetModuleHandleA("ddraw.dll");
     om_log("start: %s, edition %s", how, om_edition_name);
-    if (e != OM_KNOWN) { om_log("the loader does nothing in a build it does not know"); return; }
+    int others = g_host ? OM_ALONE : om_others(e == OM_KNOWN);
+    if (others == OM_STAY_OFF) return;
     if (gog) {
         int n = om_imports_undo(exe, gog);
         if (n) om_log("%d imports taken back from ddraw.dll", n);
     }
     om_frame_init();
     om_pace_init();
-    if (!g_host) om_display_init();                     /* a host has a screen of its own .. */
+    if (!g_host && others != OM_NO_DISPLAY) om_display_init();     /* a host has a screen of its own .. */
     if (!g_host || om_get_int("dev", "host-ui", 0)) om_ui_init();        /* .. and compares pictures with the original's */
     om_host_init();
 }

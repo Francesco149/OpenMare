@@ -17,7 +17,7 @@ CFLAGS := -std=gnu11 -O2 -Icore -Ithird_party/minhook/include -Ithird_party/minh
 CXXFLAGS := -std=c++17 -O2 -Icore -fno-exceptions -fno-rtti -MMD
 # no time stamp and a fixed base (else it follows from the output's path): the same commit gives the same bytes; the map says what of the toolchain's libraries is inside (tools/pack.py)
 LDFLAGS = -shared -static -static-libgcc -static-libstdc++ -s -Wl,--kill-at -Wl,--enable-stdcall-fixup -Wl,--no-insert-timestamp -Wl,--image-base,0x6c280000 -Wl,-Map,$(B)/winmm.map
-LIBS := -luser32 -lgdi32 -lws2_32
+LIBS := -ladvapi32 -luser32 -lgdi32 -lws2_32
 
 all: $(B)/winmm.dll
 $(B)/winmm.dll: $(O) $(OBJ)/winmm.def $(LJLIB)
