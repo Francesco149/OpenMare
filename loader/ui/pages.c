@@ -16,7 +16,7 @@ static const om_row display[] = {
     DISPLAY(OM_CHOICE, "Screen size", "size", "auto", "How large the running game is, if its own resolution (Options, page 1) is the largest one.", .choices = dp_sizes),
     DISPLAY(OM_CHOICE, "Interface size", "interface", "auto", "Larger: texts and buttons are easier to read, and less of the town and the sea is in view.", .choices = dp_interfaces, .off = dp_size_fixed),
     DISPLAY(OM_CHOICE, "Scaling", "filter", "sharp", "How the picture is enlarged. Whole steps keeps every pixel square and may leave a black border.", .choices = filter),
-    DISPLAY(OM_CHOICE, "Letters", "renderer", "original", "Sharp: where the picture is enlarged, the graphics card draws it with finer letters. Everything else looks the same.", .choices = renderer, .off = without_card),
+    DISPLAY(OM_CHOICE, "Letters", "renderer", "auto", "Sharp: where the picture is enlarged, the graphics card draws it with finer letters. Everything else looks the same.", .choices = renderer, .off = without_card),
     DISPLAY(OM_CHOICE, "Frames per second", "fps", "auto", "How often a new picture is drawn. The game itself keeps its original pace.", .choices = fps),
     DISPLAY(OM_CHOICE, "Town scrolling", "scroll", "smooth", "Smooth: the town glides pixel by pixel. In steps: it jumps from cell to cell, as in 2003.", .choices = scroll),
     DISPLAY(OM_SWITCH, "Vertical sync", "vsync", "on", "Shows whole pictures only, without tearing."),

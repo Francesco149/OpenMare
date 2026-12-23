@@ -7,7 +7,7 @@ statistics, menus, loading) were drawn again by Direct3D 11 and compared with th
 counts often; the rare rest (blend by a mask, stretched blend, add of 32 bits) uses the same formulas and was not seen in a listed recording.
 The one part a shader cannot repeat is the ripples (read from the surface being written); at scale 1 they are uploaded. Time on a real card: below, "Order of work".
 
-**State (2026-12-23): the mirror at scale 1 to 4, with sharp letters, is in the loader**, `[display] renderer = auto | mirror | check`, off by default: [`loader/docs/display.md`](../../loader/docs/display.md) "The mirror". All 45 entries are proven equal, stretched, smooth and
+**State (2026-12-23): the mirror at scale 1 to 4, with sharp letters, is in the loader**, `[display] renderer = auto | mirror | check`; `auto` is the default since it held 144 pictures a second without a difference in both editions on an RTX 5060 (other makers' cards: not tried): [`loader/docs/display.md`](../../loader/docs/display.md) "The mirror". All 45 entries are proven equal, stretched, smooth and
 multiplied (quirk 119) ones included. The prototype below stays as the census tool (`record.c`).
 
 ## How the prototype draws

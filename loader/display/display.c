@@ -63,7 +63,7 @@ static int heard(const char *key, const char *v)        /* a new value from the 
     if (!strcmp(key, "fps")) return om_pace_set(v);
     if (!strcmp(key, "size") || !strcmp(key, "interface")) return 1;    /* size.c reads them when the game is entered next */
     if (!strcmp(key, "scroll")) return dp_scroll_set(v);
-    if (!strcmp(key, "renderer") && !dp.gdi) { dp.renderer = choice("renderer", "original", renderer); dp_mirror_hook(); dp_present_wake(); return 1; }
+    if (!strcmp(key, "renderer") && !dp.gdi) { dp.renderer = choice("renderer", "auto", renderer); dp_mirror_hook(); dp_present_wake(); return 1; }
     if (!dp.hwnd) return 0;
     if (!strcmp(key, "mode")) { if (choice("mode", "borderless", mode) != dp.mode) dp_toggle(); return 1; }
     if (!strcmp(key, "filter")) { dp.filter = choice("filter", "sharp", filter); dp_present_wake(); return 1; }
@@ -96,7 +96,7 @@ void om_display_init(void)
     dp.filter = choice("filter", "sharp", filter);
     dp.pointer = choice("pointer", "system", pointer);
     dp.gdi = choice("driver", "d3d11", driver);
-    dp.renderer = dp.gdi ? ORIGINAL : choice("renderer", "original", renderer);
+    dp.renderer = dp.gdi ? ORIGINAL : choice("renderer", "auto", renderer);
     dp.vsync = om_get_int("display", "vsync", 1);
     dp.confine = om_get_int("display", "confine", 1);
     dp.monitor = om_get_int("display", "monitor", 0);

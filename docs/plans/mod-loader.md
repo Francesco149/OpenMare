@@ -61,7 +61,7 @@ renderer comes later as a second listener on the same blits, checked against the
 | fewer interruptions by news, the nine hidden statistics pages | `mods/letters`, `mods/statistics`, `findings/letters.md`, `findings/statistics-pages.md` | work, single games; not tried: network games |
 | the recorded games with the loader inside | rhost `--attach` | running |
 | another mod in the folder, a patched exe | `loader/core/others.c` | the loader stays off and says why; tried with stand-ins, not with the real rivals |
-| GPU renderer | `plans/gpu-renderer.md`, `findings/sgl-census.md`, prototype `loader/display/mirror/` | at the original's size in the loader (`[display] renderer`, off): equal in every frame compared, on the owner's card too; next: no pause when it begins, sharp text, zoom |
+| GPU renderer | `plans/gpu-renderer.md`, `findings/sgl-census.md`, prototype `loader/display/mirror/` | in the loader, on by default (`[display] renderer = auto`): the picture 2 to 4 times as large with sharp letters where it is enlarged; equal to the original in every frame compared, on the owner's card too; not tried: cards of AMD and Intel, a 4K monitor; next: zoom |
 
 Then:
 1. A real run on Windows by the owner: the GOG copy is ready at `C:\om-play\Patrician III` on cutestation (updated from the zip); Steam's wrapped exe needs Steam running.

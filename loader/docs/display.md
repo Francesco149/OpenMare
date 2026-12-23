@@ -16,7 +16,7 @@ in either edition.
 | `pointer` | `system`, `game` | system: the game's pointer as a cursor of Windows, at the screen's rate. game: drawn into the picture, as in 2003 |
 | `confine` | `on`, `off` | borderless only: the pointer stays on the picture's monitor while the game has the focus |
 | `driver` | `d3d11`, `gdi` | gdi: without Direct3D (also the automatic way out when Direct3D 11 fails; the log says so) |
-| `renderer` | `original`, `auto`, `mirror`, `check` | who draws. original: the renderer library on the CPU. auto ("Letters: sharp" on the options page, acts at once): where the picture is enlarged on the monitor, the graphics card (level 11.0) draws it again 2, 3 or 4 times as large, with sharp letters; not with `filter = smooth`, not without a real card. mirror: the card draws it at scale 1. check: that, compared with the CPU's picture in every frame (a test, slow; the others compare about once a second). See "The mirror" |
+| `renderer` | `auto`, `original`, `mirror`, `check` | who draws. original: the renderer library on the CPU. auto ("Letters: sharp" on the options page, acts at once): where the picture is enlarged on the monitor, the graphics card (level 11.0) draws it again 2, 3 or 4 times as large, with sharp letters; not with `filter = smooth`, not without a real card. mirror: the card draws it at scale 1. check: that, compared with the CPU's picture in every frame (a test, slow; the others compare about once a second). See "The mirror" |
 | `stats` | `off`, `on` | every 10 s a line in the log: pictures drawn and shown, time per picture on the game's thread, memory |
 | `window` | written by the game | place and size of the window: left, top, width, height, `max` |
 
