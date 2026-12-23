@@ -1,0 +1,43 @@
+# The display part: picture, window, mouse, films
+
+Code: `loader/display/`. The 2003 renderer (`ddraw_Dll.dll`, "SGL") goes on drawing on the CPU; everything between it and the screen is ours. GOG's `ddraw.dll` and Windows' DirectDraw are not used,
+in either edition.
+
+## Settings: `openmare\settings.ini`, section `[display]`
+| key | values (first = default) | what |
+|---|---|---|
+| `mode` | `borderless`, `window` | over the whole monitor at the desktop's size, no mode switch; or an ordinary window. **Alt+Enter** switches and is remembered |
+| `monitor` | `0`, `1`, `2` .. | the monitor for the start: 0 = the main one, else its number in Windows' list. Alt+Enter uses the one the window is on |
+| `filter` | `sharp`, `integer`, `smooth` | sharp: the picture's pixels stay sharp squares at any scale, only their seams are mixed. integer: whole multiples only, with wider black bars. smooth: bilinear |
+| `vsync` | `on`, `off` | off: shown at once, may tear where the system allows it |
+| `pointer` | `system`, `game` | system: the game's pointer as a cursor of Windows, at the screen's rate. game: drawn into the picture, as in 2003 |
+| `confine` | `on`, `off` | borderless only: the pointer stays on the picture's monitor while the game has the focus |
+| `driver` | `d3d11`, `gdi` | gdi: without Direct3D (also the automatic way out when Direct3D 11 fails; the log says so) |
+| `stats` | `off`, `on` | every 10 s a line in the log: pictures drawn and shown, time per picture on the game's thread, memory |
+| `window` | written by the game | place and size of the window: left, top, width, height, `max` |
+
+## How it hangs together
+| file | does |
+|---|---|
+| `display.c` | reads the settings; replaces the game's `LoadLibraryA`, so that the SGL and `AIM.dll` get our DirectDraw as soon as they are loaded; `dp_view`: where the picture lies in the window |
+| `ddraw.c` | DirectDraw as plain memory, always 32 bits (a "16 bit" mode no longer loses colours). Screen and back buffer share one memory: the SGL's one Blt per picture copies nothing and means "finished" |
+| `present.cpp` | a thread with the Direct3D 11 device. Three buffers: the game copies its picture into a free one and goes on, the thread shows the newest. Flip-model swap chain, one picture queued. A lost device is made again |
+| `present.hlsl`, `shaders.h` | the shader and its bytecode; after a change `tools/shaders.py` |
+| `window.c` | 16 imports of user32 answer the game and the SGL as if the window were a screen of the game's size at 0,0. A window procedure in front of theirs translates the mouse and keeps size, activation and system commands away from them |
+| `pointer.c` | makes the cursor from the texture the game would draw, in the picture's scale; follows changes of picture, hot spot and size |
+| `film.c` | plays the films one by one through `binkplay.exe`, in a window without a border where the film belongs, over black |
+
+## Rules worth knowing
+- **Mouse.** A pixel of the game goes to the middle of its area on the screen and comes back as itself at every scale from 1 up; below 1 the place set last is remembered. Beside the picture counts as its edge, so the map
+  scrolls from the black bars too. The game takes the place of a click from the last movement: `window.c` sends one first if it is missing.
+- **Focus.** On Alt+Tab everything pressed counts as released, the pointer is free, and the game's idea of it moves away from the edge so that the map stops scrolling. The game itself runs on, as it always did.
+  The click that brings the window back does nothing in the game.
+- **Closing.** The game ignores `WM_CLOSE` and crashes after `WM_QUIT` inside a game. The window's button (and Alt+F4) asks, then every loop of the game returns -5, its own answer for "Exit".
+- **Films.** Any key or click ends one, Esc all of them. If the player does not start, the game goes on.
+- **Dialogs** of Windows get the game's window as their owner and are above it; the counter of `ShowCursor` is left alone, so they have a pointer.
+- **Overlay.** `om_overlay(fn)` (`om.h`): drawn over the picture on the present thread, after it, before `Present`.
+- Nothing here assumes a size: the picture's comes from the game's `SetDisplayMode`.
+
+## Tests
+`tools/ml.py start gog --wm --screen 2560x1440 --ini 'display.stats=on'`, then `do` with `grab` (with the pointer), `g W H X Y` (click a pixel of the game), `other` (a second program for Alt+Tab).
+`OM_TEST_LOST=N` in the environment treats the Nth shown picture as the loss of the device. Exact copy: a screen of 800x600, Ctrl+S in the menu, and the file in `grabs\` must equal the screenshot.
