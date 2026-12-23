@@ -57,5 +57,11 @@ python3 loader/tools/ml.py start gog --ini 'dev.server=on' --mods 'loader/exampl
 python3 loader/tools/ml.py lua 'mod.sym.get("g_frame_count")'
 python3 loader/tools/ml.py log                # stop when done
 nix develop --command python3 loader/tests/run.py      # the mod host without the game (tests/README.md)
+python3 loader/tests/off.py                            # rule 1: the recorded games with the loader inside, against pure retail
 ```
+`off.py` (on bunker, `--target wine` here; `--cases`, `--only RE`) runs every recorded game pure and with `winmm.dll` attached in rhost, and compares. (a) nothing switched on: status, random numbers,
+state, every picture and every file written are equal. (b) with the example mods: the same, and the mods ran in every turn. (c) with the settings pages (`[dev] host-ui = on`): random numbers equal;
+saves equal but for the heap addresses the game writes into them (the pages' buttons are objects on the game's heap, so later objects lie elsewhere); pictures equal but for "OpenMare x.y" and the two
+buttons. (d) ten games at 200 turns a second end without a crash. A new feature of the loader that is on by default belongs in here. **What it does not cover:** the way in (`DllMain`, the Steam
+edition, the forwarded `winmm` functions), the display, mouse and window parts and the real clock, which a host does not use.
 From the siblings (`sotes-mod-loader`, `recettear-mod-loader`, ours, MIT): MinHook, the mod host and its API, the launcher later. Written anew: the way in, the picture, the settings.

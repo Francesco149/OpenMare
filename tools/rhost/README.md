@@ -38,7 +38,11 @@ python3 tools/rhost/rhost.py run X --extra="--watch-write 58fff82c@5400 --watch-
 python3 tools/rhost/rhost.py run X --extra="--log-files --log-win --log-input --log-miles"
 ```
 More turns in the same time (`docs/findings/frame-rate.md`): `--extra="--turn-ms 5"` (the limiter's 20 ms; the trace's frames times 4), `--sim-rng` (the world's ticks draw from a random
-stream of their own, so runs with different numbers of turns stay comparable), `--attach DLL` (the mod loader's `winmm.dll` inside the run; its `openmare\settings.ini` beside it needs `pace_clock = game`).
+stream of their own, so runs with different numbers of turns stay comparable).
+The mod loader inside every run: `--attach build/loader/winmm.dll [--attach-dir DIR]`, local files; DIR becomes the loader's `openmare\` folder (`settings.ini`, which needs `pace_clock = game`, and
+`mods\`). Each run gets its own copy in `<rundir>\loader\`, which rhost.exe attaches by itself (same command line as a pure run), before its hook on the main loop, so the loader's hooks run as in the
+game. Such runs store no end save. `--fb-log [--fb-mask X,Y,W,H]`: `fb.txt`, the hash of every picture, also without those rectangles. All recorded games with the loader switched off, against pure
+retail: `python3 loader/tests/off.py`.
 Results land in `$OPENMARE_EPHE/rhost-runs/<batch>/<run>/` (wine: `rhost-wine/runs/`) (`rhost.log`, last line
 `RESULT key=value…`; `shot_fNNNNNN.png`; `state_*.rhs`; `disk/` = the game's files at exit). The driver rebuilds + restages
 automatically when `tools/rhost/*` or `src/` change (`RHOST_*` variables: `build.py` and `rhost.py` heads). Common options: `--frames N --seed S
