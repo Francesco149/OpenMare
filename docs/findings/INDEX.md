@@ -11,6 +11,7 @@ Elsewhere: the project's state is in [`../STATUS.md`](../STATUS.md), how the por
 
 | file | covers |
 |---|---|
+| [frame-rate.md](frame-rate.md) | What happens when the main loop makes more than 50 turns a second: what counts turns instead of time, what still moves in steps, how the loader's `pace.c` deals with both |
 | [winmain-and-bootstrap.md](winmain-and-bootstrap.md) | Entry chain, InitInstance, frame limiter, the screen list and one frame, C2DAnimation, title screen, texture cache, Miles setup |
 | [main-menu.md](main-menu.md) | Title screen: draw, hit-test mask, 500 ms gold fade, click dispatch, network menu, view classes and vtable slots, the frame loop |
 | [options-screen.md](options-screen.md) | Options screen: always 800x600, its children and their offsets, fonts and places, what runs when it opens, OK, Cancel, Esc |

@@ -375,7 +375,7 @@ Difficulty byte `g_game_options+0x16`: 0 gives `(7v + 5) / 10`, 2 gives `(3v + 1
 
 ## Clocks and randomness
 
-- **Clocks.** `frame_limiter@0x4bd180` reads `timeGetTime` and keeps `g_frame_total_ms` (`0x6dccf8`), a running sum of
+- **Clocks.** `frame_limiter@0x4bd180` reads `timeGetTime` and keeps `g_total_ms` (`0x6dccf8`), a running sum of
   frame durations; `0x6dccf0` / `0x6dccf4` are the frame's time and duration.
 - **CRT `rand`** (`0x639c03`: `seed = seed*214013 + 2531011`, result `seed >> 16 & 0x7fff`) is the main generator, with
   hundreds of call sites. `srand(timeGetTime())` runs at engine start and in the new-game setup `0x547f10`.

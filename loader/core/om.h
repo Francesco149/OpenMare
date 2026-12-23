@@ -47,6 +47,10 @@ void om_on_frame(om_fn fn);                             /* at the start of every
 extern unsigned om_frame;                               /* turns so far */
 extern DWORD om_thread;                                 /* the game's thread */
 
+/* ---- pace.c: turns of the main loop per second, [display] fps ---- */
+void om_pace_init(void);
+void om_pace_set_auto(int hz);                          /* the rate for `fps = auto`: that of the monitor the picture is on.  The game's thread, any time */
+
 /* ---- the big parts, each started once after the core, before WinMain ---- */
 void om_display_init(void);                             /* display/ */
 void om_host_init(void);                                /* host/ */
