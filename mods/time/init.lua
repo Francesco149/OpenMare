@@ -4,8 +4,7 @@
 -- world by so many ticks".  What the player does goes through the same queue as an operation of its own and is carried out at once.  So while the clock is told
 -- that no time has gone by, everything else still works: windows, trading, routes, letters.  A ship that gets an order sets out when time goes on.
 local ffi = require('ffi')
-local session, world = mod.sym.ptr('g_session'), mod.sym.ptr('g_game_world')
-local total_ms, screen = mod.sym.ptr('g_total_ms'), mod.sym.ptr('g_ui_game_screen')
+local session, total_ms = mod.sym.ptr('g_session'), mod.sym.ptr('g_total_ms')
 local op_init, op_submit = mod.sym.call('op_init'), mod.sym.call('op_submit')
 local cfg = mod.config
 
@@ -20,20 +19,24 @@ end
 local function notice(text) if cfg.get('notice') then mod.ui.notice(text) end end
 
 ---------------------------------------------------------------- the pause
-local paused, tick, rest, hook = false, nil, 0, nil
-local function go_on() paused = false if hook then mod.hook.remove(hook) hook = nil end end
+local paused, loaded, rest, hooks = false, false, nil, {}        -- rest: milliseconds since the last tick when the pause began
+local function go_on()
+  paused = false
+  for _, h in ipairs(hooks) do mod.hook.remove(h) end
+  hooks = {}
+end
 
 local function pace()                                           -- before the game's clock
   local s = session[0]
   if not paused or mod.game.multiplayer() then return end
   if s.f_93c ~= 0 then return end                               -- a tick from before the pause is still in the queue
-  if not tick then tick, rest = world.tick, math.min(total_ms[0] - s.f_938, (s.speed_mode == 0 and s.ms_per_tick or s.ff_ms_per_tick) - 1) end
-  if world.tick ~= tick then go_on() return end                 -- another game was loaded
+  if not rest then rest = math.min(total_ms[0] - s.f_938, (s.speed_mode == 0 and s.ms_per_tick or s.ff_ms_per_tick) - 1) end
   s.f_938 = total_ms[0] - rest                                  -- the time of the last tick moves along, less than one tick away: nothing to catch up afterwards, and ships stand still
 end
 local function pause()
-  paused, tick = true, nil
-  hook = mod.hook.typed('session_pace_world', 'void __thiscall (session_t *this)', { pre = pace })
+  paused, loaded, rest = true, false, nil
+  hooks = { mod.hook.typed('session_pace_world', 'void __thiscall (session_t *this)', { pre = pace }),
+            mod.hook.entry('save_game_load', function() loaded = true end) }
   notice('Paused')
 end
 
@@ -55,7 +58,12 @@ end
 ---------------------------------------------------------------- the keys
 local K = mod.input.key
 local STEP = { [K '+'] = 1, [K 'keypad+'] = 1, [K '-'] = -1, [K 'keypad-'] = -1 }
-mod.input.on_key(function(key, again)                           -- true: the game does not see the key
+local told
+local function on_key(key, again)                               -- true: the game does not see the key
+  if mod.game.running() and mod.game.multiplayer() then
+    if not told then told = true mod.log('a network game: pause and speed stay the original\'s') end
+    return
+  end
   if mod.input.typing() and key ~= K 'pause' or not ours() then return end     -- the Pause key is no letter: the original takes it even then
   if key == K(cfg.get('key')) and cfg.get('pause') then
     if again then return true end
@@ -63,11 +71,19 @@ mod.input.on_key(function(key, again)                           -- true: the gam
     return true
   end
   if STEP[key] and cfg.get('speeds') then speed(STEP[key]) return true end
+end
+local listening
+local function listen()                                         -- with both switched off the game's keys are left alone
+  if not listening and (cfg.get('pause') or cfg.get('speeds')) then listening = true mod.input.on_key(on_key) end
+end
+listen()
+cfg.on_change(function(key, value)
+  if key == 'pause' and not value then go_on() end
+  listen()
 end)
-cfg.on_change(function(key, value) if key == 'pause' and not value then go_on() end end)
 
 mod.on_frame(function()
   if not paused then return end
-  if mod.sym.get('g_town_view') == nil then go_on()     -- back in the main menu
+  if loaded or mod.sym.get('g_town_view') == nil then go_on()   -- another game, or back in the main menu
   elseif mod.game.running() and not mod.ui.notice_shown() then notice('Paused') end
 end)
