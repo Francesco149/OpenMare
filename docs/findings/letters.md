@@ -50,6 +50,8 @@ option off (options record +0x26) the same function closes the window again and 
 | 15, 16, 25, 26, 37 the end of the game | always a window or a film, whatever the option |
 
 - **The fast forward ends** with each of them in a single game, *also with the videos off* (*seen*): the function submits operation 0xc8 with mode 0 when the game type (options +0x0d) is 3 or more.
+- In a single game **the clock stands still while the window is open** (*seen*, before and after the film's end), and only its X closes it, no key. The pause of `mods/time` can begin and end under it and holds after
+  it is closed; the next event in the queue opens as usual (*seen*).
 - An event as text **closes a film that is on for another event**, because it takes the open window for its own. With the option off for all that cannot happen; who mixes the two has to hide the open window from
   the function for that call (+0x48 visible, +0x380 the film runs).
 - In the fast forward the lines at the top right are not drawn, but their time runs out: a letter that came more than 12 seconds before its end is never seen to be announced. The mod holds the time.

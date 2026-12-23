@@ -52,7 +52,7 @@ renderer comes later as a second listener on the same blits, checked against the
 | settings pages in the game's options screen, for mods too | `loader/ui/`, `findings/options-screen.md` | works |
 | more than 50 pictures a second | `loader/core/pace.c`, `findings/frame-rate.md` | works, 144 on Windows; not yet seen by a person |
 | hours of play | `loader/tests/soak.py` | found quirk 154 and a full table of types in the mod host, both mended. Since then an hour each in both editions at a second a day (ten years, 415,000 pictures) without a fault; private memory +28 and +65 MB from the growing world, level over 300,000 pictures at normal speed |
-| real pause, speeds, WASD, rotating autosaves | `mods/` | work; in a network game they step back (`findings/network-with-loader.md`); not tried: pause under a film or letter |
+| real pause, speeds, WASD, rotating autosaves | `mods/` | work, the pause also under a film, the news and letters; in a network game they step back (`findings/network-with-loader.md`) |
 | zip, build on GitHub | `loader/tools/pack.py`, `.github/workflows/loader.yml` | works; nightly pre-releases wait for the variable `OPENMARE_NIGHTLY` |
 | the town scrolls by the pixel | `loader/display/scroll.c`, `findings/town-scrolling.md` | works under wine, both editions; the feel at 144 on a real screen is open |
 | any screen size, widescreen | `findings/screen-modes.md`, `loader/display/size.c` | works under wine at eight sizes |
