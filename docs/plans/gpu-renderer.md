@@ -80,7 +80,11 @@ For step 4 the world's calls need a target of their own size, drawn between entr
 in every frame for that: one dirty rectangle over everything a turn. The letters' method would also do for frames and icons with an alpha channel; not tried.
 
 **The sea map** needs the same around `ui_nav_map_draw@44ab70`: its size and corner (+0x2c, +0x30, map place +0x29e4) set by zoom, its dirty list (`453e30`) and its clouds at another size, its own mouse functions (`44fb40`, `448cd0`, which read a mask), names of towns and ships
-as labels, and a limit: at 1920x1080 the map (2,400 x 1,800) allows no less than about 0.68. Not begun.
+as labels, and a limit: at 1920x1080 the map (2,400 x 1,800) allows no less than about 0.68. Not begun (2026-12-24 either). `mods/camera` already asks the map for its size by vtable +0x44, +0x48, so dragging needs nothing more there.
+
+**Ripples in the zoomed town**, open, not tried. `59e8e0` is short: for each pixel of the active blocks of 8 x 8, from the bytes h of a height field: dy = h(below) - h, dx = h(right) - h; the pixel at (x + 2 (dx / 4), y + dy / 2), less dy in each colour, limited to 0..255. It reads
+what it has just written, which no shader repeats; zoomed there is nothing to be equal to, so a copy of the ground can be the source. Needed: a new kind of call that reads the world's target by way of a copy (the scratch target has the screen's size, too small at 0.5), 9 x 9 bytes of
+the field for each block in the store, and the place of a block in the larger view. To be checked first: whether the field covers a view larger than the screen.
 
 RTX 5060, 1920x1080, 144 turns: town at 0.5: 144 pictures a second, 3,070 calls and 0.3 MB a frame, 0.13 ms of the game's thread for listening; at 2: 544 calls, 0.03 ms. Private memory 170 to 210 MB, as at zoom 1.
 

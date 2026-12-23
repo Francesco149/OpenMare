@@ -76,7 +76,7 @@ are the 62,000 words of towns, merchants, offices, businesses, ships, convoys, c
 
 | against zoom 1 | words that differ: towns, merchants, ships, convoys, scheduler |
 |---|---|
-| zoom 2 / zoom 0.5, the world's ticks with a stream of their own (`--sim-rng`) | **0 / 0**: nothing but the random numbers leads from the view to the world |
+| zoom 2 / zoom 0.5, the world's ticks with a stream of their own (`--sim-rng`) | **0 / 0** (one word more is an address: the same route of twelve points in another place of the heap): nothing but the random numbers leads from the view to the world |
 | zoom 2 | 797, 350, 461, 10, 18 (181,616 draws instead of 171,172) |
 | zoom 0.5 | 674, 348, 448, 8, 16 (188,189 draws) |
 | zoom 1, another start of the generator (`--seed`), as in every start of the original | 673, 348, 388, 8, 20 |
