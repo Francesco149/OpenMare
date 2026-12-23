@@ -23,6 +23,9 @@ static int g_w = 1280, g_h = 1024;                      /* what the third size i
 static int g_mw, g_mh;                                  /* the area to be filled, in real pixels */
 
 /* ---- which size ---- */
+/* With a map height of 11 k + 1 the town has black holes along its lower edge: tall things reaching in from below are not drawn.  One row more or less helps (one row
+ * more in the view alone does not: the map scrolls in a buffer of the view's height, and the row that is never seen turns up in the middle) */
+static int holes(int h) { return (h - BAR) % 11 == 1; }
 /* mw x mh divided by k, so that the picture enlarged again misses the area by as little as possible; w even */
 static double divide(int mw, int mh, double k, int *w, int *h)
 {
@@ -31,7 +34,7 @@ static double divide(int mw, int mh, double k, int *w, int *h)
     for (int x = w0 - 2; x <= w0 + 2; x += 2) for (int y = h0 - 1; y <= h0 + 1; y++) {
         double miss = mw * (double)y > mh * (double)x ? mw - (double)mh * x / y : mh - (double)mw * y / x;
         miss += (abs(x - w0) + abs(y - h0)) * 1e-3;
-        if (x >= MIN_W && y >= MIN_H && x <= MAX_W && y <= MAX_H && miss < best) best = miss, *w = x, *h = y;
+        if (x >= MIN_W && y >= MIN_H && x <= MAX_W && y <= MAX_H && !holes(y) && miss < best) best = miss, *w = x, *h = y;
     }
     return best;
 }
@@ -57,7 +60,7 @@ static int original(void) { return !_stricmp(om_get("display", "size", "auto"), 
 static int by_hand(int *w, int *h)
 {
     if (sscanf(om_get("display", "size", "auto"), "%d%*[ xX]%d", w, h) != 2) return 0;
-    *w = max(MIN_W, min(*w & ~1, MAX_W)); *h = max(MIN_H, min(*h, MAX_H));
+    *w = max(MIN_W, min(*w & ~1, MAX_W)); *h = max(MIN_H, min(*h, MAX_H)); *h -= holes(*h);
     return 1;
 }
 static void want(int *w, int *h)
@@ -65,7 +68,7 @@ static void want(int *w, int *h)
     *w = 1280; *h = 1024;
     if (original() || by_hand(w, h) || g_mw < 1 || g_mh < 1) return;
     if (divide(g_mw, g_mh, scale(g_mw, g_mh), w, h) > 1e8) {     /* an area so long or so high that no size fills it */
-        *w = max(MIN_W, min(g_mw, MAX_W)) & ~1; *h = max(MIN_H, min(g_mh, MAX_H));
+        *w = max(MIN_W, min(g_mw, MAX_W)) & ~1; *h = max(MIN_H, min(g_mh, MAX_H)); *h -= holes(*h);
     }
 }
 
@@ -183,8 +186,6 @@ static int THIS my_enter(uint8_t *screen)
         AT(int, screen + 0xdf0 + 0x20) = g_w - PANEL;   /* view_t.off_x: becomes its place when the original adds it to the screen */
     }
     int r = real_enter(screen);
-    /* a map height of 11 k + 1 leaves black holes along the lower edge of the town: one row more, off the screen */
-    if (player && town && AT(int, town + 0x30) % 11 == 1) V(town, 0x4c, int, int, int)(town, AT(int, town + 0x2c), AT(int, town + 0x30) + 1, AT(int, town + 0x34));
     if (original()) return r;
     if (map && (tw != AT(int, town + 0x2c) || th != AT(int, town + 0x30))) {
         ((char (THIS *)(void *, int, int))(uintptr_t)0x593a70)(town, x, y);
