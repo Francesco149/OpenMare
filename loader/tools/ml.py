@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+"""ml.py: build the loader and try it in the real game under wine, on an X display of its own, muted: nothing appears on the desktop.
+
+  ml.py build
+  ml.py start [gog|steam] [--screen WxH] [--ini 'display.mode=window; ...'] [--without] [-- arguments of the game]
+  ml.py do 'wait 5; shot a; click 400 300; key Return'      (tools/product/live.py; pictures land in WORK/live/shots)
+  ml.py log | stop
+
+WORK = $OM_LOADER_WORK or /mnt/ephemeral/openmare/loader-work; two people at once: each a WORK and an $OM_DISPLAY (default 88) of his own.  WORK/gog and WORK/steam are copies of the player's folder, made on first use.  The steam
+one runs the exe with Steam's wrapper taken off (/mnt/ephemeral/openmare/editions/steam: wine here has no Steam); its code is Steam's."""
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+WORK = os.environ.get("OM_LOADER_WORK", "/mnt/ephemeral/openmare/loader-work")
+GOG = os.environ.get("OM_GOG", "/mnt/ephemeral/gog/Patrician 3")
+STEAM = os.environ.get("OM_STEAM", "/mnt/ephemeral/openmare/editions/steam")
+DLL = os.path.join(ROOT, "build", "loader", "winmm.dll")
+os.environ.setdefault("OPENMARE_LIVE", os.path.join(WORK, "live"))
+os.environ["LIVE_OVERRIDES"] = ";winmm=n,b"
+sys.path.insert(0, os.path.join(ROOT, "tools", "product"))
+import live  # noqa: E402
+
+
+def stage(ed):
+    d = os.path.join(WORK, ed)
+    if os.path.exists(os.path.join(d, "Patrician3.exe")):
+        return d
+    os.makedirs(WORK, exist_ok=True)
+    subprocess.run(["cp", "-r", "--reflink=auto", GOG, d], check=True)
+    for f in ("openmare-debug.exe", "ddraw_Dll_orig.dll", "new_game.seg.jsonl", "webcache.zip"):
+        if os.path.exists(os.path.join(d, f)):
+            os.remove(os.path.join(d, f))
+    if ed == "steam":
+        for f in ("ddraw_Dll.dll", "AIM.dll", "gl.cfg", "P2.cfg"):
+            shutil.copy(os.path.join(STEAM, f), d)
+        shutil.copy(os.path.join(STEAM, "Patrician3.exe.unpacked.exe"), os.path.join(d, "Patrician3.exe"))
+        for f in ("ddraw.dll", "dxcfg.exe", "dxcfg.ini"):
+            os.remove(os.path.join(d, f))
+    return d
+
+
+def build(a):
+    r = subprocess.run(["nix", "develop", "--command", "make", "-C", "loader", "-j8"], cwd=ROOT, capture_output=True, text=True)
+    if r.returncode:
+        print("\n".join(l for l in (r.stdout + r.stderr).splitlines() if "error" in l or "warning" in l or "***" in l)[:6000])
+    else:
+        print(f"{DLL}: {os.path.getsize(DLL)} bytes")
+    return r.returncode
+
+
+def start(a):
+    d = stage(a.edition)
+    os.makedirs(live.S, exist_ok=True)
+    if os.path.exists(live.STATE):
+        live.stop(None)
+    dst = os.path.join(d, "winmm.dll")
+    if a.without:
+        if os.path.exists(dst):
+            os.remove(dst)
+    else:
+        shutil.copy(DLL, dst)
+    ini = os.path.join(d, "openmare", "settings.ini")
+    if a.ini is not None:
+        os.makedirs(os.path.dirname(ini), exist_ok=True)
+        sec = {}
+        for kv in filter(None, (x.strip() for x in a.ini.split(";"))):
+            k, v = kv.split("=", 1)
+            s, k = k.split(".", 1)
+            sec.setdefault(s, []).append(f"{k} = {v}")
+        open(ini, "w").write("".join(f"[{s}]\n" + "\n".join(v) + "\n\n" for s, v in sec.items()))
+    live.start(argparse.Namespace(game=d, display=int(os.environ.get("OM_DISPLAY", "88")), screen=a.screen, exe=os.path.join(d, "Patrician3.exe"), args=a.args or ["/nointro"]))
+
+
+def log(a):
+    st = live.json.load(open(live.STATE))
+    print(open(os.path.join(st["game"], "openmare", "openmare.log"), encoding="latin1").read()[-6000:])
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sp = ap.add_subparsers(dest="c", required=True)
+    sp.add_parser("build").set_defaults(fn=build)
+    p = sp.add_parser("start"); p.set_defaults(fn=start)
+    p.add_argument("edition", nargs="?", default="gog", choices=["gog", "steam"]); p.add_argument("--screen", default="1280x1024")
+    p.add_argument("--ini"); p.add_argument("--without", action="store_true"); p.add_argument("args", nargs="*")
+    p = sp.add_parser("do"); p.set_defaults(fn=live.do); p.add_argument("what")
+    sp.add_parser("log").set_defaults(fn=log)
+    sp.add_parser("stop").set_defaults(fn=live.stop)
+    a = ap.parse_args()
+    raise SystemExit(a.fn(a))

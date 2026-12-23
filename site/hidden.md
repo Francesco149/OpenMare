@@ -101,7 +101,7 @@ Three map tiles called `testschiff` show a two-masted ship with a red deck from 
 ## The command line, and a switch that is always on
 tag: hidden
 
-The game reads eight switches. `/nointro` skips the opening films, `/lowintro` plays them with another setting of the player. `/server` starts as the host of a network game and `/ip:1.2.3.4` joins one, together with `/name:"Georg"`, `/players:4` and `/password:"..."`; write these in small letters. The eighth, `/norescheck`, should skip the test of the screen modes. In this version it is always on: in two places the finished program was changed by hand so that the answer of the test is ignored. Who did it, and when, the file does not say.
+The game reads eight switches. `/nointro` skips the opening films, `/lowintro` plays them with another setting of the player. `/server` starts as the host of a network game and `/ip:1.2.3.4` joins one, together with `/name:"Georg"`, `/players:4` and `/password:"..."`; write these in small letters. The eighth, `/norescheck`, should skip the test of the screen modes. In the version GOG sells it is always on: GOG changed the finished program in two places so that the answer of the test is ignored. Steam sells the same program without that change, and there the switch still does something.
 
 ## A 3D engine that never draws a scene
 tag: leftover

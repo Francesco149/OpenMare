@@ -1,0 +1,54 @@
+/* loader.c: start-up.
+ *
+ * DllMain runs before the game's code exists: Steam's exe is still encrypted then.  So it only redirects one import, GetCommandLineA.  The C runtime
+ * of the game calls that once, on the main thread, before WinMain and after Steam's wrapper has decrypted the code: that call is the start of the
+ * loader (`begin`).  In a program other than the game (the map editor and the setup live in the same folder) this DLL is winmm.dll and nothing else. */
+#include "om.h"
+
+static LPSTR (WINAPI *real_GetCommandLineA)(void);
+static int g_begun;
+
+static void begin(const char *how)
+{
+    if (g_begun) return;
+    g_begun = 1;
+    om_thread = GetCurrentThreadId();
+    om_settings_load();
+    int e = om_edition();
+    HMODULE exe = GetModuleHandleW(NULL), gog = GetModuleHandleA("ddraw.dll");
+    om_log("start: %s, edition %s", how, om_edition_name);
+    if (e != OM_KNOWN) { om_log("the loader does nothing in a build it does not know"); return; }
+    if (gog) {
+        int n = om_imports_undo(exe, gog);
+        if (n) om_log("%d imports taken back from ddraw.dll", n);
+    }
+    om_frame_init();
+    om_display_init();
+    om_host_init();
+}
+
+static LPSTR WINAPI my_GetCommandLineA(void)
+{
+    uint32_t from = (uint32_t)(uintptr_t)__builtin_return_address(0) - 0x401000;
+    if (from < 0x2682c5) {
+        om_import_set(GetModuleHandleW(NULL), "KERNEL32.dll", "GetCommandLineA", (void *)real_GetCommandLineA);
+        begin("from the game's folder");
+    }
+    return real_GetCommandLineA();
+}
+
+/* For a host that has the game's code at its addresses in a process of its own (tools/rhost, openmare-standalone.exe) */
+__declspec(dllexport) void OpenMareAttach(void) { begin("called by a host"); }
+
+BOOL WINAPI DllMain(HINSTANCE self, DWORD why, LPVOID r)
+{
+    (void)r;
+    if (why != DLL_PROCESS_ATTACH) return TRUE;
+    DisableThreadLibraryCalls(self);
+    if (GetEnvironmentVariableA("OPENMARE_OFF", NULL, 0) || !om_is_the_game()) return TRUE;
+    om_log_open(self);
+    om_crash_init();
+    real_GetCommandLineA = om_import_set(GetModuleHandleW(NULL), "KERNEL32.dll", "GetCommandLineA", (void *)my_GetCommandLineA);
+    if (!real_GetCommandLineA) om_log("no import GetCommandLineA: the loader cannot start");
+    return TRUE;
+}

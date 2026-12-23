@@ -30,8 +30,8 @@ How `Patrician3.exe` starts and runs a frame, from its disassembly and the in-pr
 `thiscall` on the application object (`g_app@0x6cc3f0`). Any failed step shows `app_fatal_error@0x4649f0`.
 
 1. Command line: `server`, `ip:a.b.c.d`, `name:`, `players:` (default 8), `password:`, `norescheck`, `nointro`, `lowintro`.
-   `/norescheck` has no effect in this build, it is always on: both places that test for it ignore the answer (`0x4634b7`,
-   `ui_options_load@0x45ce70`).
+   `/norescheck` is always on in GOG's exe, which GOG patched in two places (`0x4634b7`, `ui_options_load@0x45ce70`); Steam's still tests for it
+   ([`editions.md`](editions.md)).
 2. Display options (`display_opts_*@0x402de0..0x402960`): load from the registry, test that some mode works ("run P2Setup.exe") and that the
    800x600 menu mode works.
 3. `CreateDirectoryA` of the save and map folders, `timeBeginPeriod(1)`.

@@ -30,7 +30,7 @@ def env(d, first=False):
     pcm = f'{{ type file slave.pcm "n" file "{rec}" format raw }}' if rec else "{ type null }"
     if first:
         open(os.path.join(S, "asound.conf"), "w").write(f"pcm.!default {pcm}\npcm.n {{ type null }}\nctl.!default {{ type null }}\n")
-    e.update(DISPLAY=f":{d}", WINEPREFIX=os.path.join(S, "prefix"), WINEDEBUG=os.environ.get("WINEDEBUG", "-all"), WINEDLLOVERRIDES="mscoree,mshtml,winemenubuilder.exe=" + (";ddraw=b" if os.path.exists(os.path.join(S, "wine-ddraw")) else ";ddraw=n,b"),
+    e.update(DISPLAY=f":{d}", WINEPREFIX=os.path.join(S, "prefix"), WINEDEBUG=os.environ.get("WINEDEBUG", "-all"), WINEDLLOVERRIDES="mscoree,mshtml,winemenubuilder.exe=" + (";ddraw=b" if os.path.exists(os.path.join(S, "wine-ddraw")) else ";ddraw=n,b") + os.environ.get("LIVE_OVERRIDES", ""),
              ALSA_CONFIG_PATH=os.path.join(S, "asound.conf"), XDG_RUNTIME_DIR=rt, LIBGL_ALWAYS_SOFTWARE="1", GALLIUM_DRIVER="llvmpipe", LP_NUM_THREADS="4")
     return e
 

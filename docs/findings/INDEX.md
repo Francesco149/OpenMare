@@ -27,6 +27,7 @@ Elsewhere: the project's state is in [`../STATUS.md`](../STATUS.md), how the por
 | [sgl-renderer.md](sgl-renderer.md) | How the exe uses the SGL: import table, bring-up, per-frame path, screenshot, bitmap calls, blend modes, fonts |
 | [ddraw-dll.md](ddraw-dll.md) | Inside `ddraw_Dll.dll`: globals, surface classes, sgl_InitScreen and activate, clipping, ClearBuffer, present |
 | [sgl-asseg.md](sgl-asseg.md) | The SGL's and AIM's hand-written blitters: every entry, which one a blit takes, which are in C |
+| [editions.md](editions.md) | GOG's and Steam's files compared byte for byte: the same program, eleven patched bytes, all addresses valid for both |
 | [gog-ddraw-wrapper.md](gog-ddraw-wrapper.md) | GOG's `ddraw.dll` wrapper: dxcfg.ini, window takeover, the window layer retail relies on (mouse mapping) |
 
 ## Simulation

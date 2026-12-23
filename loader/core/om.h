@@ -1,0 +1,59 @@
+/* om.h: what the parts of the loader share.  The design: loader/README.md. */
+#ifndef OM_H
+#define OM_H
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <stdint.h>
+
+#define OM_VERSION "0.1.0"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* ---- log.c: openmare\openmare.log, written line by line so that it survives a crash ---- */
+void om_log(const char *fmt, ...) __attribute__((format(gnu_printf, 1, 2)));
+const wchar_t *om_path(const wchar_t *name);            /* `name` in the loader's folder; the answer is good for 8 more calls */
+extern wchar_t om_game_dir[MAX_PATH], om_dir[MAX_PATH]; /* both with a \ at the end */
+void om_log_open(HMODULE self);                         /* finds the folders, starts the file */
+void om_crash_init(void);                               /* crash.c: a report in the log for every crash */
+
+/* ---- settings.c: openmare\settings.ini; comments and unknown lines survive a rewrite.  The game's thread only ---- */
+void om_settings_load(void);
+const char *om_get(const char *section, const char *key, const char *def);
+int  om_get_int(const char *section, const char *key, int def);         /* also on / off, yes / no, true / false */
+void om_set(const char *section, const char *key, const char *value);   /* written to the disk a moment later (om_settings_tick) */
+void om_settings_tick(int now);
+
+/* ---- edition.c: which build of the game this is.  Every address in the loader is one of GOG's English Patrician3.exe (kb/) ---- */
+enum { OM_NOT_THE_GAME, OM_UNKNOWN, OM_KNOWN };
+int  om_is_the_game(void);                              /* by the header alone: also true while the code is still encrypted */
+int  om_edition(void);                                  /* reads the code; makes Steam's equal to GOG's */
+extern const char *om_edition_name;
+
+/* ---- imports.c: the import tables of loaded modules ---- */
+void **om_import(HMODULE m, const char *dll, const char *name);         /* the slot of an import, or NULL */
+void *om_import_set(HMODULE m, const char *dll, const char *name, void *fn);    /* returns the old value, NULL = no such import */
+int  om_imports_undo(HMODULE m, HMODULE by);            /* imports that `by` has redirected to itself go back to the real functions */
+
+/* ---- hook.c: MinHook, and a write into the game's code ---- */
+int  om_hook(uint32_t va, void *fn, void **orig);       /* 1 = done.  Several parts may hook one address: the last one runs first */
+int  om_patch(uint32_t va, const void *old, const void *now, int n);    /* only if `old` is there; 1 = done */
+
+/* ---- frame.c: the place between two frames, on the game's thread ---- */
+typedef void (*om_fn)(void);
+void om_frame_init(void);
+void om_on_frame(om_fn fn);                             /* at the start of every turn of the main loop, menus and dialogs included */
+extern unsigned om_frame;                               /* turns so far */
+extern DWORD om_thread;                                 /* the game's thread */
+
+/* ---- the big parts, each started once after the core, before WinMain ---- */
+void om_display_init(void);                             /* display/ */
+void om_host_init(void);                                /* host/ */
+
+#define AT(t, va) (*(t *)(uintptr_t)(va))               /* a variable of the game */
+
+#ifdef __cplusplus
+}
+#endif
+#endif
