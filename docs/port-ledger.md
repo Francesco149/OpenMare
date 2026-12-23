@@ -10,11 +10,11 @@
 | held back: retail's code runs | 8 | 1,448 | 0.1 % |
 | no syntax tree from the decompiler | 0 | 0 | 0.0 % |
 | reached by the corpus (retail coverage) | 4515 | 1,870,305 | 83.1 % |
-| compared with retail in shadow | 4628 | 1,831,126 | 81.4 % |
-| … clean | 4628 | 1,831,126 | 81.4 % |
+| compared with retail in shadow | 4632 | 1,836,201 | 81.6 % |
+| … clean | 4632 | 1,836,201 | 81.6 % |
 | … diverged | 0 | 0 | 0.0 % |
 | reached in shadow, never compared | 56 | 40,501 | 1.8 % |
-| clean under replace | 4877 | 1,969,037 | 87.5 % |
+| clean under replace | 4881 | 1,974,112 | 87.7 % |
 | passes in the emulator (lockstep) | 7209 | 2,229,640 | 99.1 % |
 | mismatches in the emulator | 8 | 15,554 | 0.7 % |
 | unsupported by the emulator | 5 | 3,625 | 0.2 % |
@@ -24,14 +24,14 @@
 
 Coverage did not trap 849 of these functions (they are newer than its list): they count as not reached.
 
-A verdict counts only for the C that exists now. Left out because the C changed since: shadow 4, replace 4, emulator 0.
+A verdict counts only for the C that exists now. Left out because the C changed since: shadow 0, replace 0, emulator 0.
 
 | other code (not in the numbers above) | functions | code bytes | emitted | compared in shadow | … clean | clean under replace |
 |---|---:|---:|---:|---:|---:|---:|
 | static MFC / STL / CRT tail of the exe (from 0x638a16) | 1500 | 139,277 | | | | |
-| ddraw_Dll.dll (SGL renderer) | 2912 | 344,952 | 1275 | 384 | 384 | 396 |
+| ddraw_Dll.dll (SGL renderer) | 2912 | 344,952 | 1275 | 384 | 384 | 397 |
 | Archiver.dll | 895 | 79,608 | 228 | 123 | 123 | 125 |
-| AIM.dll | 466 | 89,190 | 247 | 68 | 68 | 69 |
+| AIM.dll | 466 | 89,190 | 247 | 68 | 68 | 70 |
 | Vto.dll | 723 | 68,072 | 14 | 6 | 6 | 12 |
 
 ## By module (`kb/modules.tsv`)
@@ -137,10 +137,10 @@ Counts of functions; KB = code bytes / 1000.
 | sprite_base | 12 | 97 | 97 | 0 | 75 | 78 | 78 | 0 | 78 | 97 | 81 | 81 | 24 |
 | sprite_buildings_a | 23 | 268 | 268 | 0 | 178 | 203 | 203 | 0 | 204 | 268 | 228 | 228 | 65 |
 | creature_base | 13 | 78 | 78 | 0 | 59 | 61 | 61 | 0 | 61 | 78 | 60 | 60 | 13 |
-| creature_walker | 26 | 59 | 59 | 0 | 40 | 38 | 38 | 0 | 40 | 59 | 49 | 49 | 7 |
+| creature_walker | 26 | 59 | 59 | 0 | 40 | 40 | 40 | 0 | 42 | 59 | 49 | 49 | 7 |
 | creatures_a | 47 | 328 | 328 | 0 | 208 | 223 | 223 | 0 | 224 | 327 | 305 | 305 | 93 |
-| creatures_j | 29 | 213 | 213 | 0 | 114 | 127 | 127 | 0 | 138 | 213 | 194 | 194 | 64 |
-| creatures_s | 38 | 197 | 197 | 0 | 126 | 137 | 137 | 0 | 138 | 195 | 184 | 184 | 69 |
+| creatures_j | 29 | 213 | 213 | 0 | 114 | 128 | 128 | 0 | 139 | 213 | 194 | 194 | 64 |
+| creatures_s | 38 | 197 | 197 | 0 | 126 | 138 | 138 | 0 | 139 | 195 | 184 | 184 | 69 |
 | sprite_buildings_b | 17 | 241 | 241 | 0 | 156 | 189 | 189 | 0 | 192 | 241 | 212 | 212 | 72 |
 | gfx_frame_sets | 7 | 63 | 63 | 0 | 46 | 48 | 48 | 0 | 48 | 62 | 47 | 47 | 0 |
 | ui_town_view | 42 | 78 | 78 | 0 | 60 | 59 | 59 | 0 | 61 | 78 | 74 | 74 | 10 |
