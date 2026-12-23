@@ -16,6 +16,7 @@ typedef struct {
     int focus;
 } display;
 extern display dp;
+extern char dp_card[128], dp_slow_card[128];             /* the graphics card's name; the one that was too slow for the mirror, from settings.ini: it is not tried again until the player touches the setting */
 
 RECT dp_view(int cw, int ch, int w, int h);             /* where a picture of w x h lies in a client area of cw x ch */
 
@@ -42,10 +43,15 @@ void dp_mirror_moved(const void *bits, int sx, int sy, int dx, int dy, int w, in
 void dp_mirror_written(const void *bits);               /* the back buffer was changed in a way nobody describes */
 int dp_mirror_next(const uint8_t **p, uint32_t *n);     /* the thread with the device: the next packet .. */
 void dp_mirror_drawn(void);                             /* .. is done */
-int dp_mirror_asked(uint32_t *targets, uint32_t *scale); /* the game's thread needs buffers of this size; the answer is .. */
+int dp_mirror_asked(uint32_t *targets, uint32_t *large, uint32_t *scale); /* the game's thread needs buffers of this size; the answer is .. */
 void dp_mirror_ready(int number);                       /* .. the number from there, once the card has them */
 void dp_mirror_want(int on);                            /* everything anew, please; 0 = no more */
 void dp_mirror_trust(void);                             /* a comparison was right */
+void dp_mirror_redraw(void);                            /* everything on the screen is drawn in this turn */
+void dp_mirror_forgive(void);                           /* the player wants it tried again */
+int dp_mirror_alive(void);                              /* it listens */
+int dp_mirror_trusted(void);                            /* .. and is shown */
+void dp_mirror_world(int begin);                        /* around the drawing of the town, while dp_zoom.on */
 
 /* present.cpp */
 void dp_present_mirror_only(void);                      /* a device and the thread, no window: for tests */
@@ -65,6 +71,27 @@ void dp_size_init(void);
 
 /* scroll.c: the town by the pixel */
 int dp_scroll_set(const char *value);                   /* smooth | original */
+void dp_scroll_place(int *view, double x, double y);    /* the origin there, or as near as the map allows */
+
+/* zoom.c: the town larger or smaller than drawn */
+typedef struct {
+    int enabled;                                        /* the setting, and everything is hooked */
+    int need;                                           /* the card has to listen, even where the picture is not enlarged */
+    int on;                                             /* in this turn the view has a target of its own; everything below is about it */
+    int test;                                           /* .. at zoom 1, and the CPU draws too */
+    int world, label;                                   /* the view is being drawn at the moment; a label of a ship */
+    int x, y, w, h;                                     /* the view's place on the screen */
+    double z, cx, cy;                                   /* zoom; the corner of what is seen, from the view's own, in its pixels */
+} dp_zoom_state;
+extern dp_zoom_state dp_zoom;
+int dp_zoom_set(int on);
+int dp_zoom_wheel(POINT game, int delta);
+int dp_zoom_key(int key);
+void dp_zoom_point(int *x, int *y);                     /* a pixel of the screen -> of the view */
+void dp_zoom_moved(int *view, double x, double y);
+int dp_zoom_gliding(void);
+int dp_zoom_hide(void);
+int dp_zoom_tooltip(int x, int y, int w, int h);
 
 #ifdef __cplusplus
 }

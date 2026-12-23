@@ -176,6 +176,7 @@ static LRESULT CALLBACK front(HWND h, UINT m, WPARAM wp, LPARAM lp)
     case WM_MOUSEWHEEL:
         ScreenToClient(h, &p);
         p = to_game(p);
+        if (dp.focus && dp_zoom_wheel(p, GET_WHEEL_DELTA_WPARAM(wp))) return 0;
         return next(m, wp, MAKELPARAM(p.x, p.y));
     case WM_MOUSEACTIVATE: return LOWORD(lp) == HTCLIENT ? MA_ACTIVATEANDEAT : MA_ACTIVATE;     /* the click that brings the window back does nothing in the game */
     case WM_SETCURSOR:
@@ -185,7 +186,8 @@ static LRESULT CALLBACK front(HWND h, UINT m, WPARAM wp, LPARAM lp)
     case WM_SYSKEYDOWN:
         if (wp == VK_RETURN) { if (!(lp & 1 << 30)) dp_toggle(); return 0; }
         /* fall through */
-    case WM_KEYDOWN: g_key[wp & 255] = 1; return next(m, wp, lp);
+    case WM_KEYDOWN: if (m == WM_KEYDOWN && dp_zoom_key(wp)) return 0;
+        g_key[wp & 255] = 1; return next(m, wp, lp);
     case WM_SYSKEYUP:
         if (wp == VK_RETURN) return 0;
         /* fall through */

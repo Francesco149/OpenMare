@@ -15,4 +15,4 @@ for i in range(len(rows)):
 s += ["om_wm_first: pushal", "  pushl 32(%esp)", "  call _om_wm_resolve", "  addl $4, %esp", "  movl %eax, 32(%esp)", "  popal", "  ret"]
 open(sys.argv[2], "w").write("\n".join(s) + "\n")
 open(sys.argv[3], "w").write("LIBRARY winmm.dll\nEXPORTS\n" + "".join(
-    f"  {n if n != '-' else 'om_ordinal_' + o} = om_wm_{i} @{o}{' NONAME' if n == '-' else ''}\n" for i, (o, n) in enumerate(rows)) + "  OpenMareAttach @1000\n  OpenMareShot @1001\n")
+    f"  {n if n != '-' else 'om_ordinal_' + o} = om_wm_{i} @{o}{' NONAME' if n == '-' else ''}\n" for i, (o, n) in enumerate(rows)) + "  OpenMareAttach @1000\n  OpenMareShot @1001\n  OpenMareZoom @1002\n")

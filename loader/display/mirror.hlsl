@@ -35,6 +35,7 @@ uint place_of(uint first, uint pitch, uint2 q) { return first * scale * scale + 
 #define SMOOTH 4
 #define SMOOTH_TARGET 5
 #define SWAPPED 6
+#define WORLD 7
 #define LINE 1
 #define STEEP 2
 #define UP 4
@@ -59,6 +60,41 @@ uint4 smooth(Op o, int2 n)                        // positions with 15 bits of f
     int4 a = corner(o, p), b = corner(o, int2(q.x, p.y)), c = corner(o, int2(p.x, q.y)), d = corner(o, q);
     int4 left = ((c - a) * f.y >> 16) + (a >> 1), right = ((d - b) * f.y >> 16) + (b >> 1);
     return (uint4)(((right - left) * f.x >> 16) + (left >> 1) >> 5) & 0xffff;
+}
+float3 world_at(Op o, int2 q)                     // a pixel of the town's own target; it exists at scale 1 only
+{
+    q = clamp(q, int2(o.colour, o.key), o.last);
+    uint k = o.src + q.y * o.pitch + q.x, s = scale > 1 ? plain[k] : targets[k];
+    return float3(s >> 16 & 255, s >> 8 & 255, s & 255);
+}
+float4 cubic(float f) { return float4(((-0.5 * f + 1) * f - 0.5) * f, (1.5 * f - 2.5) * f * f + 1, ((-1.5 * f + 2) * f + 0.5) * f, (0.5 * f - 0.5) * f * f); }
+uint world(Op o, int2 n)                          // the zoomed town: at: the corner of what is seen; step: pixels of the town for one of the game's
+{
+    float step = asfloat(o.step.x), one = step / scale;                       // one: .. for one of this target
+    float2 x = asfloat(o.at) + (n + (sub + 0.5) / scale) * step;
+    float3 c = 0;
+    if (one > 1.001) {                            // smaller: every pixel counts with the area it has in this one
+        float2 lo = x - one * 0.5, hi = x + one * 0.5; int2 a = (int2)floor(lo); float all = 0;
+        for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) {
+            float2 w = saturate(min(hi, a + int2(i, j) + 1) - max(lo, a + int2(i, j)));
+            if (w.x * w.y > 0) c += world_at(o, a + int2(i, j)) * w.x * w.y, all += w.x * w.y;
+        }
+        c /= all;
+    } else if (o.mask == 1) {                     // larger, 1: sharp squares with mixed seams
+        float2 f = x - 0.5; int2 a = (int2)floor(f); f = saturate((frac(f) - 0.5) / one + 0.5);
+        c = lerp(lerp(world_at(o, a), world_at(o, a + int2(1, 0)), f.x), lerp(world_at(o, a + int2(0, 1)), world_at(o, a + int2(1, 1)), f.x), f.y);
+    } else {                                      // 0: a cubic curve that stays between the four pixels around it
+        float2 f = x - 0.5; int2 a = (int2)floor(f); f = frac(f);
+        float4 u = cubic(f.x), v = cubic(f.y); float3 lo = 255, hi = 0;
+        for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) {
+            float3 s = world_at(o, a + int2(i, j) - 1);
+            c += s * u[i] * v[j];
+            if ((i == 1 || i == 2) && (j == 1 || j == 2)) lo = min(lo, s), hi = max(hi, s);
+        }
+        c = clamp(c, lo, hi);
+    }
+    uint3 r = (uint3)(c + 0.5);
+    return r.x << 16 | r.y << 8 | r.z | 0xff000000;
 }
 bool on_line(Op o, int2 p)                        // at: the first pixel; pitch: how many; src: the fraction of the minor axis there; step.x: what a step adds to it
 {
@@ -87,6 +123,7 @@ void draw(uint3 group : SV_GroupID, uint3 l : SV_GroupThreadID)      // group.x:
         uint4 v = 0, c = split(o.colour), e = split(d);
         if (o.kind < FILL) {
             int2 n = p - o.rect.xy;
+            if (o.fetch == WORLD) { d = world(o, n); continue; }
             if (o.fetch >= SMOOTH && o.fetch != SWAPPED) v = smooth(o, n);
             else {
                 if (o.fetch == SWAPPED) {         // of every four pixels the middle two change places, in whole groups of four from column `at` on (engine quirk 119)

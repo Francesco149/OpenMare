@@ -54,7 +54,7 @@ shown from the next frame on, the mirror starts anew from uploaded surfaces; aft
 - **World apart from interface.** World calls go to a target of their own, composed below the interface. Since interface colours are blended over the world's, this needs the whole interface drawn in every frame: the game does that itself with
   `g_full_redraw` = 1 (which alone shows nothing: it sets the clip rectangle only, and `Blt_RC` copies the clipper's dirty rectangles, of which there are none then; one dirty rectangle over everything does both). That is 1,000 to 1,600 calls and 2.2 million pixels a frame, little for a card, too much for the CPU at large sizes: from here on the CPU draws nothing, and the check becomes a mode for tests.
 - **Zoom in**: the world's target enlarged, by pictures of scale 2 where they exist. **Zoom out**: a larger view (`set_size_xyz@598700`), the town's code fills it. The calls are clipped to the secondary, so the view needs a larger
-  surface: while `town_view_draw` runs, `5080b38` (secondary) and the clipper point to one of the view's size. **Untried, the riskiest part left.** Limits: town map 4,352 x 2,486 pixels, sea map 2,400 x 1,800. `window.c` maps the mouse by region.
+  surface: while `town_view_draw` runs, `5080b38` (secondary) and the clipper point to one of the view's size. **Done for the town, without a larger surface**: the CPU leaves the calls out, so only the size the surface *says* it has matters. Limits: town map 4,352 x 2,486 pixels, sea map 2,400 x 1,800. `window.c` maps the mouse by region.
 - **Scrolling at the screen's rate**: by the pixel as below; between two turns the present thread can shift the finished world by the rest.
 
 ## By the pixel on the CPU
@@ -67,9 +67,9 @@ The sea map already moves by whole pixels.
 | step | the player gets |
 |---|---|
 | 1. Pixel scrolling on the CPU: **done** | the town glides at the screen's rate |
-| 2. Mirror at scale 1 in the loader, checked over all recorded games; scale N with larger **font atlases**: **done**, off by default | sharp text at 1440p and 4K |
+| 2. Mirror at scale 1 in the loader, checked over all recorded games; scale N with larger **font atlases**: **done** | sharp text at 1440p and 4K |
 | 3. Full redraw on the card, CPU renderer idle | 3440x1440 and 4K game screens at full speed |
-| 4. World in its own target; zoom in, then out | the wheel zooms the town, then the sea map |
+| 4. World in its own target; zoom in and out: **done for the town** (`loader/docs/display.md` "Zoom"); the sea map is open | the wheel zooms the town, then the sea map |
 | 5. Larger pictures: tool, folder, buildings first | the town in fine detail |
 
 Step 2, evidence (RTX 5060, Windows 11, unless noted): `shader_check`, 45 entries on random input, N = 1 to 4: 1.7 billion pixels, 0 wrong. The game with `check` and `sharp-text = off`, each frame compared at scale 1 and at scale N: about 17,000
@@ -78,6 +78,11 @@ frames at N = 2 (town, windows, menus), 10,000 at N = 3, 10,000 at N = 4, 5,600 
 
 For step 4 the world's calls need a target of their own size, drawn between entry and exit of `town_view_draw` / `ui_nav_map_draw`; the lists, the scale per target (today one N for all) and the large buffer are there. The interface has to be drawn whole
 in every frame for that: one dirty rectangle over everything a turn. The letters' method would also do for frames and icons with an alpha channel; not tried.
+
+**The sea map** needs the same around `ui_nav_map_draw@44ab70`: its size and corner (+0x2c, +0x30, map place +0x29e4) set by zoom, its dirty list (`453e30`) and its clouds at another size, its own mouse functions (`44fb40`, `448cd0`, which read a mask), names of towns and ships
+as labels, and a limit: at 1920x1080 the map (2,400 x 1,800) allows no less than about 0.68. Not begun.
+
+RTX 5060, 1920x1080, 144 turns: town at 0.5: 144 pictures a second, 3,070 calls and 0.3 MB a frame, 0.13 ms of the game's thread for listening; at 2: 544 calls, 0.03 ms. Private memory 170 to 210 MB, as at zoom 1.
 
 ## Looked at and left
 | instead | why not |

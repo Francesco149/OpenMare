@@ -12,6 +12,8 @@ in either edition.
 | `interface` | `auto`, `1` .. `3` | how much the finished picture is enlarged. auto: the smallest step (1, 1.25, 1.5, 1.75, 2, 2.5, 3 ..) at which the game is at most about 1200 high and not larger than its sea map: 2560x1440 is drawn as 2048x1152, 3840x2160 as 1920x1080, 3440x1440 as 2294x960. With `filter = integer` whole steps only |
 | `filter` | `sharp`, `integer`, `smooth` | sharp: the picture's pixels stay sharp squares at any scale, only their seams are mixed. integer: whole multiples only, with wider black bars. smooth: bilinear |
 | `scroll` | `smooth`, `original` | smooth: town, harbour and battles glide by single pixels, at the original's speed, and may stand between two cells. original: whole cells of 34 x 22. Acts at once |
+| `zoom` | `on`, `off` | the wheel over the town: larger up to 3 times, smaller down to half; **Ctrl+0**: back to 1. Needs `renderer` other than original and `scroll = smooth`. Off: nothing of it is hooked (from the next start, if it was on). See "Zoom" |
+| `slow-card` | written by the loader | the name of a graphics card that did not keep up eight times within minutes: `auto` does not try it again until the player touches "Letters" or "Zoom" |
 | `vsync` | `on`, `off` | off: shown at once, may tear where the system allows it |
 | `pointer` | `system`, `game` | system: the game's pointer as a cursor of Windows, at the screen's rate. game: drawn into the picture, as in 2003 |
 | `confine` | `on`, `off` | borderless only: the pointer stays on the picture's monitor while the game has the focus |
@@ -32,6 +34,7 @@ in either edition.
 | `mirror.c`, `mirror_card.cpp`, `mirror.hlsl` | the mirror: listener and packets on the game's thread, drawing on the present thread, the shader |
 | `mirror_font.c` | the game's fonts N times as large, on a thread of its own |
 | `film.c` | plays the films one by one through `binkplay.exe`, in a window without a border where the film belongs, over black |
+| `zoom.c` | the town larger or smaller: size of the view, glide, mouse, what the interface is told |
 | `scroll.c` | the town by the pixel: [`town-scrolling.md`](../../docs/findings/town-scrolling.md). `original` hooks nothing |
 
 ## Rules worth knowing
@@ -67,6 +70,20 @@ Design and what comes on top of it: [`gpu-renderer.md`](../../docs/plans/gpu-ren
 - **Tests**: `make -C loader shader-check` makes one `shader_check.exe` for any Windows, no window needed: all 45 entries on random input against the C of `src/p3/manual/sgl_*.c`, then the time of frames like the town's. The recorded games:
   `RHOST_DISPLAY=:N rhost.py run SCEN --target wine --extra="--attach Z:/DIR/winmm.dll"` with `[dev] mirror = on` in `DIR\openmare\settings.ini`: every frame of the secondary surface is compared, the result is in the log there.
   `OM_TEST_WRONG=N` in the environment spoils a pixel before each Nth comparison.
+
+## Zoom
+A view of a town draws whatever size it is told (`+0x2c`, `+0x30`, scroll buffer), so at zoom Z it is 1 / Z times as large as its place on the screen. `zoom.c` decides, `mirror.c` leads the calls, one shader step (`world` in `mirror.hlsl`) puts the town into its place.
+
+- **Only while zoomed** (`dp_zoom.on`): the calls inside `town_view_draw@588880` go to a target of their own (it and the ground behind it exist at scale 1 only, behind `m_begin.large`); then `M_WORLD`; then the interface as ever, over it. One dirty rectangle over
+  everything in every turn, because the interface is blended over what lies below. At zoom 1 the game draws as without all this, after one turn that draws everything on the CPU.
+- **The CPU draws nothing of the town then**: the 45 entries return at once. So a comparison is impossible, and if the mirror breaks the town goes to 1, with the same middle, until the card is trusted again.
+- **Clipping**: for the time of `town_view_draw` the SGL clips by a rectangle (mode 1, `506e758`) instead of the clipper, and the secondary surface says it has the view's size (`+0x20`): each blit cuts to that. In the scroll buffer the rectangle is the buffer's (`5864a0`).
+- **Mouse**: `town_view_on_mouse@587aa0` gets the view's pixels; its comparison with the screen's height (`587ada`) one with the view's. Who asks for the view's size from outside of 540000..5a0000 (windows that centre themselves, the test what is below the mouse) is told the size on the screen.
+- **What is written on the town** (names, icons, tooltips) is drawn after `M_WORLD`, in its usual size, its middle where the zoom puts it.
+- **Glide**: 130 ms; the view has the larger of the two sizes meanwhile, the visible part moves with fractions of a pixel, also when scrolling. `om_town_place` speaks of the screen's pixels while zoomed, so dragging follows the hand.
+- **Filter**: larger: a cubic curve that stays between its four neighbours; smaller: by area. `[dev] zoom-filter = 1`: sharp squares.
+- **Missing while zoomed**: the ripples on the water (read from the CPU's surface).
+- **Tests**: `[dev] zoom-test = on`: zoom 1 by way of the target, the CPU draws too; with `renderer = check` every picture is compared. `OpenMareZoom(percent)`, exported, 0 only asks. `[dev] patience = 4000`: for a "card" that is a program; under wine the town at a zoom still hangs there after some seconds.
 
 ## Tests
 `tools/ml.py start gog --wm --screen 2560x1440 --ini 'display.stats=on'`, then `do` with `grab` (with the pointer), `g W H X Y` (click a pixel of the game), `other` (a second program for Alt+Tab).
