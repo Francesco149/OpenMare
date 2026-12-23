@@ -22,7 +22,7 @@ Proof: `loader/tests/fixes/run.py` runs the changed instructions, or the whole f
 | 132 | unpacked `.rou` files do not load | safe, net | bytes: the size without its sign | `route_file` |
 | 151 | wrong speed shown after a battle | safe, net | code: the formula of the lone ship | `convoy_speed` |
 | 130 | "Weekly production" shows a day | safe | code: times 7, for barrels and loads | `weekly` |
-| 145 | wrong sum in the debt letter | safe | bytes: 32 bits, not 16 | `debt` |
+| 145 | wrong sum in the debt letter | safe, net | bytes: 32 bits, not 16. The same sum caps what is taken from ships (65,000, `0x4f6799`): with the fix and that much gold, nothing is | `debt` |
 | 119 | pixels swapped under darkened areas | safe | bytes in `ddraw_Dll.dll` | `shading` |
 | 128 | a hit destroys a gun on the other side | rule, net | table of five jumps | `hull_sides` |
 | 129 | two gun places cannot be hit | rule, net | bytes | `gun_mounts` |

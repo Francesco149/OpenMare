@@ -1423,6 +1423,8 @@ If a debt falls due and the money is not enough, all gold is taken, then goods f
 
 Loans are capped at 65,000 and hardly show it. Fines are not: they grow with the value of the company, up to 32,750,000. If the gold is an exact multiple of 65,536 and nothing else is seized, the sum is 0 and no message is sent.
 
+The same running sum also caps the goods taken from the ships in port: a good is taken only while the sum stays below 65,000 (`0x4f6799`). So the figure is not only shown: with all 32 bits kept (fix `debt`), a debtor whose gold is 65,000 or more loses no goods from ships, which changes the game (and the fix is off in a network game).
+
 > 📍 `merchant_collect_debt@0x4f6570`, `sched_run_debt@0x4db4e0`.
 
 ## 146. How far a broadside carries depends on where the bow points, not on where the shot flies
