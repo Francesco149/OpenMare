@@ -70,7 +70,7 @@ You need:
   `C:\GOG Games\Patrician 3`. It works in `C:\om-ida\`. There is no local-IDA mode.
 - A Linux machine with Nix (or your own `python3`, `i686-w64-mingw32-gcc` and, for runs without Windows, `wine`) and a
   systemd user session (the heavy tools cap their memory with it, `tools/memcap.py`).
-- The Python packages `capstone` (export and emit) and `unicorn` (emulator only). The flake does not provide them yet.
+- Without Nix also the Python packages `capstone` (export and emit) and `unicorn` (emulator only).
 - A copy of the game files on the Linux machine.
 
 Environment:
@@ -81,9 +81,6 @@ Environment:
 | `OPENMARE_GAME` | the game files, read by the analysis tools and the proof | `/mnt/ephemeral/gog/Patrician 3` (set it) |
 | `OPENMARE_GOG` | the same folder, for `rhost.py --target wine` | as above (set it) |
 | `OPENMARE_IDA_LOCAL` | the exports | `$OPENMARE_EPHE/decompiled-ida` |
-
-`tools/port/kb_ida.py` and `tools/port/icalls.py` still read the game from the default path and ignore `OPENMARE_GAME`:
-link or copy the game there, or edit the two paths.
 
 ```sh
 T="sgl p3 archiver aim vto schnell"

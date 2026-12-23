@@ -27,7 +27,8 @@ hand-written modules of `src/` are superseded function by function. Legal line: 
 | float code | `docs/findings/x87-float-semantics.md` |
 | a scenario that plays differently | `tools/port/debug/README.md` |
 | something that looks like a retail bug | `docs/findings/engine-quirks.md` |
-| an old approach | `docs/archive/` |
+| the web page (GitHub Pages, rebuilt by every push) | `tools/site/build.py`: texts in `site/`, pictures and films on the branch `site-media` |
+| an old approach | `docs/archive/` (condensed findings: long versions in tag `docs-before-audit-2026-12-23`) |
 
 **Hosts.**
 - **maximus** — this Arch box. Native `python3`/`gcc`/`i686-w64-mingw32-gcc`/`wine`;
@@ -74,26 +75,21 @@ desktop).
 - `rhost.py corpus --check [--hybrid]`: every scenario vs its `expected.json`
   (`--bless` only for an intended change).
 
-**Visual checks.** Trace Studio **native** viewer (`tools/trace_studio_native/`,
-`docs/findings/native-trace-studio-capture.md`) for PORT captures (`port_capture.py`); a rhost
-SGL-stream capture for the retail side is a TODO. Retail shots: `rhost.py run SCEN --shot-at F`.
-Pixel crops ≥3:1 NEAREST, read them yourself. Human eyes for visual equivalence,
-feel and audio only.
+**Visual checks.** `rhost.py run SCEN --shot-at F` (retail) and the same with `--port replace:all` (the port); the pixel hash of every frame
+is in `expected.json`. Crops ≥3:1 NEAREST, read them yourself. Human eyes for feel and audio only.
 
 **Driving retail live** (`tools/drive/README.md`; a driver's card: `tools/drive/DRIVER.md`): `./rd` steps, clicks, reads state and text, takes
 savestates and files a checked run as a scenario. Hosts: `RD_HOST=auto|win|bunker|wine`. Coverage campaigns: a task file in
 `tools/drive/tasks/` + DRIVER.md to a subagent; `tools/drive/agent.sh` (API-billed) only when the owner says so (`RD_API_OK=1`).
 
-**Retired, never run, extend or link** (`docs/archive/retired-tools.md`): the Frida drive, the live-probe MCP, the Ghidra exports, the browser
-Trace Studio, the from-scratch front end `openmare.exe`.
+**Retired, never run, extend or link** (`docs/archive/retired-tools.md`): the Frida drive, the live-probe MCP, the Ghidra exports, both
+Trace Studios, the from-scratch front end `openmare.exe`.
 
 ## Parity rules
 - **Attribute a divergence before suspecting logic:** inputs → RNG → timeline → logic. rhost
   pins all of these for retail.
 - **x87** (`docs/findings/x87-float-semantics.md`, quirks #103/#104): retail runs at 53 bits (CW 0x027F) and rounds only where it spills. Write
   float code from the disassembly with the primitives of `src/x87.h`, never from pseudocode; `tools/analyze/x87_ops.py VA` shows the spill widths.
-- Earlier "byte-faithful / 1:1" claims (ships, econ_tick, mtrack, trade_op, worldsave…) are
-  **unverified** until a rhost hook checks them.
 - Engine quirks (retail ground truth only) → `docs/findings/engine-quirks.md`; cite them in
   commit messages.
 - Saves stay compatible with retail; quirks are reproduced, not fixed.
@@ -101,7 +97,7 @@ Trace Studio, the from-scratch front end `openmare.exe`.
 ## Build / run / test
 - **Generated port:** `python3 tools/port/emit.py` → `src/p3/` (run it in every fresh checkout / worktree);
   `rhost.py build` compiles it into rhost.
-- **Status pages:** `python3 tools/gen_port_ledger.py` (the hook runs it).
+- **Status pages** and the table in `README.md`: `python3 tools/gen_port_ledger.py` (the hook runs it).
 - **Host tests:** `nix develop --command make -C tests run` (C, ASan/UBSan).
 - **rhost:** `python3 tools/rhost/rhost.py setup|boot|run|det|corpus|verify|coverage|record|diff|prune`
   (auto build + stage; `--target win|wine|bunker`, `--headless`). Results → `/mnt/ephemeral/openmare/rhost-runs/`

@@ -36,6 +36,7 @@ SRC, P3 = REPO / "src", REPO / "src" / "p3"
 IDA = Path(os.environ.get("OPENMARE_IDA_LOCAL", "/mnt/ephemeral/openmare/decompiled-ida"))
 DOCS = REPO / "docs"
 LEDGER_JSON, LEDGER_MD, STATUS_MD = DOCS / "port-ledger.json", DOCS / "port-ledger.md", DOCS / "STATUS.md"
+README = REPO / "README.md"
 ENGINE_HI = 0x638A16          # from here on: the statically linked MSVC6 CRT / STL / MFC42
 DLLS = [("sgl", "ddraw_Dll.dll (SGL renderer)"), ("archiver", "Archiver.dll"), ("aim", "AIM.dll"), ("vto", "Vto.dll")]
 COLS = ["va", "name", "size", "state", "key", "reached", "shadow", "class", "replace", "emu", "hand", "doc"]
@@ -341,6 +342,28 @@ def render_json(funcs, other):
     return json.dumps(head)[:-1] + ', "functions": [\n' + ",\n".join(lines) + "\n]}\n"
 
 
+def render_readme(funcs):
+    """README.md with the table between its STATUS markers written again"""
+    rows = list(funcs.values())
+    total = sum(r["size"] for r in rows) or 1
+    pick = dict(MEASURES)
+    m = lambda k: measure(rows, pick[k])
+    of = lambda nb: "%s of %s (%.1f %% of the code)" % (f"{nb[0]:,}", f"{len(rows):,}", 100.0 * nb[1] / total)
+    bad, no, ok = (m(k)[0] for k in ("mismatches in the emulator", "unsupported by the emulator", "passes in the emulator (lockstep)"))
+    games = len(list((REPO / "tests" / "scenarios").glob("*/trace.jsonl")))
+    lines = ["| | |", "|---|---|",
+             "| engine functions translated to C | %s |" % of(m("emitted as C")),
+             "| run beside the original on the same data in recorded games, always equal | %s; %d differ |" % (of(m("… clean")), m("… diverged")[0]),
+             "| equal to the original's machine code in an emulator, on made-up data | %s of %s |" % (f"{ok:,}", f"{ok + bad + no:,}"),
+             "| recorded games used as tests: same frames, random numbers and pixels as the original | %d |" % games,
+             "| functions with a name and an explanation in `kb/` | %s |" % of(m("with a doc line"))]
+    text = README.read_text()
+    new, n = re.subn(r"(<!-- STATUS:BEGIN[^\n]*-->\n).*?(<!-- STATUS:END -->)", lambda g: g[1] + "\n".join(lines) + "\n" + g[2], text, flags=re.S)
+    if n != 1:
+        print("gen_port_ledger: README.md has no STATUS markers; left as it is", file=sys.stderr)
+    return new
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--check", action="store_true", help="exit 3 if the pages on disk differ from a fresh generation")
@@ -353,7 +376,7 @@ def main() -> int:
     if carried:
         print("gen_port_ledger: carried over from the committed ledger: " + "; ".join(carried), file=sys.stderr)
     out = {LEDGER_JSON: render_json(funcs, other), LEDGER_MD: render_md(funcs, other, carried, voided),
-           STATUS_MD: render_status(funcs, other, carried, voided)}
+           STATUS_MD: render_status(funcs, other, carried, voided), README: render_readme(funcs)}
     if args.check:
         stale = [p.name for p, txt in out.items() if not p.exists() or p.read_text() != txt]
         if stale:

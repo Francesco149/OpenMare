@@ -14,7 +14,7 @@ deterministic; port functions are verified against it on identical state.
 types and comments from `kb/`, verified in rhost and in an emulator, then a standalone. **Both exist now:**
 - **Every function in place of retail's (`replace:all`): the whole corpus, 112 of 112 scenarios, plays like retail** (frame, rng, pixels; master 50996e5, 2026-12-23 00:55) and ends in an equal state but for bytes retail never sets.
 - **`openmare-standalone.exe`** (`docs/standalone.md`): the port on the live system, retail's files give data only; the proof passes, C++ exceptions as in retail. Played under wine (32 minutes beside retail, network games with a
-  retail host); on Windows 11 its check passes, nobody has played it there yet. Under rhost with every retail code section INT3 (`standalone --all`) the whole corpus
+  retail host); on Windows 11 its check passes and the owner has it on his desktop since 2026-12-23. Under rhost with every retail code section INT3 (`standalone --all`) the whole corpus
   plays like retail too: 112 of 112, pixels included (2026-12-23).
 - **Shadow:** 4,632 exe functions (81.6 % of the code bytes) beside retail on the same state, 0 diverge; 56 reached ones cannot be compared (an effect that must not happen twice, `tools/rhost/README.md`).
 - **Emulator:** 7,209 of 7,222 exe functions pass; 29,881 bytes (1.3 %) that something can reach were run by neither it nor the corpus.
@@ -23,7 +23,7 @@ types and comments from `kb/`, verified in rhost and in an emulator, then a stan
   first time, end states equal. Two of them repeat an older movie for their first 32,000 / 23,000 frames. The corpus is 123 scenarios now.
 
 ## ★ NEXT
-A sitting at the Windows desktop (human queue 0). Then the owner's choice: what a release needs, documentation, or more play into the unproven 1.3 %.
+The owner plays the standalone on Windows (human queue 0): fix what he finds. Then his choice: what a release needs (open item 7), documentation, or more play into the unproven 1.3 %.
 
 ## Open, ranked
 1. **The product**: played at a Windows desktop (human queue 0); church, shipyard, weapon smith, moneylender, council live; sound heard by somebody.
@@ -33,6 +33,8 @@ A sitting at the Windows desktop (human queue 0). Then the owner's choice: what 
    (`tools/port/coverage_report.py`). Unseen: a crime-14 trial (boarding an AI merchant), the extra tax's forced loans, a trial in a 1-seat case, the AI's mission types 11 / 19 / 20 / 45, a manual harbour battle won (0x6100d9, 0x610c09), a network game.
 5. **Speed:** in game ~300 ticks/s under wine (~820 Windows); skip proven-pure render work in live sessions.
 6. Driver-tool asks: `docs/findings/in-process-retail-host.md` §10.
+7. **A build by strangers** (the repo is public): a local IDA mode for `tools/ida/ida.py` (today: Windows over ssh only); the pointer-call targets of `icalls.py` as a table in `kb/` (today: a second pass that needs a
+   running host); the steps of `docs/plans/mass-port.md` "Commands" tried once on an empty work folder.
 
 ## Decisions in force
 - Owner (2026-12-22): the generated C (`src/p3/*.c`) is not committed: `emit.py` + `kb/` + the exported trees make it again in seconds. Commit it only if that ever stops being true
@@ -41,6 +43,6 @@ A sitting at the Windows desktop (human queue 0). Then the owner's choice: what 
   (defaulting = re-bless every expected.json's state_sem).
 
 ### Human queue
-0. Try the standalone at the Windows desktop: `C:\om-rhost\product\openmare-standalone.exe` (sound, mouse, smoothness; log: `openmare-standalone\openmare.log` there).
+0. Play the standalone: desktop shortcut `OpenMare (standalone)` on cutestation = `C:\om-rhost\product\openmare-standalone.exe`, build of 2026-12-23 (sound, mouse, smoothness, the screens of `docs/standalone.md`; log: `openmare-standalone\openmare.log` there).
 1. `RHOST_SSHD_MAX` (12) refuses at five parallel ssh sessions although none is orphaned; 20 would let more agents play at once.
 <!-- FRONT:END -->

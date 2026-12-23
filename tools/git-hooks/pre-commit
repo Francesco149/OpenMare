@@ -34,7 +34,7 @@ fi
 gen=(run python3)
 if command -v python3 >/dev/null && command -v i686-w64-mingw32-gcc >/dev/null; then gen=(python3); fi
 if "${gen[@]}" tools/gen_port_ledger.py >/tmp/om_ledger.log 2>&1; then
-    git add docs/STATUS.md docs/port-ledger.json docs/port-ledger.md 2>/dev/null || true
+    git add README.md docs/STATUS.md docs/port-ledger.json docs/port-ledger.md 2>/dev/null || true
 else
     echo "pre-commit: status page generation failed:" >&2
     tail -20 /tmp/om_ledger.log >&2
