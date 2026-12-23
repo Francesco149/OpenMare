@@ -59,7 +59,7 @@ renderer comes later as a second listener on the same blits, checked against the
 | the overview window, windows for mods | `mods/overview`, `mod.ui.window` | works |
 | 27 mistakes of the original as switches | `mods/fixes`, `findings/fixes.md` | proven one by one in staged situations |
 | fewer interruptions by news, the nine hidden statistics pages | `mods/letters`, `mods/statistics`, `findings/letters.md`, `findings/statistics-pages.md` | work, single games; not tried: network games |
-| the recorded games with the loader inside | rhost `--attach` | running |
+| the recorded games with the loader inside | `loader/tests/off.py`, rhost `--attach` | all 123 with everything switched off: the same random numbers, pictures and files as without it (two state words apart, both explained); again before a release |
 | another mod in the folder, a patched exe | `loader/core/others.c` | the loader stays off and says why; tried with stand-ins, not with the real rivals |
 | GPU renderer | `plans/gpu-renderer.md`, `findings/sgl-census.md`, prototype `loader/display/mirror/` | in the loader, on by default (`[display] renderer = auto`): the picture 2 to 4 times as large with sharp letters where it is enlarged; equal to the original in every frame compared, on the owner's card too; not tried: cards of AMD and Intel, a 4K monitor; next: zoom |
 

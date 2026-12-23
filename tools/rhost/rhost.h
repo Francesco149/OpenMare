@@ -77,6 +77,7 @@ typedef struct {
     int quiet;                  /* window off-screen, never activated, no taskbar button (default) */
     int show_at, show_x, show_y; /* --show-at X,Y: the --show window's position (default: top centre of the real screen) */
     uint32_t turn_ms; int sim_rng; const char *attach;
+    int fb_log, n_fb_mask; RECT fb_mask[8];
     int no_arena, no_overlay, no_fiber, no_scrub, no_mfc_hash_fix, no_uninit_fix, fb_hash;
     int rng_log;                     /* --rng-log: every draw of a random number and who drew it → <rundir>\rng.txt */
     uint32_t probe_va, probe_n; int32_t probe_off[8];   /* --probe VA/LEN:OFF[,OFF..]: dwords at esp+OFF at a function's entry, with nothing written to the stack */
@@ -327,6 +328,7 @@ uint64_t rh_scrub_pages(void);
 /* rh_shot.c */
 void rh_shot(const char *tag);
 int  rh_fb_hash(uint64_t *out);
+int  rh_fb_hash_masked(uint64_t *out, uint64_t *masked, const RECT *mask, int n_mask, uint32_t *size);
 
 /* rh_port.c — src/p3's functions: replace / shadow, thousands at once */
 int  rh_port_wants_shadow(void);

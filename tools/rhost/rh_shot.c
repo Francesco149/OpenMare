@@ -92,21 +92,38 @@ static void shot_write(const char *tag, const char *path)
 
 /* --fb-hash: the composed back buffer at present, hashed (pixels only: rows of the visible width, the pitch
  * padding left out) — pure vs hybrid runs then prove the RENDER, not just the state behind it. */
-int rh_fb_hash(uint64_t *out)
+static uint64_t row_hash(uint64_t h, const uint8_t *row, size_t n)
+{
+    size_t x = 0;
+    for (; x + 8 <= n; x += 8) { uint64_t v; memcpy(&v, row + x, 8); h = (h ^ v) * 0x100000001b3ull; h ^= h >> 29; }
+    for (; x < n; x++) h = (h ^ row[x]) * 0x100000001b3ull;
+    return h;
+}
+int rh_fb_hash_masked(uint64_t *out, uint64_t *masked, const RECT *mask, int n_mask, uint32_t *size)
 {
     IDirectDrawSurface7 *s = backbuf();
     if (!s) return 0;
     DDSURFACEDESC2 d; memset(&d, 0, sizeof d); d.dwSize = sizeof d;
     if (IDirectDrawSurface7_Lock(s, NULL, &d, DDLOCK_WAIT | DDLOCK_READONLY, NULL) != DD_OK) return 0;
-    size_t rowb = (size_t)d.dwWidth * (d.ddpfPixelFormat.dwRGBBitCount / 8);
-    uint64_t h = 0xcbf29ce484222325ull ^ ((uint64_t)d.dwWidth << 32 | d.dwHeight);
+    size_t bytes = d.ddpfPixelFormat.dwRGBBitCount / 8, rowb = (size_t)d.dwWidth * bytes;
+    uint64_t h = 0xcbf29ce484222325ull ^ ((uint64_t)d.dwWidth << 32 | d.dwHeight), m = h;
+    static uint8_t copy[8192 * 4];
     for (DWORD y = 0; y < d.dwHeight; y++) {
         const uint8_t *row = (const uint8_t *)d.lpSurface + (size_t)y * d.lPitch;
-        size_t x = 0;
-        for (; x + 8 <= rowb; x += 8) { uint64_t v; memcpy(&v, row + x, 8); h = (h ^ v) * 0x100000001b3ull; h ^= h >> 29; }
-        for (; x < rowb; x++) h = (h ^ row[x]) * 0x100000001b3ull;
+        h = row_hash(h, row, rowb);
+        if (!masked) continue;
+        if (rowb <= sizeof copy) {
+            memcpy(copy, row, rowb);
+            for (int i = 0; i < n_mask; i++)
+                if ((LONG)y >= mask[i].top && (LONG)y < mask[i].bottom && mask[i].left >= 0 && mask[i].right <= (LONG)d.dwWidth)
+                    memset(copy + mask[i].left * bytes, 0, (mask[i].right - mask[i].left) * bytes);
+            m = row_hash(m, copy, rowb);
+        }
     }
     IDirectDrawSurface7_Unlock(s, NULL);
     *out = h;
+    if (masked) *masked = m;
+    if (size) *size = d.dwWidth << 16 | d.dwHeight;
     return 1;
 }
+int rh_fb_hash(uint64_t *out) { return rh_fb_hash_masked(out, NULL, NULL, 0, NULL); }

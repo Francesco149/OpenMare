@@ -60,7 +60,14 @@ python3 loader/tools/ml.py lua 'mod.sym.get("g_frame_count")'
 python3 loader/tools/ml.py log                # stop when done
 python3 loader/tools/wintry.py stage          # the same on the Windows machine, where nobody sees or hears it: run, click, key, shot, lua, log, stop (--help)
 nix develop --command python3 loader/tests/run.py      # the mod host without the game (tests/README.md)
+python3 loader/tests/off.py                            # rule 1: the recorded games with the loader inside, against pure retail
 ```
+`off.py` (on bunker, `--target wine` here; `--cases`, `--only RE`) runs every recorded game pure and with `winmm.dll` attached in rhost, and compares. (a) nothing switched on: status, random numbers,
+state, every picture and every file written are equal (a state hash that alone differs passes only if the end dumps differ in nothing but addresses of the host's memory). (b) with the example mods: the same, and the mods ran in every turn. (c) with the settings pages (`[dev] host-ui = on`): random numbers equal;
+saves equal but for the heap addresses the game writes into them (the pages' buttons are objects on the game's heap, so later objects lie elsewhere); pictures equal but for "OpenMare x.y" and the two
+buttons. (d) ten games at 200 turns a second end without a crash, with the files they write without the loader at that pace. A new feature of the loader that is on by default belongs in here. **What it does not cover:** the way in (`DllMain`, the Steam
+edition, the forwarded `winmm` functions), the display, mouse and window parts and the real clock, which a host does not use.
+
 **The player's zip.** `nix develop .#loader --command python3 loader/tools/pack.py` makes `build/loader/openmare-mod-loader-VERSION.zip` (`winmm.dll`, `openmare\README.txt` from
 [`docs/player-readme.txt`](docs/player-readme.txt), the licences, `mods/`), the same bytes for the same commit, and refuses one with a path or a name of a developer's machine, a library without a licence here or, where the game is, a byte run of
 it. `.github/workflows/loader.yml` builds, tests and packs on every push that touches the loader; its pre-release job `nightly` runs only with the repository variable `OPENMARE_NIGHTLY` = `on`. No release exists yet: the owner's go.
