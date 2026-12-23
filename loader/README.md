@@ -15,7 +15,8 @@ State: the way in works for both editions (2026-12-23); picture and mod host are
 ## How it hangs together
 ```
 winmm.dll ── the game imports it, and Windows looks in the game's folder first
- ├─ core/     winmm.c  passes the 193 real functions on        loader.c  start-up at the game's first GetCommandLineA (Steam's wrapper has
+ ├─ core/     pace.c  turns per second ([display] fps = 50 | 60 .. 360 | auto); findings/frame-rate.md
+ │            winmm.c  passes the 193 real functions on        loader.c  start-up at the game's first GetCommandLineA (Steam's wrapper has
  │            edition.c  which build; Steam's = GOG's            decrypted the code by then, and nothing of the game has run)
  │            imports.c hook.c  import tables, function hooks   frame.c  the place between two frames     log.c crash.c settings.c
  ├─ display/  the renderer library (ddraw_Dll.dll, "SGL") keeps drawing on the CPU, as in 2003, but the DirectDraw below it is ours: plain memory.

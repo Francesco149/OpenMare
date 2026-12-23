@@ -173,25 +173,26 @@ static int my_rand(void)
 }
 
 /* ---- ui_nav_map_tick@0x44dce0: the sea map scrolls by (int)(ms / 1500.0 * 2400) pixels a turn (1800 up and down).  The part behind the point is lost: nothing at
- *      20 ms, 5 % at 7, 17 % at 4.  So it is given a time that makes the whole pixels which are due ---- */
+ *      20 ms, 2 % (up and down 5) at 144 turns, 5 % (13) at 240.  So it is given a time that makes the whole pixels which are due ---- */
 static void (THIS *real_sea)(uint8_t *);
 static void THIS my_sea(uint8_t *o)
 {
     uint32_t *last = (uint32_t *)(o + 10508); int32_t *div = (int32_t *)(o + 10520);
-    static double cx, cy;
+    static double due; static int grid = 2400;          /* scrolling still to be done; its smallest step: a pixel across, or one up and down */
     uint32_t ms = NOW - *last, was = *last;
     int d = *div;
     if (g_hz == 50 || !ms || ms > 100 || d <= 0) { real_sea(o); return; }
-    cx += ms * 2400.0 / d; cy += ms * 1800.0 / d;
-    double px = fmax(floor(cx), 0), py = fmax(floor(cy), 0);
-    double lo = fmax(px / 2400, py / 1800), hi = fmin((px + 1) / 2400, (py + 1) / 1800);
-    double u = lo < hi ? (lo + hi) / 2 : cy > cx ? (py + 0.5) / 1800 : (px + 0.5) / 2400;     /* both cannot always be had; the difference stays in cx, cy */
-    cx -= floor(u * 2400); cy -= floor(u * 1800);
+    due += (double)ms / d;
+    double k = floor(due * grid + 1e-6), u = (k + 0.1) / grid;
+    due -= k / grid;
+    int16_t x = *(int16_t *)(o + 10724), y = *(int16_t *)(o + 10726);
     uint32_t fed = NOW - (uint32_t)(u * 1000000);
     *last = fed; *div = 1000000;
     real_sea(o);
     *div = d;
     if (*last == fed) *last = was;
+    int dx = x != *(int16_t *)(o + 10724), dy = y != *(int16_t *)(o + 10726);
+    if (dx || dy) grid = dx && dy ? 600 : dx ? 2400 : 1800;     /* slantwise: 4 pixels by 3, the smallest step that is whole both ways */
 }
 
 /* ---- a sea battle runs at 25 ticks a second.  A ship is drawn between its last two places, up to one tick (40 ms) behind its real one; the rules never see it ---- */
