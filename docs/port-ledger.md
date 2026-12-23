@@ -29,9 +29,9 @@ A verdict counts only for the C that exists now. Left out because the C changed 
 | other code (not in the numbers above) | functions | code bytes | emitted | compared in shadow | … clean | clean under replace |
 |---|---:|---:|---:|---:|---:|---:|
 | static MFC / STL / CRT tail of the exe (from 0x638a16) | 1500 | 139,277 | | | | |
-| ddraw_Dll.dll (SGL renderer) | 2912 | 344,952 | 1275 | 384 | 384 | 397 |
+| ddraw_Dll.dll (SGL renderer) | 2912 | 344,952 | 1275 | 383 | 383 | 396 |
 | Archiver.dll | 895 | 79,608 | 228 | 123 | 123 | 125 |
-| AIM.dll | 466 | 89,190 | 247 | 68 | 68 | 70 |
+| AIM.dll | 466 | 89,190 | 247 | 67 | 67 | 69 |
 | Vto.dll | 723 | 68,072 | 14 | 6 | 6 | 12 |
 
 ## By module (`kb/modules.tsv`)

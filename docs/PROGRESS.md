@@ -11,6 +11,7 @@ candidate milestones are. Engine specifics belong in
 
 - `corpus --check --port replace:all` on 50996e5: 112 of 112 with retail's frames, rng and pixels, 112 with an equal end state but for bytes retail never sets. At 14:42 the day before it was 52 of 104.
 - `standalone --all` over the whole corpus: every code section of the exe and its DLLs INT3, 112 of 112 with retail's frames, rng and pixels. The command prints that verdict itself now.
+- Shadow: 4,632 exe functions clean, 0 diverged (1,981 and 8 before); 1,016 ported functions IDA lists as bytes had never been installed in it. Emulator: 7,209 of 7,222.
 - The last cause: three more writers of the stack bytes a ship collision reads unset (boarding test, shore, shot hits; quirk #121). What a deeper caller leaves there is not modelled: a new battle may still split.
 - 0x5028de8..0x502e6f4 of the SGL (3D scene, register arguments) has no caller: dead, not ported (`tools/port/dead.py`).
 

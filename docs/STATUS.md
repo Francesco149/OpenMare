@@ -35,9 +35,9 @@ A verdict counts only for the C that exists now. Left out because the C changed 
 | other code (not in the numbers above) | functions | code bytes | emitted | compared in shadow | … clean | clean under replace |
 |---|---:|---:|---:|---:|---:|---:|
 | static MFC / STL / CRT tail of the exe (from 0x638a16) | 1500 | 139,277 | | | | |
-| ddraw_Dll.dll (SGL renderer) | 2912 | 344,952 | 1275 | 384 | 384 | 397 |
+| ddraw_Dll.dll (SGL renderer) | 2912 | 344,952 | 1275 | 383 | 383 | 396 |
 | Archiver.dll | 895 | 79,608 | 228 | 123 | 123 | 125 |
-| AIM.dll | 466 | 89,190 | 247 | 68 | 68 | 70 |
+| AIM.dll | 466 | 89,190 | 247 | 67 | 67 | 69 |
 | Vto.dll | 723 | 68,072 | 14 | 6 | 6 | 12 |
 
 Hand-written modules in `src/`: 465 engine functions referenced (415 in a module with a host test):
@@ -50,27 +50,26 @@ hand-written, verified where `rhost.py` has a hook, superseded function by funct
 DioramaEngine). Retail Patrician 3 runs inside `rhost.exe` on the Windows box, hidden,
 deterministic; port functions are verified against it on identical state.
 
-**State** (2026-12-23 00:55; narrative: `PROGRESS.md`): the plan of record is **`docs/plans/mass-port.md`**: the whole engine as C, emitted from the decompiler's syntax tree (`tools/port/emit.py`) with names,
+**State** (2026-12-23 02:45; narrative: `PROGRESS.md`): the plan of record is **`docs/plans/mass-port.md`**: the whole engine as C, emitted from the decompiler's syntax tree (`tools/port/emit.py`) with names,
 types and comments from `kb/`, verified in rhost and in an emulator, then a standalone. **Both exist now:**
 - **Every function in place of retail's (`replace:all`): the whole corpus, 112 of 112 scenarios, plays like retail** (frame, rng, pixels; master 50996e5, 2026-12-23 00:55) and ends in an equal state but for bytes retail never sets.
 - **`openmare-standalone.exe`** (`docs/standalone.md`): the port on the live system, retail's files give data only; the proof passes, C++ exceptions as in retail. Played under wine (32 minutes beside retail, network games with a
   retail host); on Windows 11 its check passes, nobody has played it there yet. Under rhost with every retail code section INT3 (`standalone --all`) the whole corpus
   plays like retail too: 112 of 112, pixels included (2026-12-23).
+- **Shadow:** 4,632 exe functions (81.6 % of the code bytes) beside retail on the same state, 0 diverge; 56 reached ones cannot be compared (an effect that must not happen twice, `tools/rhost/README.md`).
 - **Emulator:** 7,209 of 7,222 exe functions pass; 29,881 bytes (1.3 %) that something can reach were run by neither it nor the corpus.
 
 ## ★ NEXT
 1. **Hold-out**: new scenarios the port was never tuned on (branch `drive`, two players, chosen by `blocks.tsv`): how many play like retail the first time?
-2. `shadow:all`: every reached function beside retail on the same state (branch `engine`).
 
 ## Open, ranked
 1. **The product**: played at a Windows desktop (human queue 0); church, shipyard, weapon smith, moneylender, council live; sound heard by somebody.
-2. **`shadow:all`** (branch `engine`): 2,349 of 4,515 reached functions clean; 460ef0 4653a0 47c9b0 4c1230 differ in state, unexplained.
+2. **Documentation** per subsystem through `kb/`; format specs in `docs/formats/`.
 3. **Emulator**: 8 mismatches (states the game should not produce), 5 unsupported; the 29,881 bytes (`lockstep.py blocks`): `mission_script_run`, the sea map's right click and tick first.
 4. **Coverage**: the corpus reaches functions holding 82.7 % of the engine's code bytes (94 scenarios; ~120 KB of the rest looks dead, `docs/game/coverage-matrix.md`). New play is chosen by unreached code
    (`tools/port/coverage_report.py`). Unseen: a crime-14 trial (boarding an AI merchant), the extra tax's forced loans, a trial in a 1-seat case, the AI's mission types 11 / 19 / 20 / 45, a manual harbour battle won (0x6100d9, 0x610c09), a network game.
 5. **Speed:** in game ~300 ticks/s under wine (~820 Windows); skip proven-pure render work in live sessions.
-6. **Documentation** per subsystem through `kb/`; format specs in `docs/formats/`.
-7. Driver-tool asks: `docs/findings/in-process-retail-host.md` §10.
+6. Driver-tool asks: `docs/findings/in-process-retail-host.md` §10.
 
 ## Decisions in force
 - Owner (2026-12-22): the generated C (`src/p3/*.c`) is not committed: `emit.py` + `kb/` + the exported trees make it again in seconds. Commit it only if that ever stops being true
