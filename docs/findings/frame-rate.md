@@ -46,7 +46,7 @@ population, weather, rain and snow, ripples (`(total << 16) / period`), spray (c
 | Shots in a battle: placed by `battle_view_tick@0x60ed39` from records that move in `battle_shot_tick@0x603130` | 25 | the same remedy, at the sprite's position |
 | Ships on the sea map: `ui_nav_map_update_visible_ships@0x4516b0` takes `ship.x.p.whole`, which changes once per world tick (468 to 78 ms) | 2 to 13 | not done. Positions have a fraction: keep the last two per ship, draw at `last + (next - last) * (g_total_ms - f_938) / ms_per_tick`; the picture is built from dirty rectangles of whole pixels, and a ship makes about one pixel per tick, so the gain is small |
 | Ripples behind ships: a step every max(20, ms per tick / 6) ms | 13 to 50 | leave; the step is part of the effect |
-| Town scrolling by the pixel | - | the grid is drawn from whole cells (`+0xc640` row, `+0xc644` column). It needs one more row and column drawn and all blits of the view shifted by the rest: a job for the renderer (draw the view larger, move the finished picture) |
+| Town scrolling by the pixel | - | the grid is drawn from whole cells (`+0xc640` row, `+0xc644` column), but the original's code also draws between them: tried, hooks in [`gpu-renderer.md`](../plans/gpu-renderer.md) "By the pixel on the CPU" |
 | Ships entering and leaving a harbour | 32 steps per tick (`ship_view_frame@0x614080`, 15 ms at normal speed) | fine; at the slowest zoom of time the original interpolates here itself |
 | Walk cycles, buildings, waves | 6 to 12 pictures drawn by hand a second | leave |
 
