@@ -5,6 +5,7 @@
  * Direct3D 11 with a flip-model swap chain; where that fails, plain GDI. */
 #define INITGUID
 #include "display.h"
+#include "mirror.h"
 #include <d3d11.h>
 #include <dxgi1_5.h>
 #include <stdlib.h>
@@ -12,7 +13,7 @@
 
 static LONG max(LONG a, LONG b) { return a > b ? a : b; }
 
-struct frame { uint8_t *bits; size_t room; int w, h; };
+struct frame { uint8_t *bits; size_t room; int w, h; unsigned serial; };
 static frame g_frame[3];
 static volatile LONG g_middle = 2;                      /* the buffer that waits; | FRESH: not shown yet */
 #define FRESH 4
@@ -42,7 +43,9 @@ void dp_present_picture(const void *bits, int pitch, int w, int h)
 {
     frame *f = &g_frame[g_write]; size_t n = (size_t)w * h * 4;
     LARGE_INTEGER a, b;
+    static unsigned serial;
     if (dp.stats) QueryPerformanceCounter(&a);
+    if (dp_mirror_frame(bits, pitch, w, h, ++serial)) goto done;
     if (f->room < n) {
         if (f->bits) VirtualFree(f->bits, 0, MEM_RELEASE);
         f->bits = (uint8_t *)VirtualAlloc(NULL, n, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
@@ -51,9 +54,10 @@ void dp_present_picture(const void *bits, int pitch, int w, int h)
     }
     if (pitch == w * 4) memcpy(f->bits, bits, n);
     else for (int y = 0; y < h; y++) memcpy(f->bits + y * w * 4, (const uint8_t *)bits + y * pitch, w * 4);
-    f->w = w; f->h = h;
+    f->w = w; f->h = h; f->serial = serial;
     g_write = InterlockedExchange(&g_middle, g_write | FRESH) & 3;
     SetEvent(g_wake);
+done:
     if (dp.stats) { QueryPerformanceCounter(&b); if (!g_hz.QuadPart) QueryPerformanceFrequency(&g_hz); stats((LONG)((b.QuadPart - a.QuadPart) * 1000000 / g_hz.QuadPart)); }
 }
 static int take(void)                                   /* 1 = there is a newer picture */
@@ -74,10 +78,42 @@ static ID3D11VertexShader *g_vs; static ID3D11PixelShader *g_ps; static ID3D11Sa
 static ID3D11Texture2D *g_tex; static ID3D11ShaderResourceView *g_srv;
 static HANDLE g_ready;                                  /* set when the screen can take a picture: keeps the way from mouse to screen short */
 static float g_c[8];                                    /* what is in g_cb */
+static int g_stale;                                     /* the texture g_tex is older than the frame it is made from */
 static UINT g_flags; static int g_tw, g_th, g_cw, g_ch, g_tearing;
+
+/* ---- the picture drawn on the card (mirror_card.cpp) ---- */
+static int g_mirror, g_strikes;                         /* 1 = the card's side is open; the third difference is the last */
+static void mirror_open(void)
+{
+    if (!dp.renderer || g_strikes >= 3) return;
+    const char *no = card_open(g_dev, g_ctx);
+    if (no) { om_log("mirror: %s: the picture of the CPU is shown", no); card_close(); g_strikes = 3; return; }
+    g_mirror = 1;
+    dp_mirror_want(1);
+}
+static void mirror_close(void) { if (g_mirror) dp_mirror_want(0); g_mirror = 0; card_close(); }
+static HRESULT mirror_draw(void)                        /* everything that has arrived */
+{
+    const uint8_t *p; uint32_t n;
+    while (dp_mirror_next(&p, &n)) {
+        const uint32_t compared = card.compared;
+        const HRESULT hr = g_mirror ? card_draw(p, n) : S_OK;
+        dp_mirror_drawn();
+        if (FAILED(hr)) return hr;
+        if (card.different) {
+            g_strikes++;
+            om_log("mirror: %u pixels differ from the CPU's picture in %d,%d..%d,%d of picture %u: %s", card.bad_pixels, card.bad[0], card.bad[1], card.bad[2], card.bad[3], card.serial, g_strikes < 3 ? "it begins anew" : "it stays off until the next start");
+            card_tell(om_log);
+            card.different = 0;
+            dp_mirror_want(g_strikes < 3);
+        } else if (compared != card.compared) dp_mirror_trust();
+    }
+    return S_OK;
+}
 
 static void close(void)
 {
+    mirror_close();
     if (g_ctx) g_ctx->ClearState();
     drop(g_srv); drop(g_tex); drop(g_cb); drop(g_linear); drop(g_ps); drop(g_vs); drop(g_rtv);
     if (g_ready) { CloseHandle(g_ready); g_ready = NULL; }
@@ -143,13 +179,16 @@ static const char *open(void)                           /* NULL = done, else wha
     D3D11_BUFFER_DESC bd = {};
     bd.ByteWidth = 32; bd.Usage = D3D11_USAGE_DEFAULT; bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
     if (FAILED(g_dev->CreateSamplerState(&sd, &g_linear)) || FAILED(g_dev->CreateBuffer(&bd, NULL, &g_cb))) return "no buffers";
+    mirror_open();
     om_log("display: Direct3D 11 on %ls, level %x, %s%s, %d x %d", d.Description, g_dev->GetFeatureLevel(), how, g_tearing ? ", may tear" : "", g_cw, g_ch);
     return NULL;
 }
-static HRESULT draw(int fresh)
+static HRESULT draw(int fresh)                           /* fresh: there is a newer frame of the CPU */
 {
     HRESULT hr;
     const frame *f = &g_frame[g_read];
+    static int by_card;
+    by_card = g_mirror && card.serial > f->serial;     /* the newer one */
     if (!g_rtv) {
         ID3D11Texture2D *b = NULL;
         if (FAILED(hr = g_swap->GetBuffer(0, IID_ID3D11Texture2D, (void **)&b))) return hr;
@@ -157,7 +196,7 @@ static HRESULT draw(int fresh)
         drop(b);
         if (FAILED(hr)) return hr;
     }
-    if (f->bits && (g_tw != f->w || g_th != f->h)) {
+    if (!by_card && f->bits && (g_tw != f->w || g_th != f->h)) {
         drop(g_srv); drop(g_tex);
         D3D11_TEXTURE2D_DESC t = {};
         t.Width = f->w; t.Height = f->h; t.MipLevels = t.ArraySize = 1; t.Format = DXGI_FORMAT_B8G8R8X8_UNORM; t.SampleDesc.Count = 1;
@@ -165,25 +204,29 @@ static HRESULT draw(int fresh)
         if (FAILED(hr = g_dev->CreateTexture2D(&t, NULL, &g_tex)) || FAILED(hr = g_dev->CreateShaderResourceView(g_tex, NULL, &g_srv))) return hr;
         g_tw = f->w; g_th = f->h; fresh = 1;
     }
-    if (fresh && g_tex) {
+    if (!by_card && (fresh || g_stale) && g_tex) {
+        g_stale = 0;
         D3D11_MAPPED_SUBRESOURCE m;
         if (FAILED(hr = g_ctx->Map(g_tex, 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) return hr;
         for (int y = 0; y < f->h; y++) memcpy((uint8_t *)m.pData + y * m.RowPitch, f->bits + y * f->w * 4, f->w * 4);
         g_ctx->Unmap(g_tex, 0);
     }
     static const float black[4] = { 0, 0, 0, 1 };
-    RECT v = dp_view(g_cw, g_ch, g_tw, g_th);
+    if (by_card) g_stale = 1;
+    const int pw = by_card ? card.w : g_tw, ph = by_card ? card.h : g_th;
+    ID3D11ShaderResourceView *srv = by_card ? card_picture() : g_srv;
+    RECT v = dp_view(g_cw, g_ch, pw, ph);
     g_ctx->OMSetRenderTargets(1, &g_rtv, NULL);
     g_ctx->ClearRenderTargetView(g_rtv, black);
-    if (g_tex && !g_black) {
-        float c[8] = { (float)v.left, (float)v.top, (float)v.right, (float)v.bottom, (float)g_tw, (float)g_th, dp.filter == SMOOTH ? 0.f : 1.f, 0 };
+    if (srv && !g_black) {
+        float c[8] = { (float)v.left, (float)v.top, (float)v.right, (float)v.bottom, (float)pw, (float)ph, dp.filter == SMOOTH ? 0.f : 1.f, 0 };
         D3D11_VIEWPORT p = { c[0], c[1], c[2] - c[0], c[3] - c[1], 0, 1 };
         if (memcmp(c, g_c, sizeof c)) { memcpy(g_c, c, sizeof c); g_ctx->UpdateSubresource(g_cb, 0, NULL, c, 0, 0); }
         g_ctx->RSSetViewports(1, &p);
         g_ctx->IASetInputLayout(NULL);
         g_ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         g_ctx->VSSetShader(g_vs, NULL, 0); g_ctx->PSSetShader(g_ps, NULL, 0);
-        g_ctx->PSSetConstantBuffers(0, 1, &g_cb); g_ctx->PSSetShaderResources(0, 1, &g_srv); g_ctx->PSSetSamplers(0, 1, &g_linear);
+        g_ctx->PSSetConstantBuffers(0, 1, &g_cb); g_ctx->PSSetShaderResources(0, 1, &srv); g_ctx->PSSetSamplers(0, 1, &g_linear);
         g_ctx->Draw(3, 0);
         if (g_overlay) g_overlay(g_dev, g_ctx, g_rtv, g_cw, g_ch, &v);
     }
@@ -230,6 +273,7 @@ static DWORD WINAPI run(void *)
     if (gdi) om_log("display: GDI, as the settings say");
     while (WaitForSingleObject(g_wake, bad ? 500 : INFINITE), !g_quit) {
         RECT c;
+        const HRESULT drawn = mirror_draw();            /* also while nothing can be shown: the game would wait for it */
         if (IsIconic(g_hwnd) || !GetClientRect(g_hwnd, &c) || c.right < 1 || c.bottom < 1) continue;
         if (gdi) { take(); draw_gdi(c.right, c.bottom); continue; }
         if (InterlockedExchange(&g_again, 0)) close();
@@ -243,8 +287,12 @@ static DWORD WINAPI run(void *)
                 continue;
             }
         }
-        if (g_ready) WaitForSingleObject(g_ready, 200);
-        HRESULT hr = resize(c.right, c.bottom);
+        HRESULT hr = drawn;
+        if (g_ready) {                                  /* packets go on being drawn while the screen is busy */
+            const HANDLE either[2] = { g_ready, g_wake };
+            for (DWORD t = GetTickCount(); SUCCEEDED(hr) && GetTickCount() - t < 200 && WaitForMultipleObjects(g_mirror ? 2 : 1, either, FALSE, 200) == WAIT_OBJECT_0 + 1; ) hr = mirror_draw();
+        }
+        if (SUCCEEDED(hr)) hr = resize(c.right, c.bottom);
         if (SUCCEEDED(hr)) hr = draw(take());
         if (SUCCEEDED(hr)) { bad = 0; worked = 1; continue; }
         om_log("display: the device is lost (%08lx, reason %08lx), a new one is made", (unsigned long)hr, (unsigned long)(g_dev ? g_dev->GetDeviceRemovedReason() : 0));

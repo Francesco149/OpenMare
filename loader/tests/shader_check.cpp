@@ -1,16 +1,16 @@
 /* shader_check.cpp: does the system's Direct3D take our shaders (display/shaders.h), and do they draw what they should?  Needs no window: it draws
- * a 4 x 4 picture into a texture of 12 x 12 and reads it back.  On Windows over ssh:
- *   i686-w64-mingw32-g++ -std=c++17 -O2 -static -Iloader/display loader/tests/shader_check.cpp -o shader_check.exe -luuid */
+ * a 4 x 4 picture into a texture of 12 x 12 and reads it back; then the mirror's shader (mirror_check.h).  One file, for Windows over ssh:
+ *   nix develop --command make -C loader shader-check      ->  build/loader/shader_check.exe [FRAMES to time, 300] [hardware | warp] */
 #define INITGUID
 #include <windows.h>
 #include <d3d11.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include "shaders.h"
+#include "mirror_check.h"
 
 static uint32_t src(int x, int y) { return 0xff000000 | (x * 60 + 20) << 16 | (y * 60 + 20) << 8 | ((x ^ y) & 1) * 200; }
-static int run(D3D_DRIVER_TYPE type, const char *name)
+static int run(D3D_DRIVER_TYPE type, const char *name, int frames)
 {
     ID3D11Device *d = NULL; ID3D11DeviceContext *c = NULL; D3D_FEATURE_LEVEL level;
     auto create = (PFN_D3D11_CREATE_DEVICE)(void *)GetProcAddress(LoadLibraryA("d3d11.dll"), "D3D11CreateDevice");
@@ -56,6 +56,18 @@ static int run(D3D_DRIVER_TYPE type, const char *name)
         printf("  %s: %d of %d pixels wrong, largest difference %d of 255\n", sharp ? "sharp" : "smooth", wrong, sharp ? 144 : 16, most);
         bad += wrong != 0;
     }
+    c->ClearState();
+    bad += mirror(d, c, frames);
+    fflush(stdout);
     return bad;
 }
-int main() { int a = run(D3D_DRIVER_TYPE_HARDWARE, "hardware"), b = run(D3D_DRIVER_TYPE_WARP, "warp"); printf(a || b ? "FAILED\n" : "OK\n"); return a || b; }
+int main(int n, char **v)
+{
+    const int frames = n > 1 ? atoi(v[1]) : 300; const char *only = n > 2 ? v[2] : "";
+    int bad = 0;
+    take_arguments();
+    if (strcmp(only, "warp")) bad += run(D3D_DRIVER_TYPE_HARDWARE, "hardware", frames);
+    if (strcmp(only, "hardware")) bad += run(D3D_DRIVER_TYPE_WARP, "warp", frames);
+    printf(bad ? "FAILED\n" : "OK\n");
+    return bad != 0;
+}

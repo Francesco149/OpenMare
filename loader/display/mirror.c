@@ -1,0 +1,483 @@
+/* mirror.c: listens to the renderer library (SGL) on the game's thread and writes what it draws into packets for mirror_card.cpp.
+ *
+ * The SGL goes on drawing on the CPU, so its surfaces hold the truth at every moment, and whatever is not understood here is made good by one upload.  Known are:
+ *   pictures  a surface that is read.  Copied to the card at its first use and after each notice that it may have changed (lock for writing, new palette,
+ *             free, resize, constructor).  Least recently used ones make room; nothing of them is kept in this process.
+ *   targets   a surface that is drawn into.  Its content goes up once, from then on the calls are enough.
+ *   screen    the back buffer: takes the dirty rectangles of the secondary surface and is shifted when the town scrolls.
+ * This file decides where on the card everything lies; the other side only follows.  Three packets of a fixed size: one is being filled, two are on their
+ * way, and only then the game waits, for a tenth of a second at most.  After that, and after everything else that goes wrong, the CPU's picture is shown and
+ * the mirror begins anew at some later frame. */
+#include "display.h"
+#include "mirror.h"
+#include <stdlib.h>
+
+#define U32(a) AT(volatile uint32_t, a)
+#define I32(a) AT(volatile int32_t, a)
+#define SGL(va) ((va) + g_base)                         /* an address of the SGL as it is in docs/findings, wherever Windows has put the library */
+static uint32_t g_base; static HMODULE g_sgl;
+static int g_hooks;                                     /* 0 not yet, 1 all there, -1 no */
+
+/* ---- packets ---- */
+enum { PACKET = 8 << 20, WAIT_MS = 100, RING = 4 << 20, STORE_END = M_STORE_BYTES - RING };
+typedef struct { uint8_t *p; uint32_t n; LONG epoch; } packet;
+static packet g_packet[3];
+static volatile LONG g_sent, g_done; static HANDLE g_free;
+static volatile LONG g_wanted;                          /* set by the card's side: 0 = nothing, else the number of the beginning it wants */
+static volatile LONG g_trust;                           /* a comparison has been right since: the card's picture is shown */
+static LONG g_epoch;                                    /* of what is being written */
+static int g_on;                                        /* listening */
+static struct { uint64_t ticks, bytes; uint32_t frames, calls, packets, waits; uint64_t most; } S;
+static uint32_t g_tick, g_checked; static uint64_t g_frame_ticks, g_waited;      /* g_waited: for the card, or for copies to compare with */
+
+static uint64_t ticks(void) { return dp.stats ? __builtin_ia32_rdtsc() : 0; }
+static void broken(const char *why)
+{
+    static int said;
+    if (g_on && said++ < 5) om_log("mirror: %s, it begins anew", why);
+    g_on = 0;
+}
+static int fresh(void)                                  /* waits for a packet to fill */
+{
+    const DWORD t = GetTickCount(); const uint64_t t0 = ticks();
+    if (g_sent - g_done >= 3) S.waits++;
+    while (g_sent - g_done >= 3) {
+        if (GetTickCount() - t > (dp.renderer == CHECK ? 3000 : WAIT_MS)) { broken("the graphics card did not keep up"); return 0; }
+        WaitForSingleObject(g_free, 20);
+    }
+    g_waited += ticks() - t0;
+    packet *k = &g_packet[g_sent % 3];
+    if (!k->p) k->p = VirtualAlloc(NULL, PACKET, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    if (!k->p) { broken("no memory"); return 0; }
+    k->n = 0; k->epoch = g_epoch;
+    return 1;
+}
+static void send(void) { S.bytes += g_packet[g_sent % 3].n; S.packets++; InterlockedIncrement(&g_sent); dp_present_wake(); }
+static void *room(uint32_t n)                           /* NULL = broken */
+{
+    if (!g_on) return NULL;
+    packet *k = &g_packet[g_sent % 3];
+    if (k->n + n > PACKET) {
+        send();
+        if (!fresh()) return NULL;
+        k = &g_packet[g_sent % 3];
+    }
+    void *p = k->p + k->n;
+    k->n += n;
+    return p;
+}
+static uint32_t left(void) { return PACKET - g_packet[g_sent % 3].n; }
+
+int dp_mirror_next(const uint8_t **p, uint32_t *n)      /* the card's side: the next packet to be drawn, 0 = none */
+{
+    while (g_sent != g_done) {
+        const packet *k = &g_packet[g_done % 3];
+        if (k->epoch == g_wanted) { *p = k->p; *n = k->n; return 1; }
+        dp_mirror_drawn();
+    }
+    return 0;
+}
+void dp_mirror_drawn(void) { InterlockedIncrement(&g_done); SetEvent(g_free); }
+void dp_mirror_want(int on) { static LONG n; g_trust = 0; InterlockedExchange(&g_wanted, on ? ++n : 0); }
+void dp_mirror_trust(void) { g_trust = 1; }
+
+/* a surface of the SGL: class +4, key +8, pixels +18, palette +1c, size +20, bytes per row +28 */
+typedef struct { uint32_t pixels, palette, pitch; uint16_t w, h; } surf;
+static inline surf look(uint32_t s) { return (surf){ U32(s + 0x18), U32(s + 0x1c), U32(s + 0x28), AT(uint16_t, s + 0x20), AT(uint16_t, s + 0x22) }; }
+
+/* rows without gaps, in as many records as the packets need.  at: bytes in the store, pixels in the targets */
+static void put_rows(int tag, uint32_t at, uint32_t pixels, uint32_t pitch, uint32_t row, uint32_t rows, int flush)
+{
+    while (rows && g_on) {
+        uint32_t n = rows;
+        if (sizeof(m_store) + row * n + 4 > left()) n = left() < 65536 ? 0 : (left() - sizeof(m_store) - 4) / row & ~3u;       /* four rows: bytes stay divisible by 4 */
+        if (!n) n = min(rows, (uint32_t)(PACKET - sizeof(m_store) - 4) / row & ~3u);     /* (of the next packet) */
+        const uint32_t bytes = (row * n + 3) & ~3u;
+        m_store *s = room(sizeof *s + bytes);
+        if (!s) return;
+        *s = (m_store){ .tag = tag, .flush = flush, .at = at, .bytes = bytes };
+        uint8_t *to = (uint8_t *)(s + 1); const uint8_t *from = (const uint8_t *)(uintptr_t)pixels;
+        if (pitch == row) memcpy(to, from, row * n);
+        else for (uint32_t y = 0; y < n; y++) memcpy(to + y * row, from + y * pitch, row);
+        at += tag == M_TARGET ? bytes / 4 : bytes; pixels += n * pitch; rows -= n; flush = 0;
+    }
+}
+
+/* ---- the store ---- */
+enum { PICTURES = 4096, BUCKETS = 4096 };
+typedef struct { uint32_t object, pixels, w, h, palette; uint32_t at, bytes, used; uint8_t dirty; uint16_t chain, newer, older, before, behind; } picture;    /* the last four: by use, and by place */
+static picture g_pic[PICTURES + 1];                     /* 0: the two lists begin and end there */
+static uint16_t g_bucket[BUCKETS], g_spare; static uint32_t g_released;      /* the frame in which something used in it gave its place away */
+static uint32_t g_ring;
+
+static uint32_t bucket(uint32_t object) { return (object >> 3) * 2654435761u >> 20; }
+static picture *known(uint32_t object) { for (int i = g_bucket[bucket(object)]; i; i = g_pic[i].chain) if (g_pic[i].object == object) return &g_pic[i]; return NULL; }
+static void unuse(picture *p) { g_pic[p->newer].older = p->older; g_pic[p->older].newer = p->newer; }
+static void use(picture *p)
+{
+    const int i = p - g_pic;
+    p->newer = 0; p->older = g_pic[0].older; g_pic[p->older].newer = i; g_pic[0].older = i;       /* [0].older: the newest; [0].newer: the oldest */
+}
+static void release(picture *p)
+{
+    if (p->used == g_tick) g_released = g_tick;
+    for (uint16_t *i = &g_bucket[bucket(p->object)]; *i; i = &g_pic[*i].chain) if (&g_pic[*i] == p) { *i = p->chain; break; }
+    unuse(p);
+    g_pic[p->before].behind = p->behind; g_pic[p->behind].before = p->before;
+    p->object = 0; p->chain = g_spare; g_spare = p - g_pic;
+}
+static uint32_t hole(int i) { const uint32_t end = i ? g_pic[i].at + g_pic[i].bytes : 0, next = g_pic[i].behind ? g_pic[g_pic[i].behind].at : STORE_END; return next - end; }     /* free bytes behind i */
+static picture *place(uint32_t object, uint32_t bytes)
+{
+    static int rover;
+    if (bytes > STORE_END) return NULL;
+    if (!g_spare) release(&g_pic[g_pic[0].newer]);
+    if (rover && !g_pic[rover].object) rover = 0;
+    int i = rover;
+    do { if (hole(i) >= bytes) goto found; i = g_pic[i].behind; } while (i != rover);
+    do { picture *old = &g_pic[g_pic[0].newer]; i = old->before; release(old); } while (hole(i) < bytes);
+found:;
+    picture *p = &g_pic[g_spare]; const int n = g_spare;
+    g_spare = p->chain;
+    *p = (picture){ .object = object, .at = i ? g_pic[i].at + g_pic[i].bytes : 0, .bytes = bytes, .before = i, .behind = g_pic[i].behind, .chain = g_bucket[bucket(object)] };
+    g_pic[p->behind].before = n; g_pic[i].behind = n; g_bucket[bucket(object)] = n; rover = n;
+    use(p);
+    return p;
+}
+static picture *source(uint32_t object, const surf *f, int bpp)
+{
+    picture *p = known(object);
+    if (p && !p->dirty && p->pixels == f->pixels && p->palette == f->palette && p->w == f->w && p->h == f->h) {
+        if (p->used != g_tick) p->used = g_tick, unuse(p), use(p);
+        return p;
+    }
+    const uint32_t size = (f->w * f->h * bpp + 3) & ~3u, bytes = size + (f->palette ? 1024 : 0);
+    if (!size) return NULL;
+    int flush = p && p->used == g_tick;
+    if (p && p->bytes != bytes) release(p), p = NULL;
+    if (!p) {
+        p = place(object, bytes);
+        if (!p) return NULL;
+        flush = g_released == g_tick;
+    }
+    p->pixels = f->pixels; p->palette = f->palette; p->w = f->w; p->h = f->h; p->dirty = 0; p->used = g_tick;
+    put_rows(M_STORE, p->at, f->pixels, f->pitch, f->w * bpp, f->h, flush);
+    if (f->palette) put_rows(M_STORE, p->at + size, f->palette, 1024, 1024, 1, 0);
+    return p;
+}
+
+/* ---- the targets ---- */
+enum { TARGETS = 24 };
+typedef struct { uint32_t object, pixels, at; uint16_t w, h; uint32_t used; int stale; } target;
+static target g_target[TARGETS]; static int g_targets;  /* by place; [0] is the screen, [1] the scratch target, [2] the CPU's picture to compare with */
+static uint32_t g_room;                                 /* pixels */
+
+static void begin(uint32_t bits, int w, int h)          /* the first frame, or everything anew */
+{
+    g_epoch = g_wanted;
+    if (!g_epoch || g_sent != g_done || !fresh()) return;
+    memset(g_bucket, 0, sizeof g_bucket); memset(g_pic, 0, sizeof g_pic);
+    for (int i = 1; i <= PICTURES; i++) g_pic[i].chain = i < PICTURES ? i + 1 : 0;
+    g_spare = 1; g_ring = STORE_END; g_released = 0; g_tick++; g_on = 1;
+    const uint32_t n = w * h;
+    g_room = min(5 * n + (6 << 20), 32u << 20);          /* pixels: 128 MB at most.  Three screens, the secondary surface, the scroll buffer, menus made in textures */
+    if (g_room < 4 * n) { g_on = 0; return; }
+    g_targets = 3;
+    for (int i = 0; i < 3; i++) g_target[i] = (target){ .at = i * n, .w = w, .h = h, .pixels = i ? 0 : bits, .stale = !i, .object = i };
+    m_begin *b = room(sizeof *b);
+    *b = (m_begin){ .tag = M_BEGIN, .w = w, .h = h, .targets = g_room, .screen = 0, .scratch = n, .reference = 2 * n };
+}
+static void unaim(int i) { g_targets--; memmove(g_target + i, g_target + i + 1, (g_targets - i) * sizeof *g_target); }
+static int find(uint32_t object, uint32_t pixels)
+{
+    if (pixels == g_target[0].pixels) return 0;
+    for (int i = 3; i < g_targets; i++) if (g_target[i].object == object) {
+        if (g_target[i].pixels == pixels) return i;
+        unaim(i);
+        return -1;
+    }
+    return -1;
+}
+static target *aim(uint32_t object, const surf *f)      /* the surface as a target, with its content */
+{
+    int i = find(object, f->pixels);
+    if (i < 0) {
+        const uint32_t n = f->w * f->h;
+        picture *p = known(object);
+        if (p) release(p);
+        if (!n || f->pitch != f->w * 4u || n > g_room) return NULL;
+        for (;;) {
+            for (i = 3; i <= g_targets && g_targets < TARGETS; i++) {
+                const uint32_t end = g_target[i - 1].at + g_target[i - 1].w * g_target[i - 1].h, next = i < g_targets ? g_target[i].at : g_room;
+                if (next - end >= n) { memmove(g_target + i + 1, g_target + i, (g_targets - i) * sizeof *g_target); g_targets++; g_target[i] = (target){ object, f->pixels, end, f->w, f->h, 0, 1 }; goto found; }
+            }
+            int old = 3;                                /* the least recently used one goes: its content is in the CPU's surface */
+            for (i = 4; i < g_targets; i++) if (g_target[i].used < g_target[old].used) old = i;
+            if (g_targets == 3) return NULL;
+            unaim(old);
+        }
+    }
+found:;
+    target *t = &g_target[i];
+    t->used = g_tick;
+    if (t->stale) t->stale = 0, put_rows(M_TARGET, t->at, t->pixels, t->w * 4, t->w * 4, t->h, 1);
+    return t;
+}
+
+/* ---- notices ---- */
+static int listening(void)
+{
+    if (!g_on) return 0;
+    if (GetCurrentThreadId() == om_thread) return 1;
+    broken("another thread draws");
+    return 0;
+}
+static uint32_t object_of(uint32_t s) { const int32_t i = (int32_t)s; return i == -1 || i == -4 ? U32(SGL(0x5080b38)) : i <= 0 ? 0 : s; }
+static void changed(uint32_t object)
+{
+    if (!object) return;
+    picture *p = known(object);
+    if (p) p->dirty = 1;
+    for (int i = 3; i < g_targets; i++) if (g_target[i].object == object) g_target[i].stale = 1;
+}
+static void gone(uint32_t object)
+{
+    if (!object) return;
+    picture *p = known(object);
+    if (p) release(p);
+    for (int i = 3; i < g_targets; i++) if (g_target[i].object == object) { unaim(i); break; }
+}
+#define ARG(sp, i) ((sp)[9 + 1 + (i)])                  /* behind pushad, the flags and the return address */
+static uint32_t g_locked; static int g_told;            /* the surface that is being written to; 1 = we know what */
+static void __cdecl on_lock(int x, const uint32_t *sp)
+{
+    (void)x;
+    if (!(ARG(sp, 2) & 2) || !listening()) return;
+    changed(g_locked);
+    g_locked = object_of(ARG(sp, 0)); g_told = 0;
+}
+static void __cdecl on_unlock(int x, const uint32_t *sp)
+{
+    (void)x;
+    if (!g_locked || !listening() || object_of(ARG(sp, 0)) != g_locked) return;
+    if (!g_told) changed(g_locked);
+    g_locked = 0;
+}
+static void __cdecl on_gone(int reg, const uint32_t *sp) { if (listening()) gone(reg ? sp[6] : ARG(sp, 0)); }      /* sp[6]: ecx */
+static void __cdecl on_palette(int x, const uint32_t *sp) { (void)x; if (listening()) changed(object_of(ARG(sp, 0))); }
+static int (__fastcall *resize_was)(uint32_t s, int edx, int w, int h, int c);
+static int __fastcall resize(uint32_t s, int edx, int w, int h, int c) { const int r = resize_was(s, edx, w, h, c); if (listening()) gone(s); return r; }
+
+/* ---- calls ---- */
+static uint32_t caller(const uint32_t *sp)              /* the first address on the stack that follows a call of a thunk of the SGL in the game's code */
+{
+    for (int i = 0; i < 160; i++) {
+        const uint32_t v = sp[i];
+        if (v < 0x401010 || v >= 0x638000 || AT(uint8_t, v - 5) != 0xe8) continue;
+        const uint32_t to = v + AT(int32_t, v - 4);
+        if (to >= 0x4bb000 && to < 0x4bbc00) return v;
+    }
+    return 0;
+}
+static void copy_call(uint32_t src, int src_w, int from, const target *t, int sx, int sy, int dx, int dy, int w, int h)
+{
+    m_call *c = room(sizeof *c);
+    if (c) *c = (m_call){ .tag = M_CALL, .entry = E_COPY, .dst = t->at, .dst_w = t->w, .dst_h = t->h, .src = src, .src_w = src_w, .from = from, .sx = sx, .sy = sy, .sw = w, .sh = h, .dx = dx, .dy = dy, .w = w, .h = h, .colour = ~0u };
+}
+static void __cdecl on_entry(int e, const uint32_t *sp)
+{
+    if (!g_on) return;
+    const uint64_t t0 = ticks();
+    if (!listening()) return;
+    const uint32_t dst = U32(SGL(0x506e984)), src = U32(SGL(0x506e980)), a = SGL(0x508d000);
+    const surf d = look(dst);
+    m_call c = { .tag = M_CALL, .entry = e, .mode = AT(uint8_t, a + 0x85), .clip = AT(uint8_t, a + 0x84) != 0, .colour = U32(a + 0x80), .key = U32(a + 0x18),
+                 .cx = I32(a + 0x40), .cy = I32(a + 0x44), .cw = I32(a + 0x38), .ch = I32(a + 0x3c) };
+    if (e == E_FILL) {
+        const uint32_t f = SGL(0x5063de0);
+        c.dy = I32(f), c.dx = I32(f + 4), c.h = I32(f + 8), c.w = I32(f + 12);
+        c.odd = (d.pixels & 7 ? ODD_START : 0) | (d.pitch & 7 ? ODD_PITCH : 0);
+    } else if (e == E_LINE) {
+        const uint32_t l = SGL(0x50910d8);
+        c.sx = I32(l), c.sy = I32(l + 4), c.sw = I32(l + 8), c.sh = I32(l + 12);
+        c.cw = I32(a + 0x48) - c.cx, c.ch = I32(a + 0x4c) - c.cy;
+    } else {
+        c.sx = I32(a + 0x50), c.sy = I32(a + 0x54), c.dx = I32(a + 0x58), c.dy = I32(a + 0x5c), c.w = I32(a + 0x68), c.h = I32(a + 0x6c);
+        c.sw = c.w, c.sh = c.h;
+        if (e >= E_STRETCH) c.sw = I32(a + 0x60), c.sh = I32(a + 0x64);
+        c.last_column = I32(a + 0x86), c.last_row = I32(a + 0x8a);
+        if (c.w <= 0 || c.h <= 0 || (c.clip && (c.dx >= c.cx + c.cw || c.dy >= c.cy + c.ch || c.dx + c.w <= c.cx || c.dy + c.h <= c.cy))) return;
+    }
+    if (dp.renderer == CHECK) c.caller = caller(sp);
+    target *t = NULL;
+    if (e < E_FILL) {                                   /* the source first: it may have to make room */
+        const surf s = look(src); const int palette = U32(a + 0x34) != 0;
+        int i = find(src, s.pixels);
+        if (i >= 0 && !palette) {
+            t = aim(src, &s);
+            if (!t) { broken("a target that cannot be read"); return; }
+            c.src = t->at, c.src_w = t->w, c.from = FROM_TARGET;
+        } else {
+            const picture *p = source(src, &s, palette ? 1 : 4);
+            if (!p) { broken("a picture without a place"); return; }
+            c.src = p->at, c.src_w = p->w;
+            if (palette) c.palette = p->at + p->bytes - 1024;
+            if (e == E_PAL_MASK || e == E_PAL_MASK_578) {       /* rare, and nobody says when it changes: goes up with each new address and frame */
+                static uint32_t last, last_tick, last_at;
+                const uint32_t mask = U32(a + 0x20), bytes = (s.w * s.h + 3) & ~3u;
+                if (mask != last || last_tick != g_tick) {
+                    if (bytes > RING) { broken("a mask that is too large"); return; }
+                    const int wrap = g_ring + bytes > M_STORE_BYTES;
+                    if (wrap) g_ring = STORE_END;
+                    put_rows(M_STORE, last_at = g_ring, mask, s.pitch, s.w, s.h, wrap);
+                    g_ring += bytes; last = mask; last_tick = g_tick;
+                }
+                c.mask = last_at;
+            }
+        }
+    }
+    const uint32_t from = t ? t->object : 0;
+    t = aim(dst, &d);
+    if (!t || (from && from != t->object && find(from, look(from).pixels) < 0)) { broken("a surface without a place"); return; }
+    c.dst = t->at, c.dst_w = t->w, c.dst_h = t->h;
+    m_call *o = room(sizeof *o);
+    if (o) *o = c;
+    S.calls++; g_frame_ticks += ticks() - t0;
+}
+/* Blt_RC goes on to its next rectangle; the one it has just copied to the back buffer is still there */
+static void __cdecl on_show(int x, const uint32_t *sp)
+{
+    (void)x; (void)sp;
+    if (!listening()) return;
+    const uint64_t t0 = ticks();
+    const uint32_t dst = U32(SGL(0x506e984)), src = U32(SGL(0x506e980)), r = SGL(0x506e314);
+    if (U32(dst + 4) != 4) { changed(dst); return; }
+    const surf s = look(src); const target *t = aim(src, &s), *to = &g_target[0];
+    if (!t) { broken("a screen from something else"); return; }
+    if (t == to) return;
+    const int x0 = max(I32(r), 0), y0 = max(I32(r + 4), 0), x1 = min(I32(r + 8), min(to->w, t->w)), y1 = min(I32(r + 12), min(to->h, t->h));
+    if (x0 < x1 && y0 < y1) copy_call(t->at, t->w, FROM_TARGET, to, x0, y0, x0, y0, x1 - x0, y1 - y0);
+    g_frame_ticks += ticks() - t0;
+}
+void dp_mirror_moved(const void *bits, int sx, int sy, int dx, int dy, int w, int h)     /* ddraw.c: a part of the back buffer to another place in it */
+{
+    if (listening() && (uint32_t)(uintptr_t)bits == g_target[0].pixels) copy_call(g_target[0].at, g_target[0].w, FROM_TARGET, &g_target[0], sx, sy, dx, dy, w, h);
+}
+void dp_mirror_written(const void *bits) { if (g_on && (uint32_t)(uintptr_t)bits == g_target[0].pixels) g_target[0].stale = 1; }
+
+/* The ripples shift and shade pixels of the locked secondary surface, reading what they have just written: no shader repeats that, so the blocks of 8 x 8 go up.
+ * (An object that changes the arguments or the fields 12017, 12018 has to be put back only after this.) */
+static int (__thiscall *ripples_was)(int *t, uint32_t pixels, int ox, int oy, const int *clip, int pitch);
+static int __thiscall ripples(int *t, uint32_t pixels, int ox, int oy, const int *clip, int pitch)
+{
+    const int r = ripples_was(t, pixels, ox, oy, clip, pitch), blocks = t[11];
+    if (!g_on || !g_locked || !listening() || look(g_locked).pixels != pixels) return r;
+    const uint64_t t0 = ticks();
+    const int i = find(g_locked, pixels);
+    g_told = 1;
+    if (i < 0 || g_target[i].stale || blocks <= 0) { if (i < 0) changed(g_locked); return r; }
+    if (blocks > 4096) { g_told = 0; return r; }        /* 1 MB: the whole surface instead */
+    const target *to = &g_target[i]; const int16_t *b = (const int16_t *)t + 27; uint32_t bytes = 0;
+    for (int pass = 0; pass < 2; pass++) {
+        m_store *s = NULL; uint8_t *p = NULL; uint32_t at = 0;
+        if (pass) {
+            if (!bytes) break;
+            const int wrap = g_ring + bytes > M_STORE_BYTES;
+            if (wrap) g_ring = STORE_END;
+            s = room(sizeof *s + bytes);
+            if (!s) return r;
+            *s = (m_store){ .tag = M_STORE, .flush = wrap, .at = at = g_ring, .bytes = bytes };
+            p = (uint8_t *)(s + 1); g_ring += bytes;
+        }
+        for (int again = 0; again <= pass; again++) for (int k = 0; k < blocks; k++) {           /* pass 1: first all pixels, then all calls */
+            const int bx = 8 * b[4 * k - 1] - t[12017] - ox, by = 8 * b[4 * k] - t[12018] - oy;
+            const int x0 = max(max(bx, clip[0]), 0), y0 = max(max(by, clip[1]), 0), x1 = min(min(bx + 8, clip[2]), to->w), y1 = min(min(by + 8, clip[3]), to->h), n = (x1 - x0) * 4;
+            if (x0 >= x1 || y0 >= y1) continue;
+            if (!pass) bytes += n * (y1 - y0);
+            else if (!again) for (int y = y0; y < y1; y++, p += n) memcpy(p, (const void *)(uintptr_t)(pixels + y * pitch + x0 * 4), n);
+            else copy_call(at, x1 - x0, FROM_STORE, to, 0, 0, x0, y0, x1 - x0, y1 - y0), at += n * (y1 - y0);
+        }
+    }
+    g_frame_ticks += ticks() - t0;
+    return r;
+}
+
+/* ---- the end of a frame ---- */
+static int hook_all(void)
+{
+    static const struct { uint32_t first; uint8_t n, e; } family[] = { { 0x508d410, 21, E_KEY }, { 0x50931ff, 19, E_STRETCH }, { 0x5097c4a, 3, E_SMOOTH }, { 0x50921fb, 1, E_FILL }, { 0x5091154, 1, E_LINE } };
+    static const struct { uint32_t va; void (__cdecl *fn)(int, const uint32_t *); int arg; } other[] = { { 0x501d630, on_lock, 0 }, { 0x501d650, on_unlock, 0 }, { 0x501d610, on_palette, 0 },
+        { 0x501d070, on_gone, 0 }, { 0x5012e60, on_gone, 1 }, { 0x50019f0, on_show, 0 } };
+    static void *orig[64]; int n = 0;
+    uint8_t *code = VirtualAlloc(NULL, 64 * 32, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
+    if (!code) return 0;
+    for (int f = 0; f < 5; f++) for (int i = 0; i < family[f].n; i++) {
+        const uint8_t *p = (const uint8_t *)(uintptr_t)SGL(family[f].first + 18 * i);
+        if (p[0] != 0x60 || p[1] != (f < 3 ? 0xe8 : 0x36)) { om_log("mirror: %x is not what it should be", family[f].first + 18 * i); return 0; }
+    }
+    for (int f = 0; f < 11; f++) for (int i = 0; i < (f < 5 ? family[f].n : 1); i++, n++) {
+        /* pushfd; pushad; push esp; push arg; cld; call fn; add esp, 8; popad; popfd; jmp [orig] */
+        uint8_t *c = code + n * 32; void *fn = f < 5 ? (void *)on_entry : (void *)other[f - 5].fn; const int arg = f < 5 ? family[f].e + i : other[f - 5].arg;
+        const int32_t rel = (int32_t)((uint8_t *)fn - (c + 14)); void **to = &orig[n];
+        memcpy(c, "\x9c\x60\x54\x68....\xfc\xe8....\x83\xc4\x08\x61\x9d\xff\x25", 21); memcpy(c + 4, &arg, 4); memcpy(c + 10, &rel, 4); memcpy(c + 21, &to, 4);
+        if (!om_hook(SGL(f < 5 ? family[f].first + 18 * i : other[f - 5].va), c, to)) return 0;
+    }
+    return om_hook(SGL(0x5013800), (void *)resize, (void **)&resize_was) && om_hook(0x59e8e0, (void *)ripples, (void **)&ripples_was);
+}
+void dp_mirror_sgl(HMODULE m) { g_sgl = m; g_base = (uint32_t)(uintptr_t)m - 0x5000000; }
+
+int dp_mirror_frame(const void *bits, int pitch, int w, int h, unsigned serial)          /* 1 = the card has this picture and is trusted */
+{
+    const uint64_t t0 = ticks();
+    static uint32_t last;
+    const uint32_t b = (uint32_t)(uintptr_t)bits;
+    int ok = 0;
+    if (!dp.renderer || g_hooks < 0 || GetCurrentThreadId() != om_thread) return 0;
+    if (g_on) {
+        if (g_locked) changed(g_locked), g_locked = 0;
+        if (g_epoch != g_wanted) g_on = 0;
+        else if (g_target[0].pixels != b || g_target[0].w != w || g_target[0].h != h || pitch != w * 4) g_on = 0;          /* another size: anew */
+    }
+    if (g_on) {
+        if (g_target[0].stale) g_target[0].stale = 0, put_rows(M_TARGET, g_target[0].at, b, pitch, w * 4, h, 1);
+        const DWORD now = GetTickCount();
+        const int trusted = g_trust;
+        m_frame *f;
+        if (dp.renderer == CHECK || !trusted || now - g_checked >= 1000) {
+            g_checked = now;
+            const uint64_t before = ticks(), waited = g_waited;
+            put_rows(M_TARGET, g_target[2].at, b, pitch, w * 4, h, 1);
+            g_waited = waited + ticks() - before;
+            if ((f = room(sizeof *f))) *f = (m_frame){ .tag = M_CHECK, .serial = serial, .frame = om_frame };
+        }
+        if ((f = room(sizeof *f))) *f = (m_frame){ .tag = M_FRAME, .serial = serial, .frame = om_frame };
+        if (g_on) { send(); g_tick++; ok = trusted; if (!fresh()) g_on = 0; }
+        S.frames++;
+    }
+    if (!g_on && g_wanted && pitch == w * 4 && g_sgl && U32(SGL(0x5080b38))) {
+        if (!g_hooks) {
+            g_hooks = hook_all() ? 1 : -1;
+            if (!g_free) g_free = CreateEventA(NULL, FALSE, FALSE, NULL);
+            om_log(g_hooks > 0 ? "mirror: listening" : "mirror: the renderer library is not the one it knows: off");
+        }
+        if (g_hooks > 0) begin(b, w, h);
+    }
+    if (dp.stats) {
+        const uint64_t all = g_frame_ticks + ticks() - t0 - min(g_waited, g_frame_ticks + ticks() - t0);
+        g_waited = 0;
+        S.ticks += all; S.most = max(S.most, all); g_frame_ticks = 0;
+        if (!last) last = GetTickCount();
+        static uint64_t since; static LARGE_INTEGER hz, then;
+        if (!since) since = ticks(), QueryPerformanceFrequency(&hz), QueryPerformanceCounter(&then);
+        if (GetTickCount() - last >= 10000 && S.frames) {
+            LARGE_INTEGER n; QueryPerformanceCounter(&n);
+            const double us = (n.QuadPart - then.QuadPart) * 1e6 / hz.QuadPart / (double)(ticks() - since);
+            const card_state k = card; static card_state o;          /* (written by the other thread: good enough for a log) */
+            const uint32_t drawn = max(k.frames - o.frames, 1u);
+            om_log("mirror: %u frames, a frame: %.0f us of the game's thread for listening (most %.0f), %u calls, %u KB, %.1f dispatches; %u waits; compared so far %u, different %u, not drawn %u", S.frames, S.ticks * us / S.frames, S.most * us,
+                   S.calls / S.frames, (unsigned)(S.bytes / S.frames / 1024), (double)(k.dispatches - o.dispatches) / drawn, S.waits, k.compared, k.wrong, k.skipped);
+            o = k; memset(&S, 0, sizeof S); last = GetTickCount();
+        }
+    }
+    return ok;
+}

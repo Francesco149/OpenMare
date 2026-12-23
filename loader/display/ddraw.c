@@ -103,6 +103,7 @@ static HRESULT WINAPI sf_blt(surface *d, RECT *dr, surface *s, RECT *sr, DWORD f
     if (f & DDBLT_COLORFILL) {
         if (!IntersectRect(&D, &D, &all)) return DD_OK;
         for (int y = D.top; y < D.bottom; y++) for (int x = D.left; x < D.right; x++) ((DWORD *)(d->bits + y * d->d.lPitch))[x] = fx ? fx->dwFillColor : 0;
+        dp_mirror_written(d->bits);
     } else {
         if (!s) return DDERR_INVALIDPARAMS;
         SetRect(&S, 0, 0, s->d.dwWidth, s->d.dwHeight);
@@ -115,6 +116,8 @@ static HRESULT WINAPI sf_blt(surface *d, RECT *dr, surface *s, RECT *sr, DWORD f
         if (w <= 0 || h <= 0) return DD_OK;
         uint8_t *to = d->bits + D.top * d->d.lPitch + D.left * 4, *from = s->bits + S.top * s->d.lPitch + S.left * 4;
         if (to != from) for (int i = 0; i < h; i++) { int y = to > from ? h - 1 - i : i; memmove(to + y * d->d.lPitch, from + y * s->d.lPitch, w * 4); }
+        if (s->bits != d->bits) dp_mirror_written(d->bits);
+        else if (to != from) dp_mirror_moved(d->bits, S.left, S.top, D.left, D.top, w, h);
     }
     if (d->screen) show(d);
     return DD_OK;
