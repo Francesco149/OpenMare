@@ -1,5 +1,5 @@
 -- window.lua: mod.ui.window: from what a mod's function returns (texts, tables, buttons) to a list of texts and pictures at their places.  window.c is the window.
--- Runs once inside api.lua; returns make(m) -> window(definition).
+-- Runs once inside api.lua; returns make(m, function: is a game on the screen) -> window(definition).
 local host, mem, sym = ...
 local ffi = require('ffi')
 local win = host.window
@@ -331,7 +331,7 @@ end
 
 function Window:is_open() return current == self and win.is_open() end
 function Window:open(tab)                                       -- false: the game has a window open that has to be answered first
-  if not mem.read_ptr(0x6e51ac) or mem.read_ptr(0x6e51ac) == 0 then return false end
+  if not self.running() then return false end                   -- in the menu, or with the options in front of a game
   self:pick(tab)
   if self.def.on_tab then self.def.on_tab(self) end
   content(self)
@@ -360,9 +360,9 @@ function Window:close() if self:is_open() then win.close() end end
 function Window:toggle(tab) if self:is_open() then self:close() return false end return self:open(tab) end
 function Window:refresh() if self:is_open() then fresh(self) end end
 
-return function(m)
+return function(m, running)
   return function(def)
     if type(def) ~= 'table' or not (def.content or def.tabs) then error('mod.ui.window{ title =, content = function() .. end } or tabs = { { title =, content = }, .. }', 2) end
-    return setmetatable({ m = m, def = def, title = def.title or '', tabs = def.tabs or { { title = '' } }, tab = 1, sort = {}, scroll = 0 }, Window)
+    return setmetatable({ m = m, running = running, def = def, title = def.title or '', tabs = def.tabs or { { title = '' } }, tab = 1, sort = {}, scroll = 0 }, Window)
   end
 end

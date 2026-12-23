@@ -61,7 +61,7 @@ renderer comes later as a second listener on the same blits, checked against the
 
 Then:
 1. A real run on Windows by the owner: the GOG copy is ready at `C:\om-play\Patrician III` on cutestation (updated from the zip); Steam's wrapped exe needs Steam running.
-2. Comfort, second set, ranked in `reference/mods-and-wishes.md`: one overview of offices and routes, letter filters (the game has a settings window of its own for letters: look at it first), the hidden statistics pages; then the fixes by quirk number.
+2. Comfort, second set, ranked in `reference/mods-and-wishes.md`: letter filters (the game has a settings window of its own for letters: look at it first), the hidden statistics pages; the open fixes in `findings/fixes.md`.
 3. Scrolling by the pixel (no renderer needed), then the GPU renderer in the order of `plans/gpu-renderer.md`: mirror, sharp text, zoom, larger pictures.
 4. Detect a second mod in the folder (`version.dll`, a foreign `ddraw_Dll.dll`, a patched exe) and say so in words.
 5. Release: zip built by a workflow, README section for players, page on the site; hours of play on clean copies of both editions; the owner's go.

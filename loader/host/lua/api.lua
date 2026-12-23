@@ -334,7 +334,7 @@ local function make_mod(m, id, dir, data, doc, sections)
     host.log(m, table.concat(t, ' '))
   end
   mod.config = make_config(m, id, doc, sections)
-  mod.game, mod.input, mod.ui = make_game(m, make_window(m))
+  mod.game, mod.input, mod.ui = make_game(m, make_window(m, function() return mod.game.running() end))
   mod.hook = {
     entry = function(f, fn, opt) return host.entry(m, f, fn, opt and opt.anywhere) end,
     typed = function(f, sig, spec) return hook_typed(m, f, sig, spec) end,
