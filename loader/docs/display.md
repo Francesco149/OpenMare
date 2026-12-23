@@ -85,7 +85,12 @@ A view of a town draws whatever size it is told (`+0x2c`, `+0x30`, scroll buffer
 - **Glide**: 130 ms; the view has the larger of the two sizes meanwhile, the visible part moves with fractions of a pixel, also when scrolling. `om_town_place` speaks of the screen's pixels while zoomed, so dragging follows the hand.
 - **Filter**: larger: a cubic curve that stays between its four neighbours; smaller: by area. `[dev] zoom-filter = 1`: sharp squares.
 - **Missing while zoomed**: the ripples on the water (read from the CPU's surface).
-- **The course of a game**: another zoom draws other random numbers, as another screen size does; in a network game nobody gets out of step: [`town-scrolling.md`](../../docs/findings/town-scrolling.md) "Zoom and the random numbers". `[dev] host-zoom = 50 .. 300`: a recorded game at that zoom.
+- **The course of a game**: another zoom draws other random numbers, as another screen size does; in a network game nobody gets out of step: [`town-scrolling.md`](../../docs/findings/town-scrolling.md) "Zoom and the random numbers". `[dev] host-zoom = 50 .. 300`: a recorded game at that zoom, `host-zoom-from = TURN`: from there on.
+- **Place**: a new size of the screen, the options, a loaded game keep zoom and middle (`g_left`: the game itself comes back up to a cell beside it). Only failures of the card count towards "it stays at 1" (three within two minutes), not new sizes.
+- **After a glide** the game hears again where the mouse is (`dp_mouse_again`), else the tooltip of the building that was there stays. Mods ask the view for its size (vtable +0x44, +0x48), not its fields: those hold the zoomed one.
+- **Seen, 2026-12-24.** RTX 5060, 1920x1080, zoom 0.5, 1.5, 2, 3: a building carried and built (at 0.5, right cell), rain, fog, plague and snow, windows and news over the town, sea map and back by double click, options with another size, five saves loaded, the overview window, a film,
+  and 960x600 on the 1920x1080 screen (scale 2 and zoom). wine: dragging (100 pixels of the hand are 100 of the ground), W and arrows, Ctrl+0, Alt+Tab, window mode. rhost, without pictures of the zoomed town: a sea battle and a raid on a town with zoom 2 chosen end with the random
+  state of zoom 1, and their pictures are whole. **Not seen**: fire, a siege, saving by hand while zoomed (the autosave did), a battle on the card, the red of a forbidden place.
 - **Tests**: `[dev] zoom-test = on`: zoom 1 by way of the target, the CPU draws too; with `renderer = check` every picture is compared. `OpenMareZoom(percent)`, exported, 0 only asks. `[dev] patience = 4000`: for a "card" that is a program; wine's software Direct3D then shows two to four zoomed pictures a second, enough for tests.
 
 ## Tests

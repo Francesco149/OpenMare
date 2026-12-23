@@ -79,11 +79,15 @@ static void glide(void)                                 /* the point of the map 
     g_from = dp_zoom.z; g_ms = 0;
     g_ax = g_px + g_mx / dp_zoom.z; g_ay = g_py + g_my / dp_zoom.z;
 }
+/* On the way back from the options the game puts the view on the cell in its middle, which it noted while the view was zoomed: up to a cell beside it, and each visit went on from there */
+static struct { int town; double x, y; } g_left = { .town = -1 };      /* where the town was left, as a place at zoom 1 */
 static void enter(int *v)
 {
     dp_zoom.x = v[X]; dp_zoom.y = v[Y]; dp_zoom.w = v[W]; dp_zoom.h = v[H];
     dp_zoom.z = 1; dp_zoom.cx = dp_zoom.cy = 0; dp_zoom.test = g_test && g_want == 1;
     g_px = v[LEFT]; g_py = v[TOP];
+    if (v[TOWN] == g_left.town && fabs(g_px - g_left.x) <= v[CELL_W] + 1 && fabs(g_py - g_left.y) <= 2 * (v[CELL_H] + 1) + 1) g_px = g_left.x, g_py = g_left.y;
+    g_left.town = -1;
     dp_zoom.on = 1;
     anew(v);
 }
@@ -93,7 +97,7 @@ static void leave(int *v, int gone)                     /* gone: the picture jum
     dp_zoom.on = dp_zoom.test = 0;
     if (v && v[MAP_W] > 0 && v[X] == dp_zoom.x && v[Y] == dp_zoom.y) {
         const double z = dp_zoom.z;
-        if (gone) g_px += (dp_zoom.w / z - dp_zoom.w) / 2, g_py += (dp_zoom.h / z - dp_zoom.h) / 2;
+        if (gone) g_px += (dp_zoom.w / z - dp_zoom.w) / 2, g_py += (dp_zoom.h / z - dp_zoom.h) / 2, g_left.town = v[TOWN], g_left.x = g_px, g_left.y = g_py;
         size(v, dp_zoom.w, dp_zoom.h);
         dp_scroll_place(v, floor(g_px + 0.5), floor(g_py + 0.5));
         anew(v);
@@ -105,20 +109,24 @@ static int g_seen;                                      /* the last turn has sho
 static void turn(void)
 {
     int *v = town();
-    static DWORD asked;
+    static DWORD asked; static unsigned before;         /* troubles of the card until now */
     const int can = g_enabled && may(v) && om_town_smooth;
     g_bottom = CLIENT_H;
     dp_zoom.need = can && (g_want != 1 || g_test);
     if (dp_zoom.on && (!can || !(g_blind || dp_mirror_alive()))) {
-        static int lost;                                /* it comes back by itself once the card is trusted again; not without end */
-        if (can) om_log("zoom: the graphics card's picture is gone: at 1 until it is back");
-        if (can && dp_zoom.z != 1 && ++lost >= 3) g_want = 1, lost = 0;
+        static DWORD at[3]; static int n;       /* it comes back by itself once the card is trusted again; but not after three failures within two minutes */
+        if (can && dp_mirror_troubles() != before) {
+            const DWORD now = GetTickCount();
+            om_log("zoom: the graphics card's picture is gone: at 1 until it is back");
+            if (n >= 3 - 1 && now - at[(n + 1) % 3] < 120000) om_log("zoom: that was the third time: it stays at 1"), g_want = 1, n = 0; else at[n++ % 3] = now;
+        }
         leave(v, 1);
         g_seen = can;
         return;
     }
+    before = dp_mirror_troubles();
     if (!dp_zoom.on) {
-        if (!dp_zoom.need) { asked = 0; g_seen = can; return; }
+        if (!dp_zoom.need) { asked = 0; g_seen = can; if (can) g_left.town = -1; return; }
         if (!asked) asked = GetTickCount() | 1;
         if (!g_blind && !dp_mirror_trusted()) {
             if ((int)(GetTickCount() - asked) > 5000) om_log("zoom: the graphics card does not take part"), g_want = 1, asked = 0;
@@ -140,10 +148,12 @@ static void turn(void)
         const double u = min(g_ms / GLIDE, 1), s = 1 - (1 - u) * (1 - u) * (1 - u);
         dp_zoom.z = u < 1 ? g_from * pow(g_want / g_from, s) : g_want;
         g_px = g_ax - g_mx / dp_zoom.z; g_py = g_ay - g_my / dp_zoom.z;
-        if (u >= 1) g_ms = -1;
-        if (u >= 1 && g_want == 1 && !g_test) { leave(v, 0); return; }
-        if (g_want < dp_zoom.z || u >= 1) fit(v, g_want);            /* at once as large as it will be, smaller only at the end */
+        const int there = u >= 1;
+        if (there) g_ms = -1;
+        if (there && g_want == 1 && !g_test) { leave(v, 0); dp_mouse_again(); return; }
+        if (g_want < dp_zoom.z || there) fit(v, g_want);            /* at once as large as it will be, smaller only at the end */
         look(v);
+        if (there) dp_mouse_again();                    /* its tooltip belongs to what was there before */
     }
     g_bottom = v[Y] + v[H];
     dp_mirror_redraw();
@@ -276,7 +286,7 @@ int dp_zoom_set(int on)                                 /* any time between two 
         g_hooked = hooks() ? 1 : -1;
         om_hooks_end();
         if (g_hooked < 0) om_log("zoom: the game is not the one it knows: off");
-        else om_on_frame(turn);
+        else if (!g_blind) om_on_frame(turn);
     }
     if (!on) g_want = 1;                                /* turn() brings it back */
     g_enabled = dp_zoom.enabled = on && g_hooked > 0;
@@ -292,13 +302,23 @@ static void blind(void)
     dp_mirror_sgl(m ? m : (HMODULE)0x5000000);
     dp_mirror_hook();
 }
+static int (__cdecl *real_end)(void);                   /* rhost turns the game's loop itself, so om_on_frame hears of a few turns only */
+static double g_later; static int g_after;              /* [dev] host-zoom-from = TURN: until then at 1, for a game whose clicks have to meet something in the town first */
+static int __cdecl my_end(void)
+{
+    static int n; const int r = real_end();
+    blind();
+    if (++n == g_after) g_want = g_later;
+    turn();
+    return r;
+}
 void om_zoom_host(int percent)
 {
     if (!percent || !dp_scroll_set("smooth")) return;
     dp.renderer = MIRROR; g_blind = 1;
-    om_on_frame(blind);
     dp_zoom_set(1);
-    g_want = percent / 100.0;
+    om_hook(0x4b8ff0, (void *)my_end, (void **)&real_end);
+    g_later = percent / 100.0; g_after = max(om_get_int("dev", "host-zoom-from", 0), 1);
 }
 static int town_zoom(double *z, int set);
 __declspec(dllexport) int OpenMareZoom(int percent)      /* for tests, from the dev server: the middle stays; 0 only asks */

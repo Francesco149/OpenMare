@@ -30,6 +30,7 @@ void dp_window_imports(HMODULE m);                      /* the game's coordinate
 void dp_set_mode(int w, int h);                         /* the game asks for another size */
 void dp_toggle(void);                                   /* borderless <-> window */
 void dp_confine(void);
+void dp_mouse_again(void);                              /* the game hears once more where the mouse is */
 void dp_cursor(HCURSOR c);                              /* what the pointer looks like above the picture */
 void dp_area(int *w, int *h);                          /* what a picture can fill: the monitor, or the client area of the window */
 extern int dp_film;                                     /* a film is running: its window belongs above ours */
@@ -49,6 +50,7 @@ void dp_mirror_want(int on);                            /* everything anew, plea
 void dp_mirror_trust(void);                             /* a comparison was right */
 void dp_mirror_redraw(void);                            /* everything on the screen is drawn in this turn */
 void dp_mirror_forgive(void);                           /* the player wants it tried again */
+unsigned dp_mirror_troubles(void);                      /* so many times the card has failed */
 int dp_mirror_alive(void);                              /* it listens */
 int dp_mirror_trusted(void);                            /* .. and is shown */
 void dp_mirror_world(int begin);                        /* around the drawing of the town, while dp_zoom.on */

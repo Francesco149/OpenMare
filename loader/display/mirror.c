@@ -33,9 +33,11 @@ static struct { uint64_t ticks, bytes; uint32_t frames, calls, packets, waits; u
 static uint32_t g_tick, g_checked; static uint64_t g_frame_ticks, g_waited;      /* g_waited: for the card, or for copies to compare with */
 
 static uint64_t ticks(void) { return dp.stats ? __builtin_ia32_rdtsc() : 0; }
+static unsigned g_troubles;                             /* how often it ended for another reason than a new size */
 static void broken(const char *why)
 {
     static int said;
+    g_troubles++;
     if (g_on && said++ < 5) om_log("mirror: %s, it begins anew", why);
     g_on = 0;
 }
@@ -607,6 +609,7 @@ static int hook_all(void)
 }
 void dp_mirror_forgive(void) { g_slow = 0; if (*dp_slow_card) *dp_slow_card = 0, om_set("display", "slow-card", ""); }
 int dp_mirror_alive(void) { return g_on; }
+unsigned dp_mirror_troubles(void) { return g_troubles; }
 int dp_mirror_trusted(void) { return g_on && g_trust; }
 void dp_mirror_redraw(void) { g_redraw = 1; redraw(); }
 void dp_mirror_init(void)
@@ -643,7 +646,7 @@ int dp_mirror_frame(const void *bits, int pitch, int w, int h, unsigned serial) 
     const int scale = scale_for(w, h), idle = scale == 1 && dp.renderer == AUTO && !dp_zoom.need && !(zoomed && dp_zoom.enabled), blind = dp_zoom.on && !dp_zoom.test;
     if (g_on) {
         if (g_locked) changed(g_locked), g_locked = 0;
-        if (g_epoch != g_wanted) g_on = 0;
+        if (g_epoch != g_wanted) g_on = 0, g_troubles++;
         else if (idle || g_scale != scale || g_target[0].pixels != b || g_target[0].w != w || g_target[0].h != h || pitch != w * 4) g_on = 0;          /* another size: anew */
     }
     if (g_on) {
