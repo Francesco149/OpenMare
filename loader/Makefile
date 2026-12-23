@@ -4,24 +4,38 @@ CXX  := i686-w64-mingw32-g++
 B    ?= ../build/loader
 OBJ  := $(B)/obj
 PARTS := core display host
+# LuaJIT (MIT, third_party/luajit/COPYRIGHT): $(LUAJIT_SRC) of the flake, built for the game: interpreter and FFI, no JIT compiler
+LJ   := $(B)/luajit
+LJLIB := $(LJ)/src/libluajit.a
+KB   := ../kb
 SRC  := $(foreach p,$(PARTS),$(wildcard $(p)/*.c))
 SRCX := $(foreach p,$(PARTS),$(wildcard $(p)/*.cpp))
 MH   := $(wildcard third_party/minhook/src/*.c) third_party/minhook/src/hde/hde32.c
-O    := $(SRC:%.c=$(OBJ)/%.o) $(SRCX:%.cpp=$(OBJ)/%.o) $(MH:%.c=$(OBJ)/%.o) $(OBJ)/winmm_exports.o
+O    := $(SRC:%.c=$(OBJ)/%.o) $(SRCX:%.cpp=$(OBJ)/%.o) $(MH:%.c=$(OBJ)/%.o) $(OBJ)/winmm_exports.o $(OBJ)/host/embed.o
 WARN := -Wall -Wextra -Werror
-CFLAGS := -std=gnu11 -O2 -Icore -Ithird_party/minhook/include -MMD
+CFLAGS := -std=gnu11 -O2 -Icore -Ithird_party/minhook/include -Ithird_party/minhook/src -isystem $(LJ)/src -DLUAJIT_DISABLE_JIT -MMD
 CXXFLAGS := -std=c++17 -O2 -Icore -fno-exceptions -fno-rtti -MMD
 LDFLAGS := -shared -static -static-libgcc -static-libstdc++ -s -Wl,--kill-at -Wl,--enable-stdcall-fixup
-LIBS := -luser32 -lgdi32
+LIBS := -luser32 -lgdi32 -lws2_32
 
 all: $(B)/winmm.dll
-$(B)/winmm.dll: $(O) $(OBJ)/winmm.def
-	$(CXX) $(LDFLAGS) -o $@ $(O) $(OBJ)/winmm.def $(LIBS)
+$(B)/winmm.dll: $(O) $(OBJ)/winmm.def $(LJLIB)
+	$(CXX) $(LDFLAGS) -o $@ $(O) $(OBJ)/winmm.def $(LJLIB) $(LIBS)
 $(OBJ)/winmm_exports.S $(OBJ)/winmm.def &: tools/gen_winmm.py core/winmm.names
 	@mkdir -p $(OBJ)
 	python3 $^ $(OBJ)/winmm_exports.S $(OBJ)/winmm.def
 $(OBJ)/winmm_exports.o: $(OBJ)/winmm_exports.S
 	$(CC) -c -o $@ $<
+$(LJLIB):
+	rm -rf $(LJ) && mkdir -p $(B) && cp -r $(LUAJIT_SRC) $(LJ) && chmod -R u+w $(LJ)
+	$(MAKE) -C $(LJ)/src libluajit.a HOST_CC="$(LUAJIT_HOST_CC)" CROSS=i686-w64-mingw32- TARGET_SYS=Windows BUILDMODE=static XCFLAGS="-DLUAJIT_DISABLE_JIT"
+$(filter $(OBJ)/host/%,$(O)): | $(LJLIB)
+$(OBJ)/sym.bin $(OBJ)/types.min.h &: tools/gen_sym.py $(KB)/names.tsv $(KB)/this.tsv $(KB)/types.h
+	@mkdir -p $(OBJ)
+	python3 tools/gen_sym.py $(KB) $(OBJ)
+$(OBJ)/host/embed.o: host/embed.S host/lua/api.lua $(OBJ)/sym.bin $(OBJ)/types.min.h
+	@mkdir -p $(dir $@)
+	$(CC) -c -I$(OBJ) -o $@ $<
 $(OBJ)/third_party/%.o: third_party/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -w -c -o $@ $<

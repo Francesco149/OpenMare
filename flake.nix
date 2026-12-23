@@ -59,6 +59,9 @@
             export MINGW_STRIP=i686-w64-mingw32-strip
             # headers for tools/trace_studio_native/viewer
             export IMGUI_SRC=${pkgs.imgui.src}
+            # loader/: LuaJIT's source; the tool that builds it runs here and must be 32-bit like its target
+            export LUAJIT_SRC=${pkgs.luajit.src}
+            export LUAJIT_HOST_CC=${pkgs.pkgsi686Linux.buildPackages.gcc}/bin/gcc
             export NLOHMANN_JSON_INC=${pkgs.nlohmann_json}/include
           '';
         };
