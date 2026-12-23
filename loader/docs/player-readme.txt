@@ -40,12 +40,8 @@ loader finds one, it stays off, tells you once, and the game starts with the oth
 - version.dll: take it out of the folder to play with OpenMare.
 - ddraw_Dll.dll is part of the game. If a mod has replaced it, restore the original
   (verify the game files, as above).
-- Another winmm.dll: only one of the two can be there. Keep a copy of the other one
-  before you unzip, and put it back if you remove this loader.
+- Another winmm.dll: keep a copy before you unzip; put it back if you remove this one.
 - ddraw.dll in a GOG install belongs to GOG. Leave it there.
-To try two at once anyway, write this into openmare\settings.ini:
-  [loader]
-  beside_others = on
 
 LINUX AND STEAM DECK (Proton)
 Put this into the game's launch options in Steam:
