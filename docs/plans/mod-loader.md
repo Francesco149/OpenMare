@@ -52,13 +52,14 @@ renderer comes later as a second listener on the same blits, checked against the
 | settings pages in the game's options screen, for mods too | `loader/ui/`, `findings/options-screen.md` | works |
 | more than 50 pictures a second | `loader/core/pace.c`, `findings/frame-rate.md` | works, 144 on Windows; not yet seen by a person |
 | hours of play | `loader/tests/soak.py` | found quirk 154 and a full table of types in the mod host, both mended; the long run goes on |
-| real pause, speeds, WASD, rotating autosaves | `mods/` | work; not tried: network games, pause under a film or letter |
+| real pause, speeds, WASD, rotating autosaves | `mods/` | work; in a network game they step back (`findings/network-with-loader.md`); not tried: pause under a film or letter |
 | zip, build on GitHub | `loader/tools/pack.py`, `.github/workflows/loader.yml` | works; nightly pre-releases wait for the variable `OPENMARE_NIGHTLY` |
 | the town scrolls by the pixel | `loader/display/scroll.c`, `findings/town-scrolling.md` | works under wine, both editions; the feel at 144 on a real screen is open |
 | any screen size, widescreen | `findings/screen-modes.md`, `loader/display/size.c` | works under wine at eight sizes |
 | the overview window, windows for mods | `mods/overview`, `mod.ui.window` | works |
 | 27 mistakes of the original as switches | `mods/fixes`, `findings/fixes.md` | proven one by one in staged situations |
-| fewer interruptions by news, the nine hidden statistics pages | `mods/letters`, `mods/statistics`, `findings/letters.md`, `findings/statistics-pages.md` | work, single games; not tried: network games |
+| fewer interruptions by news, the nine hidden statistics pages | `mods/letters`, `mods/statistics`, `findings/letters.md`, `findings/statistics-pages.md` | work, single and network games (`findings/network-with-loader.md`) |
+| network games | `findings/network-with-loader.md`, `loader/tests/network.py` | the same world on both computers, two copies on one machine under wine: with and without the loader, different settings, GOG with Steam's code, saves loaded again; not tried: two real machines, Windows |
 | the recorded games with the loader inside | rhost `--attach` | running |
 | another mod in the folder, a patched exe | `loader/core/others.c` | the loader stays off and says why; tried with stand-ins, not with the real rivals |
 | GPU renderer | `plans/gpu-renderer.md`, `findings/sgl-census.md`, prototype `loader/display/mirror/` | at the original's size in the loader (`[display] renderer`, off): equal in every frame compared, on the owner's card too; next: no pause when it begins, sharp text, zoom |

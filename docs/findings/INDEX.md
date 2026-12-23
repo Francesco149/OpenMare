@@ -50,6 +50,7 @@ Elsewhere: the project's state is in [`../STATUS.md`](../STATUS.md), how the por
 | [weather-season.md](weather-season.md) | Harbour ice, port closure, town rotation, storms, the weather generator (quirks #74..#76) |
 | [engine-actions.md](engine-actions.md) | Operations: the 0x14-byte record, submit / drain / dispatch, code ranges, the trade handlers |
 | [multiplayer.md](multiplayer.md) | Network transport, two sessions on one machine, hot seat, player offers, company shares and their dividend |
+| [network-with-loader.md](network-with-loader.md) | Network games with the mod loader: how to set two up on one machine, what differs between two computers' saves, the game's own out-of-step check |
 
 ## Files and formats
 
