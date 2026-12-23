@@ -50,6 +50,7 @@ extern DWORD om_thread;                                 /* the game's thread */
 /* ---- the big parts, each started once after the core, before WinMain ---- */
 void om_display_init(void);                             /* display/ */
 void om_host_init(void);                                /* host/ */
+void om_ui_init(void);                                  /* ui/: settings in the game's options screen, interface in ui/ui.h */
 
 #define AT(t, va) (*(t *)(uintptr_t)(va))               /* a variable of the game */
 

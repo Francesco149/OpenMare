@@ -24,6 +24,7 @@ static void begin(const char *how)
     }
     om_frame_init();
     om_display_init();
+    om_ui_init();
     om_host_init();
 }
 
