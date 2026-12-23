@@ -15,7 +15,8 @@ O    := $(SRC:%.c=$(OBJ)/%.o) $(SRCX:%.cpp=$(OBJ)/%.o) $(MH:%.c=$(OBJ)/%.o) $(OB
 WARN := -Wall -Wextra -Werror
 CFLAGS := -std=gnu11 -O2 -Icore -Ithird_party/minhook/include -Ithird_party/minhook/src -isystem $(LJ)/src -DLUAJIT_DISABLE_JIT -MMD
 CXXFLAGS := -std=c++17 -O2 -Icore -fno-exceptions -fno-rtti -MMD
-LDFLAGS := -shared -static -static-libgcc -static-libstdc++ -s -Wl,--kill-at -Wl,--enable-stdcall-fixup
+# no time stamp: the same commit gives the same bytes; the map says what of the toolchain's libraries is inside (tools/pack.py)
+LDFLAGS = -shared -static -static-libgcc -static-libstdc++ -s -Wl,--kill-at -Wl,--enable-stdcall-fixup -Wl,--no-insert-timestamp -Wl,-Map,$(B)/winmm.map
 LIBS := -luser32 -lgdi32 -lws2_32
 
 all: $(B)/winmm.dll
