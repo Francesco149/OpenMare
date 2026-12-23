@@ -13,6 +13,7 @@ Elsewhere: the project's state is in [`../STATUS.md`](../STATUS.md), how the por
 |---|---|
 | [winmain-and-bootstrap.md](winmain-and-bootstrap.md) | Entry chain, InitInstance, frame limiter, the screen list and one frame, C2DAnimation, title screen, texture cache, Miles setup |
 | [main-menu.md](main-menu.md) | Title screen: draw, hit-test mask, 500 ms gold fade, click dispatch, network menu, view classes and vtable slots, the frame loop |
+| [options-screen.md](options-screen.md) | Options screen: always 800x600, its children and their offsets, fonts and places, what runs when it opens, OK, Cancel, Esc |
 | [subscreen-newgame.md](subscreen-newgame.md) | New-game "Game settings" screen: controller, backdrops, text layout |
 | [input-trace.md](input-trace.md) | Input path: message map, mouse globals, renderer window hooks, the IME-window trap |
 | [ingame-ui-frame.md](ingame-ui-frame.md) | In-game HUD: INI layout, chrome, panel widgets, tool buttons, CAnimButton, top-bar texts |

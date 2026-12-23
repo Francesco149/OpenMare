@@ -183,6 +183,7 @@ va	kind	name	module	type	doc
 40e170	func	ui_credits_on_frame	ui_credits		On frame (virtual slot +0x12c)
 40e2d0	func	ui_credits_on_mouse	ui_credits		Mouse event on the view (1 = press, -2 / 0 = release, 2 = leave) (virtual slot +0x18)
 40e330	func	ui_credits_free_line	ui_credits		Destroys one credits text line ?
+40eb50	func	draw_text_shadowed	ui_credits		Draws a text with the current font and mode, and its half-transparent black shadow 2 pixels to the lower right.
 40eb90	func	static_init_ui_credits	ui_credits		Static initialiser of a source file: sets the shared locale guard and registers an empty exit handler.
 40ebb0	func	ui_credits_delete	ui_credits		Scalar deleting destructor (virtual slot +0x0)
 40ebf0	func	ui_crew_transfer_init_ios	ui_crew_transfer		Static initialiser of the C++ stream library in this source file.
@@ -790,6 +791,7 @@ va	kind	name	module	type	doc
 464b40	func	ui_viper_button_b_dtor	app_main		Destructor
 464b90	func	ui_viper_button_b_reset	app_main		Resets the button variant (virtual slot +0x118).
 464c80	func	ui_viper_button_b_draw	app_main		Draws the button variant with its own text colours (virtual slot +0x9c).
+464f30	func	ui_viper_button_b_copy	app_main		Copies a text button, with the offset of its text in the state under the mouse.
 464f60	func	ui_viper_button_class_name	app_main		Returns the class name (virtual slot +0x4).
 464fb0	func	ui_event_window_init_ios	ui_event_window		Static initialiser of the C++ stream library in this source file.
 464fd0	func	ui_event_window_exit_ios	ui_event_window		Runs at exit: the counterpart of the static initialiser.
@@ -2123,9 +2125,11 @@ va	kind	name	module	type	doc
 4d02a0	func	ui_viper_slider_draw	ui_viper_slider		Draws the view (virtual slot +0x9c)
 4d0b10	func	ui_viper_slider_press	ui_viper_slider		Puts the view into the pressed state (virtual slot +0xa4)
 4d0b20	func	ui_viper_slider_release	ui_viper_slider		Ends the pressed state (virtual slot +0xa8)
+4d0b50	func	ui_viper_slider_set_max	ui_viper_slider		Sets the upper end of the range of a slider.
+4d0b60	func	ui_viper_slider_set_min	ui_viper_slider		Sets the lower end of the range of a slider.
 4d0bd0	func	ui_viper_slider_set_value	ui_viper_slider		Sets the value of a slider within its range.
 4d0cb0	func	ui_viper_slider_move_to	ui_viper_slider		Moves the knob to a position and derives the value ?
-4d0e40	func	ui_viper_slider_init_steps	ui_viper_slider		Computes knob range and step width ?
+4d0e40	func	ui_viper_slider_get_value	ui_viper_slider		Returns the value that belongs to the place of the knob, rounded.
 4d0f50	func	static_init_ui_viper_slider	ui_viper_slider		Static initialiser of a source file: sets the shared locale guard and registers an empty exit handler.
 4d0f70	func	ui_viper_slider_class_name	ui_viper_slider		Returns the class name (virtual slot +0x4)
 4d0fa0	func	ui_viper_slider_delete	ui_viper_slider		Scalar deleting destructor (virtual slot +0x0)
