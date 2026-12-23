@@ -83,7 +83,9 @@ va	kind	name	module	type	doc
 408b10	func	ui_scroll_button_delete	ui_autotrade_window		Vector or scalar deleting destructor (virtual slot +0x0).
 408b70	func	ui_viper_button_delete	ui_autotrade_window		Vector or scalar deleting destructor (virtual slot +0x0).
 408bd0	func	ui_autotrade_tick	ui_autotrade_window		Per-frame update (virtual slot +0xf4)
-408e10	func	dlg_letter_ctor	ui_autotrade_window		Constructor
+408e10	func	dlg_beta_registration_ctor	ui_autotrade_window		Constructor of the beta registration dialog of the Patrizier II add-on (resource 144); nothing calls it.
+408e90	func	dlg_beta_registration_do_data_exchange	ui_autotrade_window		Binds the user key field and the mail link of the beta registration dialog.
+408f50	func	dlg_beta_registration_dtor	ui_autotrade_window		Destructor of the beta registration dialog.
 408ff0	func	ui_letter_settings_init_ios	ui_letter_settings		Static initialiser of the C++ stream library in this source file.
 409010	func	ui_letter_settings_exit_ios	ui_letter_settings		Runs at exit: the counterpart of the static initialiser.
 409020	func	ui_letter_settings_init_wios	ui_letter_settings		Static initialiser of the wide C++ streams in this source file.
@@ -219,7 +221,7 @@ va	kind	name	module	type	doc
 4185c0	func	debug_wnd_page_sched	debug_window		Debug page: scheduler event queue and free slots.
 418990	func	debug_wnd_page_ship_positions	debug_window		Debug page: position and state of ships.
 419280	func	debug_wnd_page_reputation	debug_window		Debug page: reputation of a merchant per town.
-4198f0	func	debug_wnd_page_rng_history	debug_window		Debug page: town values with their current state ?
+4198f0	func	debug_wnd_page_shortages	debug_window		Debug page 'Mangelwaren': the goods a town is short of, now and as the player knows them ?
 419eb0	func	debug_wnd_page_taxes	debug_window		Debug page: trade, poll and special taxes per town.
 41a2a0	func	debug_wnd_open_dlg_a	debug_window		Opens debug dialog A for the selected town and merchant.
 41a410	func	debug_wnd_open_dlg_start_town	debug_window		Opens the ship or town choice dialog from the debug window ?
@@ -469,12 +471,12 @@ va	kind	name	module	type	doc
 436ad0	func	ui_menu_ctor	ui_menu_screens		Constructor
 436ed0	func	ui_menu_dtor	ui_menu_screens		Destructor
 437290	func	ui_menu_load	ui_menu_screens		Reads the layout from an ini section (virtual slot +0x8)
-4381e0	func	ui_menu_open_page	ui_menu_screens		Opens a page of the main menu from outside, for example from the command line.
+4381e0	func	ui_menu_open_page	ui_menu_screens		Opens a page of the network menu from outside, for example from the command line.
 438360	func	ui_menu_draw	ui_menu_screens		Draws the view (virtual slot +0x9c)
 438680	func	ui_menu_on_frame	ui_menu_screens		On frame (virtual slot +0x12c)
 438b40	func	ui_menu_on_key_down	ui_menu_screens		Key pressed while the view has the input (virtual slot +0x1c)
-438ea0	func	ui_menu_layout_items	ui_menu_screens		Creates the item buttons of the current menu page ?
-4392e0	func	ui_menu_enter_page	ui_menu_screens		Switches the main menu to a page and shows its widgets ?
+438ea0	func	ui_menu_layout_items	ui_menu_screens		Creates the item buttons of the current page of the network menu ?
+4392e0	func	ui_menu_enter_page	ui_menu_screens		Switches the network menu to a page and shows its widgets ?
 439680	func	ui_menu_fill_sessions	ui_menu_screens		Fills the list of network games ?
 4398b0	func	ui_menu_draw_game_info	ui_menu_screens		Draws the settings of a network game or save ?
 439b20	func	ui_menu_draw_player_slots	ui_menu_screens		Draws the player list with addresses of the network page ?
@@ -487,7 +489,7 @@ va	kind	name	module	type	doc
 43c450	func	ui_menu_start_network_game	ui_menu_screens		Creates the game windows and starts a network game.
 43c5f0	func	ui_menu_tick_lobby	ui_menu_screens		Handles the lobby page of a network game ?
 43cdd0	func	ui_menu_draw_lobby	ui_menu_screens		Draws the lobby page of a network game ?
-43d030	func	ui_menu_tick_items	ui_menu_screens		Drives the eight items of the main menu: hover, selection, fades, and the change to the chosen screen.
+43d030	func	ui_menu_tick_items	ui_menu_screens		Drives the eight items of the network menu: hover, selection, fades, and the change to the chosen screen.
 43edb0	func	ui_menu_poll_pair_switch	ui_menu_screens		Swaps the two buttons of an option pair when one is clicked and remembers which is active.
 43fa80	func	ui_menu_tick	ui_menu_screens		Per-frame update (virtual slot +0xf4)
 43fba0	func	ui_menu_leave_page	ui_menu_screens		Removes the widgets of the current menu page.
@@ -1982,7 +1984,7 @@ va	kind	name	module	type	doc
 4c74c0	func	ui_viper_button_draw	ui_viper_button		Draws the animation of the state and the button text (virtual slot +0x9c).
 4c7780	func	ui_viper_button_set_text	ui_viper_button		Sets the button text; a toggle without a second text uses it for both states.
 4c77d0	func	ui_viper_button_load_text	ui_viper_button		Sets the button text from a string number ?
-4c78b0	func	ui_viper_button_poll	ui_viper_button		Returns whether the button fired since the last call; a held repeat button fires again at growing speed.
+4c78b0	func	ui_viper_button_poll	ui_viper_button		Returns whether the button fired since the last call; a held repeat button fires again after a first delay (+0xe0), then at a constant interval (+0xdc).
 4c7940	func	ui_viper_button_get_checked	ui_viper_button		Returns the checked state of a toggle button (virtual slot +0x120).
 4c7970	func	ui_viper_button_set_checked	ui_viper_button		Sets the checked state of a toggle button and returns the old one (virtual slot +0x124).
 4c79d0	func	ui_viper_button_get_text_ptr	ui_viper_button		Returns the address of the second text (virtual slot +0x128).
@@ -2277,28 +2279,28 @@ va	kind	name	module	type	doc
 4de790	func	sched_run_ai_ship_order	sched_events_town		Lets an AI merchant who is short of ships order one (type 43).
 4dea20	func	sched_rescale_ai_build	sched_events_town		Recomputes the period of the AI building record from the size of the human businesses and the population.
 4deba0	func	sched_run_ai_build	sched_events_town		Lets an AI merchant build businesses (type 44).
-4dfc94	func	sched_run_merchant_turn	sched_events_siege		Runs the periodic turn of a merchant (type 4).
-4dfd44	func	sched_run_siege	sched_events_siege		Runs one step of a town's trouble with a prince or enemy ships (type 30).
-4e0334	func	sched_run_siege_start	sched_events_siege		Picks the town and the cause of a new siege (type 31).
-4e09d4	func	sched_run_hanse_measure	sched_events_siege		Runs a boycott, a blockade or a fleet against pirates decided by the Hanse (types 35, 36, 52).
-4e1b84	func	sched_run_demolish_at	sched_events_siege		Tears down the building on a tile step by step (type 37).
-4e1e54	func	sched_run_demolish_own	sched_events_siege		Tears down a building by its index for its owner step by step (type 38).
-4e2144	func	sched_run_yard_experience	sched_events_siege		Raises the experience of the shipyards from their weekly work (type 6).
-4e23a4	func	sched_run_feast	sched_events_siege		Holds a merchant's celebration in a town (type 7).
-4e2634	func	sched_run_pirates	sched_events_siege		Spawns pirates and pirate captains (type 8).
-4e2824	func	sched_run_harvest	sched_events_siege		Runs the steps of an unusual harvest in a town (type 9). ?
-4e2bc4	func	sched_run_ai_bid	sched_events_siege		Lets an AI merchant bid for its auction lot (type 45).
-4e2cd4	func	sched_run_auction	sched_events_siege		Runs one step of a ship or building auction (types 10 and 54).
-4e37f4	func	sched_run_ai_offer	sched_events_siege		Repeats a rich AI merchant's order in the towns of a mask (type 11).
-4e38b4	func	sched_run_land_transport	sched_events_siege		Runs the stages of a transport of one good between two offices of a merchant (type 12). ?
-4e3f44	func	sched_spawn_summer_storm	sched_events_siege		Spawns summer storms; runs every third day from April to November.
-4e43e4	func	sched_spawn_winter_storm	sched_events_siege		Spawns winter storms; runs every third day in winter.
-4e45c4	func	sched_freeze_step	sched_events_siege		Updates the harbour ice of every town in winter.
-4e4984	func	sched_run_season	sched_events_siege		Runs the daily weather and season step (type 13).
+4dfc94	func	sched_run_merchant_turn	sched_events_offence		Runs the periodic turn of a merchant (type 4).
+4dfd44	func	sched_run_town_offence	sched_events_offence		Runs one stage of a foreign town's offence against the League: pirates against Hanseatic ships, a boycott or an export tax (type 30).
+4e0334	func	sched_run_town_offence_start	sched_events_offence		Picks a foreign town and the offence it commits against the League (type 31).
+4e09d4	func	sched_run_hanse_measure	sched_events_offence		Runs a boycott, a blockade or a fleet against pirates decided by the Hanse (types 35, 36, 52).
+4e1b84	func	sched_run_tower_fire	sched_events_offence		A tower burns in a siege: tears down what stands on the tile step by step (type 37).
+4e1e54	func	sched_run_siege_fire	sched_events_offence		A building burns in a siege: tears it down by its index step by step (type 38).
+4e2144	func	sched_run_yard_experience	sched_events_offence		Raises the experience of the shipyards from their weekly work (type 6).
+4e23a4	func	sched_run_feast	sched_events_offence		Holds a merchant's celebration in a town (type 7).
+4e2634	func	sched_run_pirates	sched_events_offence		Spawns pirates and pirate captains (type 8).
+4e2824	func	sched_run_harvest	sched_events_offence		Runs the steps of an unusual harvest in a town (type 9). ?
+4e2bc4	func	sched_run_auto_bid	sched_events_offence		Bids on an auction lot for a merchant up to the limit he set (type 45).
+4e2cd4	func	sched_run_auction	sched_events_offence		Runs one step of a ship or building auction (types 10 and 54).
+4e37f4	func	sched_run_new_ship	sched_events_offence		Orders the same ship again in the towns of a mask, as long as the merchant is rich and the count lasts (type 11).
+4e38b4	func	sched_run_land_transport	sched_events_offence		Runs the stages of a transport of one good between two offices of a merchant (type 12). ?
+4e3f44	func	sched_spawn_summer_storm	sched_events_offence		Spawns summer storms; runs every third day from April to November.
+4e43e4	func	sched_spawn_winter_storm	sched_events_offence		Spawns winter storms; runs every third day in winter.
+4e45c4	func	sched_freeze_step	sched_events_offence		Updates the harbour ice of every town in winter.
+4e4984	func	sched_run_season	sched_events_offence		Runs the daily weather and season step (type 13).
 4e4a44	func	sched_run_game_goal	sched_events_merchant		Checks whether the game's time limit or victory goal is reached (type 14).
 4e5664	func	sched_run_raid	sched_events_merchant		Settles a hired raid on a rival's office (type 15).
 4e5b84	func	sched_run_trial	sched_events_merchant		Runs a trial against a merchant (type 5).
-4e63e4	func	sched_run_delivery	sched_events_merchant		Checks a ship's delivery job and pays for it (type 16).
+4e63e4	func	sched_run_traveller	sched_events_merchant		Settles a traveller's passage when the ship arrives: pays, less if late (type 16).
 4e6744	func	sched_run_contract	sched_events_merchant		Settles a town hall contract at its deadline, then feeds the goods into the market (type 17).
 4e6a54	func	sched_run_expedition	sched_events_merchant		Runs an expedition convoy until it returns (type 18).
 4e7a14	func	sched_run_agreement	sched_events_merchant		Watches a pending agreement between two merchants (type 19).
@@ -2306,7 +2308,7 @@ va	kind	name	module	type	doc
 4e7c74	func	sched_run_wedding	sched_events_merchant		Marries a merchant and settles the dowry (type 21).
 4e8234	func	sched_run_broker	sched_events_merchant		Lets the marriage broker look for candidates (type 22).
 4e8684	func	sched_run_bride_letter	sched_events_merchant		Sends the letter that describes a marriage candidate (type 23); takes the payload, not the record.
-4e8804	func	sched_run_wealth_tax	sched_events_merchant		Charges a merchant a tax on the growth of his company value on four fixed days a year (type 24).
+4e8804	func	sched_run_share_dividend	sched_events_merchant		Pays the dividend of a company share to its holder on four fixed days a year (type 24).
 4e8ca4	func	sched_roll_loan_offer	sched_events_merchant		Rolls one offer or applicant of a money lender.
 4e8e24	func	sched_run_loan_offers	sched_events_merchant		Refills the loan offers of the money lenders (type 25).
 4e9094	func	sched_run_plague	sched_events_merchant		Runs one step of a plague in a town (type 28).
@@ -2323,13 +2325,13 @@ va	kind	name	module	type	doc
 4ec694	func	sched_find_held_mission	sched_events_merchant		Returns the index of the Alderman mission a merchant holds, or 0xffff.
 4ec704	func	sched_route_mission_goods	sched_events_merchant		Lists what the player's overland route mission needs in all and still needs. ?
 4ec864	func	sched_pirate_defeated	sched_events_merchant		Credits a beaten pirate ship to the pirate hunt mission for it.
-4ec934	func	sched_run_goods_gift	sched_events_merchant		Moves up to three pledged goods from a merchant's office to its town (type 51). ?
-4ecb14	func	sched_run_mayor_building	sched_events_merchant		Hands a town building to the mayor or has it built (type 56). ?
-4ecdf4	func	sched_run_founded_town	sched_events_merchant		Builds up a newly founded town (type 57).
+4ec934	func	sched_run_burglary	sched_events_merchant		A burglary: takes up to three goods out of a merchant's office into the town and writes him (type 51).
+4ecb14	func	sched_run_monument	sched_events_merchant		Gives the town's monument (building type 45) to the mayor, or has it built (type 56). ?
+4ecdf4	func	sched_run_wall_extension	sched_events_merchant		Extends the wall of a town without a council, a founded town, when it needs it (type 57).
 4ecf64	func	mission_script_run	mission_script		Interprets the byte code of a mission script (scheduler type 27).
 4f3264	func	season_update_storm_flags	sched_chain		Marks the towns that have a storm nearby. ?
 4f3354	func	season_rotate_town	sched_chain		Moves the special weather flag to another town; runs every fourth day.
-4f34a4	func	season_thaw_step	sched_chain		Resets the harbour ice of the towns outside winter.
+4f34a4	func	season_thaw_step	sched_chain		Changes the harbour ice state of every town, but only on 1 March, 1 May and 1 October; the freeze step does the reset.
 4f3564	func	sched_remove_mission_script	sched_chain		Removes the mission script record with the given number.
 4f3690	func	mission_op_stub	sched_chain		Four-byte helper of the mission script; retail's broker tests its address, never its result.
 4f36e0	func	merchant_add_notoriety	sched_chain		Adds to a merchant's notoriety (+0x16) with saturation at the 16-bit limits.
@@ -2456,7 +2458,7 @@ va	kind	name	module	type	doc
 500690	func	office_weekly_output	office		Fills a table with an office's weekly production in trade units.
 5006f0	func	office_weekly	office		Moves an office's account figures of this week to last week.
 5007a0	func	office_add_cargo	office		Adds goods to an office at a merged average price.
-500820	func	office_daily_wages	office		Books an office's daily wages for its merchant. ?
+500820	func	office_daily_property_tax	office		Books one day's property tax of an office in its merchant's statistics and the office's weekly total; no gold moves here.
 500a70	func	office_cover_from_ships	office		Takes missing goods for an office from its owner's ships in the town.
 500bb0	func	office_prices_per_unit	office		Fills a table with an office's average purchase prices per trade unit.
 500c30	func	office_overfull_loss	office		Handles the loss of goods when an office is filled beyond its limit. ?
@@ -2490,20 +2492,20 @@ va	kind	name	module	type	doc
 504970	func	ships_scatter_captains	ships		Reviews the ship container against the towns in the ten-day step. ?
 504ac0	func	ships_check_action	ships		Tells whether an action on a ship or convoy is possible, one case per action (case 2 = improve).
 5051e0	func	storm_create	ships		Creates a storm entity at a place for a number of ticks.
-505290	func	storm_avoid	ships		Steers a storm away from land. ?
-5053c0	func	ships_storm_tick	ships		Moves the storms and removes the expired ones; runs every eighth tick.
+505290	func	storm_avoid	ships		Plans the detour of a ship with a captain around a storm.
+5053c0	func	ships_storm_tick	ships		Damages the ships caught in storms, sends captains around them and ages the storms, which never move; runs every eighth tick.
 505b60	func	ship_leave_sea	ships		Takes a ship at sea out of the sea list and closes its view entry. ?
 505c30	func	convoy_wreck_to_sea	ships		Puts a ship back into the sea list from a wrecked convoy.
 505c90	func	pirate_cruise	ships		Lets a pirate convoy cruise, choose a target or sail home; returns 1 when it went home.
 506290	func	ships_random_seed	ships		Returns a pseudo random number from the ship container's state. ?
 5062f0	func	convoy_wrap	ships		Puts a single ship into a new convoy.
-5063c0	func	ships_spawn_town_escort	ships		Creates the ships and convoy that a siege event sends. ?
+5063c0	func	ships_spawn_town_pirate	ships		Creates the hostile pirate ship (with a convoy for one in three kinds) that a town's offence sets on Hanseatic shipping ?
 5066f0	func	ships_detach_fleet_ship	ships		Tells a pirate fleet that one of its ships is gone.
 506720	func	ships_tick	ships		Runs the whole step of all ships and convoys for one tick.
 507d60	func	ships_alloc	ships		Allocates a ship record for an owner in a town.
 507fb0	func	ships_free	ships		Destroys a ship and unlinks it from every list.
 5083b0	func	yard_finish_builds	ships		Launches the new ships a town's shipyard has finished. ?
-508660	func	yard_repair_order	ships		Takes a repair order for a ship or convoy.
+508660	func	yard_repair_order	ships		Takes a yard order (repair or upgrade, op 0x0c) for a ship or convoy.
 508aa0	func	yard_daily_work	ships		Does the daily repair work on the ships in a town's shipyard.
 509030	func	ships_route_rename	ships		Moves all ships from one trade route stop to another.
 5090e0	func	ship_launch	ships		Lets a ship leave its port and enter the sea list.
@@ -2592,7 +2594,7 @@ va	kind	name	module	type	doc
 512ae0	func	names_surname	names		Returns a surname from the pools.
 512b20	func	names_ship	names		Returns a ship name from the pools.
 512d40	func	names_make_tavern	names		Generates a tavern name. ?
-5131b0	func	names_extra_read	names		Reads the extra names of taverns and the like from a save. ?
+5131b0	func	names_extra_read	names		Matches a ship name read from a save with its name number (MISSAV files).
 513700	func	names_init_string	names		Static initialiser of the C++ string helper object of this source file.
 513720	func	pirate_fleet_init	pirate_nest		Sets the defaults of a pirate fleet controller.
 513760	func	pirate_fleet_free	pirate_nest		Frees the map and lists of a pirate fleet controller.
@@ -2692,7 +2694,7 @@ va	kind	name	module	type	doc
 51c0e0	func	town_limit_immigration	town		Computes how many beggars may come to the town each day from its buildings and walls.
 51c360	func	town_dismiss_workers	town		Takes a number of workers away from the businesses of the town ?
 51c650	func	town_update_classes	town		Moves citizens between the population classes by their satisfaction ?
-51c830	func	town_update_siege_effects	town		Applies the daily effects of a siege or plague on the town ?
+51c830	func	town_update_mood	town		Daily mood update of the rich, wealthy and poor of a town from goods, buildings, troops, church and tax; siege and plague are two of its terms.
 51cbe0	func	town_fill_jobs	town		Lets beggars take the free jobs in the town's businesses.
 51cd80	func	town_count_jobs	town		Counts the workers of the town's facilities and offices ?
 51ce80	func	town_bank_loan_check	town		Returns the amount of a loan offer to the player, or a negative code for the reason of a refusal.
@@ -2743,7 +2745,7 @@ va	kind	name	module	type	doc
 5240a0	func	town_add_gate	town_buildings		Adds a gate piece to the wall list of a new town ?
 524140	func	town_add_wall_piece	town_buildings		Adds a wall piece at a map position in a new town ?
 5241e0	func	town_wall_mask	town_buildings		Allocates a map of the places where a wall building or tower may stand ?
-5244f0	func	town_build_well_or_road	town_buildings		Places a building chosen by the engine for a merchant or the town ?
+5244f0	func	town_build_well_or_road	town_buildings		Places a building the engine chooses the site of, for a merchant or the town; also the player's build street and build well.
 524780	func	town_building_info	town_buildings		Fills the information record of the building the player points at ?
 524920	func	town_random_building_damage	town_buildings		Turns a building of the town chain into another state during the daily routine ?
 524b70	func	town_tower_change	town_buildings		Counts a defence tower of the town in or out ?
@@ -2937,7 +2939,7 @@ va	kind	name	module	type	doc
 5352b0	func	presence_fill_snapshots	merchant_known_towns		Fills the 16 daily snapshots of all towns with their present state flags.
 535300	func	presence_town_flags	merchant_known_towns		Returns the state flags of a town as the player knows them, by the age of his news.
 5353c0	func	presence_news_age	merchant_known_towns		Returns the age of the player's news about a town, 15 at most.
-535400	func	presence_mark	merchant_known_towns		Records the presence of a merchant in a town ?
+535400	func	presence_mark	merchant_known_towns		A merchant is in a town: sets the age of his news about it to 0, then shortens the age of his news from the other towns by distance.
 535450	func	presence_daily	merchant_known_towns		Daily step of the presence tracker: ages the news and refreshes the towns with ships or offices.
 535630	func	presence_decay_town	merchant_known_towns		Lowers the age of a slot's news by the distance of the towns.
 5356e0	func	op_handlers_init_ios	op_handlers		Static initialiser of the C++ stream library in this source file.
@@ -2981,7 +2983,7 @@ va	kind	name	module	type	doc
 53a810	func	op_merchant_move_home	op_handlers		Handler of OP_MERCHANT_MOVE_HOME: moves a merchant's home to another town and gives up his mayor's office.
 53aa10	func	op_diet_vote	op_handlers		Handler of OP_DIET_VOTE: casts a human merchant's vote at the Hanseatic Diet for one of the candidates ?
 53ac50	func	op_councillor_bribe	op_handlers		Handler of OP_COUNCILLOR_BRIBE: bribes one of the four councillors of a town.
-53ad10	func	op_councillor_bribe_refused	op_handlers		Handler of OP_COUNCILLOR_BRIBE_REFUSED: marks a councillor as no longer open to a merchant and applies the penalty ?
+53ad10	func	op_councillor_bribe_refused	op_handlers		Handler of OP_COUNCILLOR_BRIBE_REFUSED: applies the penalty and writes trader 1, not 0xff, into the councillor's seat (a retail bug).
 53ad90	func	op_town_set_watch_ship	op_handlers		Handler of OP_TOWN_SET_WATCH_SHIP: puts a docked single ship into the town's one-ship slot (status 8) and releases the ship that was there ?
 53af30	func	op_town_coffers_transfer	op_handlers		Handler of OP_TOWN_COFFERS_TRANSFER: moves gold between a merchant and the town coffers.
 53b010	func	op_council_motion	op_handlers		Handler of OP_COUNCIL_MOTION: puts a motion before the town council, or carries it out at once in a town without a council.
@@ -3009,7 +3011,7 @@ va	kind	name	module	type	doc
 53d6d0	func	op_arms_trade	op_handlers		Handler of OP_ARMS_TRADE: trades ship weapons or cutlasses between an office and the town.
 53d990	func	op_manager_hire	op_handlers		Handler of OP_MANAGER_HIRE: hires (0) or dismisses (1) the administrator of an office.
 53da30	func	op_agreement_add	op_handlers		Handler of OP_AGREEMENT_ADD: adds an agreement between two merchants to the game world's list ?
-53da90	func	op_feast_schedule	op_handlers		Handler of OP_FEAST_SCHEDULE: creates a type 21 scheduler record at a future tick and informs the merchant ?
+53da90	func	op_wedding_schedule	op_handlers		Handler of OP_WEDDING_SCHEDULE: creates the wedding record (type 21) at a future tick and informs the merchant ?
 53dbf0	func	op_merchant_pay_schedule_7	op_handlers		Handler of OP_MERCHANT_PAY_SCHEDULE_7: charges a merchant and creates a type 7 scheduler record for him and a town.
 53ddf0	func	op_manager_set_skill	op_handlers		Handler of OP_MANAGER_SET_SKILL: sets the trade skill of an office's administrator, renews his wage and tells the merchant.
 53df00	func	op_route_activate	op_handlers		Handler of OP_ROUTE_ACTIVATE: starts or stops the automatic route of a ship or of the convoy it belongs to.
@@ -5383,7 +5385,7 @@ va	kind	name	module	type	doc
 5de1e0	func	ui_market_hall_draw_production	ui_market_hall		Page 1: weekly production of the town and the traders.
 5de4f0	func	ui_market_hall_draw_consumption	ui_market_hall		Page 2: weekly consumption of citizens and businesses.
 5de810	func	ui_market_hall_tick_stock	ui_market_hall		Refreshes stock and prices of the 20 goods.
-5de960	func	ui_market_hall_tick_production	ui_market_hall		Refreshes the production figures (daily figures x 7).
+5de960	func	ui_market_hall_tick_production	ui_market_hall		Refreshes the production page: the traders' column is weekly, the town's column stays daily (a retail bug).
 5deb70	func	ui_market_hall_tick_consumption	ui_market_hall		Refreshes the consumption figures (daily figures x 7).
 5ded70	func	ui_market_hall_delete	ui_market_hall		Scalar deleting destructor (virtual slot +0x0)
 5ded90	func	ui_mint_ctor	ui_market_hall		Constructor

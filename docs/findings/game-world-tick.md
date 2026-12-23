@@ -42,7 +42,7 @@ objects. Full layouts: `kb/types.h` (`game_world_t`, `session_t`).
 | `+0x8d4` / `+0x8d8` | milliseconds per tick, normal / fast forward |
 | `+0x914` | 1 while the world simulates |
 | `+0x924` (`0x6dfc14`) | merchant of the local player |
-| `+0x928` | skip-a-day request |
+| `+0x928` | 1 = hot-seat day mode: one operation advances a whole day |
 | `+0x92c` (`0x6dfc1c`) | speed mode: 0 normal, 1 fast forward, 2 sea battle in view |
 | `+0x938` | time up to which ticks have been issued (ms) |
 | `+0x93c` | a world-advance operation is in flight |
@@ -148,11 +148,11 @@ In this order:
 ### `game_world_daily_economy@0x5315c0`: offices and town accounts
 
 1. On the 1st of the month, `town_monthly_update@0x52a020` for every town.
-2. For every town, walk its office chain (`town+0x784`, then `office+0x2ca`): `office_daily_wages@0x500820` for each
+2. For every town, walk its office chain (`town+0x784`, then `office+0x2ca`): `office_daily_property_tax@0x500820` for each
    office, and at the start of a week `office_weekly@0x5006f0`.
 3. At the start of a week, book the town's head tax (see Formulas) with `town_ledger_add@0x529f90(amount, 1)`.
 
-- **`office_daily_wages`**: `c = town.u16[+0x2c6] * (office.building_count + office.house_count + 1)`. `c` is added to
+- **`office_daily_property_tax`** (property tax, quirk #96; no gold moves here): `c = town.u16[+0x2c6] * (office.building_count + office.house_count + 1)`. `c` is added to
   the owner's `merchant+0x4a4` and `+0x4a8` and to `office+0x438`; `town.u16[+0x2c6] * house_count` is added to
   `merchant+0x4d4`.
 - **`office_weekly`**: copies each this-week slot into its last-week twin (`office +0x418/0x41c`, `0x420/0x424`,
@@ -178,7 +178,7 @@ records, `+0x20..+0x23` "changed" flags.
 - **Merchant record**, `0x2310` bytes per merchant with `ai_flags & 4 == 0`: three rings of 112-byte entries (32 daily,
   24 weekly, 24 monthly) and a list of yearly ones. `0x54ce20` captures a day (`0x54c520`): company value, cash, the
   merchant's money accumulators (zeroed after copying), office production and its value, office, ship and manager
-  counts, reputation and the Hanse score. All float operations spill to m32 (quirk #109).
+  counts, reputation and the Hanse score. All float operations spill to m32.
 
 ### `presence_daily@0x535450`: news travels
 
@@ -282,35 +282,35 @@ handler; handlers that insert records do the same around `sched_add`. Freeing a 
 | 13 | `0x4e4984` | daily weather and season (`+0x100`), [weather-season.md](weather-season.md) |
 | 14 | `0x4e4a44` | game goal check |
 | 15 | `0x4e5664` | raid on an office (once) |
-| 16 | `0x4e63e4` | a ship's delivery job |
+| 16 | `0x4e63e4` | a traveller's passage |
 | 17 | `0x4e6744` | town-hall contract |
 | 18 | `0x4e6a54` | expedition |
 | 19 | `0x4e7a14` | pending agreement between merchants |
 | 20 | `0x4e7bb4` | reminder (kept only while `session+0x928` is set) |
 | 21, 22, 23 | `0x4e7c74`, `0x4e8234`, `0x4e8684` | wedding, marriage broker, candidate letter (23 gets the payload) |
-| 24 | `0x4e8804` | wealth tax |
+| 24 | `0x4e8804` | dividend of a company share |
 | 25 | `0x4e8e24` | loan offers |
 | 26 | `0x4f6c10` | refill town sailors, for every merchant (`(due + 64) & ~15`) |
 | 27 | `0x4ecf64` | mission script |
 | 28, 29 | `0x4e9094`, `0x4e9564` | plague, fire |
-| 30, 31 | `0x4dfd44`, `0x4e0334` | siege, siege starter |
+| 30, 31 | `0x4dfd44`, `0x4e0334` | offence of a foreign town against the League (pirates, boycott, export tax), and its starter |
 | 32, 33 | `0x4dbbd0`, `0x4dc1f0` | Alderman election (Diet), Hanse Day |
 | 34 | `0x4db7c0` | shortages |
 | 35, 36, 52 | `0x4e09d4` | boycott, blockade, pirate fleet of the Hanse |
-| 37, 38 | `0x4e1b84`, `0x4e1e54` | demolish a building |
+| 37, 38 | `0x4e1b84`, `0x4e1e54` | a tower, a building burns in a siege |
 | 39, 40, 41 | `0x4ddc00`, `0x4ddf40`, `0x4dde70` | captain leaves, demands, is in the tavern |
 | 42, 43 | `0x4de4f0`, `0x4de790` | AI founds an office, orders ships |
 | 44 | `0x4dea20` + `0x4deba0` | AI building: the period is rescaled after `0x5d00` ticks, the build runs when authoritative |
-| 45 | `0x4e2bc4` | AI bid at an auction |
+| 45 | `0x4e2bc4` | auction bids up to a merchant's limit |
 | 46 | `0x4e9a94` | council vote |
 | 47 | `0x4ea0d4` | town growth milestone |
 | 48, 49 | `0x4ea594`, `0x4eab94` | town event, extra tax (once) |
 | 50 | `0x4eafe4` | Alderman mission |
-| 51 | `0x4ec934` | goods gift (once) |
+| 51 | `0x4ec934` | burglary of an office (once) |
 | 53 | `0x4e94a4` | the port thaws (once) |
 | 55 | inline | end of a jail term: clear bit (payload `+0`) of `merchant(payload +4)+0x608` |
-| 56 | `0x4ecb14` | the mayor's building |
-| 57 | `0x4ecdf4` | a founded town |
+| 56 | `0x4ecb14` | the mayor's monument |
+| 57 | `0x4ecdf4` | wall extension of a founded town |
 
 ### `ship_view_tick@0x613da0`
 
@@ -356,7 +356,8 @@ day         = day_of_year - first_day[month] + 1
 
 The tick is absolute: `year * 93440 + day_of_year * 256`. A new game reads the start year `STARTJAHR` from `P2.cfg`
 (default 1345; outside 1300..1400 it becomes 1350; rounded down to a multiple of 5). With the defaults a game starts at
-tick **125,725,958** = 1345 * 93440 + 192 * 256 + 6, which is 12 July 1345. Where day 192 comes from is open.
+tick **125,725,958** = 1345 * 93440 + 192 * 256 + 6, which is 12 July 1345. Day 192 comes from
+`new_game_submit_ops@0x544e50`: 1 March (day 59), plus 10 weeks, plus one week for every 5 years after 1300.
 
 ### Weekly head tax of a town
 

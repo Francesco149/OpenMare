@@ -16,7 +16,7 @@ The terrain picture is **built once, when the town loads**, into a `(2W+1) x H` 
 4. `town_minimap_colour_cells(1)`: flat colours from the sprite grid (`+0xc30c`): roads, walls, buildings, on top.
 5. If the surface is larger than the widget (`+0x2c`, `+0x30`), scale it down.
 
-**The blit in step 3 modulates**: `shown = clip(2 * picture * base / 255)` per channel (D3D MODULATE2X), fitted to a mean
+**The blit in step 3 modulates**: `shown = clip(2 * picture * base / 256)` per channel (D3D MODULATE2X), fitted to a mean
 error below 1 level. So the picture only supplies mottling; hue comes from the flat colour below. Cells with a sprite have no
 mottling. The picture is used bottom-up as stored, with its bytes read as B,G,R. The blend is presumably what the texture flag
 call selects (not read in `ddraw_Dll.dll`).

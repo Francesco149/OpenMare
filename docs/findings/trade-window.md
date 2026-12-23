@@ -41,7 +41,7 @@ update (`town_view_tick@0x58b7f0`, at `0x58cc18`) polls `keystate[0x20]`, and if
 | 2 | office (merchant) | town market | |
 | 3 | convoy | own office (transfer) | yes |
 | 4 | convoy | town market | yes |
-| 5 | ship, seen from the office (provisions and weapons) | own office | |
+| 5 | ship, seen from the office (hand weapons, ship weapons, cutlasses) | own office | |
 
 Storage comes from `office+0x2ec` (loads, x2000 units); a ship's from `ship+0x10`.
 
@@ -204,7 +204,8 @@ The window lists goods in id order (`0x698538`).
 ## The town-side bookkeeping
 
 Every market trade calls `merchant_book_sale@0x4f8690` or `merchant_book_purchase@0x4f8840` on the merchant, with
-`(town, good, money, amount, flag)` (quirk #88). A sale is booked before town stock rises, a purchase after it falls.
+`(town, good, money, amount, flag)`. A sale is booked before town stock rises. A ship or office purchase is booked after the
+stock falls, a convoy's before (`0x539649` against `0x539667`), so a convoy is judged by the fuller stock (quirk #88).
 
 1. Turnover: `money` is added, saturating at `INT32_MAX`, to `+0x49c` (sales) or `+0x4a0` (purchases); with `flag != 0` to
    `+0x4b0` / `+0x4b4` (trade by administrators, routes and expeditions).

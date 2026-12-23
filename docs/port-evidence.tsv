@@ -100,7 +100,7 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 408b10	ui_scroll_button_delete	5	clean	1	1			1893373fbf1b	2026-12-22 22:59	clean	7	1893373fbf1b	2026-12-22 23:33	pass	1893373fbf1b	2026-12-23 01:51
 408b70	ui_viper_button_delete	41	clean	12	3			74d1ab64ce22	2026-12-22 22:59	clean	54	74d1ab64ce22	2026-12-23 04:05	pass	74d1ab64ce22	2026-12-23 01:51
 408bd0	ui_autotrade_tick	4	clean	16	1			0a965073f7e4	2026-12-22 23:07	clean	7	0a965073f7e4	2026-12-22 23:33	pass	0a965073f7e4	2026-12-23 01:51
-408e10	dlg_letter_ctor	0												pass	9fba62f25ea7	2026-12-23 01:51
+408e10	dlg_beta_registration_ctor	0												pass	9fba62f25ea7	2026-12-23 01:51
 408e90	f_408e90	0												pass	bc3b8d5a1fa5	2026-12-23 01:51
 408ec0	f_408ec0	0												pass	cbfae6a4c120	2026-12-23 01:51
 408ed0	f_408ed0	0												pass	fd29d59caf1c	2026-12-23 01:51
@@ -326,7 +326,7 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 418990	debug_wnd_page_ship_positions	0												pass	242b49cb0543	2026-12-23 01:51
 419280	debug_wnd_page_reputation	0												pass	e553ee8e5a29	2026-12-23 01:51
 419630	f_419630	0												pass	870b3703dd22	2026-12-23 01:51
-4198f0	debug_wnd_page_rng_history	0												pass	a04ad743f58e	2026-12-23 01:51
+4198f0	debug_wnd_page_shortages	0												pass	a04ad743f58e	2026-12-23 01:51
 419eb0	debug_wnd_page_taxes	0												pass	67db61bbe46c	2026-12-23 01:51
 41a200	sub_41A200													pass	4565d7a2f3f1	2026-12-23 01:51
 41a2a0	debug_wnd_open_dlg_a	0												pass	706b1bba41b0	2026-12-23 01:51
@@ -3138,19 +3138,19 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 4dea20	sched_rescale_ai_build	51	clean	1	3			5d6dbab38b5c	2026-12-22 22:59	clean	65	5d6dbab38b5c	2026-12-23 03:09	pass	5d6dbab38b5c	2026-12-23 01:51
 4deba0	sched_run_ai_build	81	clean	10	4			f4edbbc3de08	2026-12-22 22:59	clean	98	f4edbbc3de08	2026-12-23 04:05	pass	f4edbbc3de08	2026-12-23 01:51
 4dfc94	sched_run_merchant_turn	92	clean	39	4			3128694ff144	2026-12-22 22:59	clean	110	3128694ff144	2026-12-23 04:05	pass	3128694ff144	2026-12-23 01:51
-4dfd44	sched_run_siege	32	clean	9	1			d6631771af4e	2026-12-22 22:59	clean	40	d6631771af4e	2026-12-23 04:05	pass	d6631771af4e	2026-12-23 01:51
-4e0334	sched_run_siege_start	26	clean	2	1			b008c697a595	2026-12-22 22:59	clean	34	b008c697a595	2026-12-23 03:09	pass	b008c697a595	2026-12-23 01:51
+4dfd44	sched_run_town_offence	32	clean	9	1			d6631771af4e	2026-12-22 22:59	clean	40	d6631771af4e	2026-12-23 04:05	pass	d6631771af4e	2026-12-23 01:51
+4e0334	sched_run_town_offence_start	26	clean	2	1			b008c697a595	2026-12-22 22:59	clean	34	b008c697a595	2026-12-23 03:09	pass	b008c697a595	2026-12-23 01:51
 4e09d4	sched_run_hanse_measure	3	clean	39	3			d1668485e3ee	2026-12-22 23:30	clean	3	d1668485e3ee	2026-12-23 02:51	pass	d1668485e3ee	2026-12-23 01:51
-4e1b84	sched_run_demolish_at	16	clean	51	4			14b556ac7989	2026-12-22 23:07	clean	23	14b556ac7989	2026-12-23 03:09	pass	14b556ac7989	2026-12-23 01:51
-4e1e54	sched_run_demolish_own	15	clean	70	5			ae8b4feae042	2026-12-22 23:07	clean	23	ae8b4feae042	2026-12-23 03:09	pass	ae8b4feae042	2026-12-23 01:51
+4e1b84	sched_run_tower_fire	16	clean	51	4			14b556ac7989	2026-12-22 23:07	clean	23	14b556ac7989	2026-12-23 03:09	pass	14b556ac7989	2026-12-23 01:51
+4e1e54	sched_run_siege_fire	15	clean	70	5			ae8b4feae042	2026-12-22 23:07	clean	23	ae8b4feae042	2026-12-23 03:09	pass	ae8b4feae042	2026-12-23 01:51
 4e2144	sched_run_yard_experience	78	clean	9	3			8189683c0ba0	2026-12-22 22:59	clean	94	8189683c0ba0	2026-12-23 04:05	pass	8189683c0ba0	2026-12-23 01:51
 4e2314	f_4e2314	93	clean	60	4			5f5eba629f94	2026-12-22 22:59	clean	111	5f5eba629f94	2026-12-23 04:05	pass	5f5eba629f94	2026-12-23 01:51
 4e23a4	sched_run_feast	3	clean	1	1			2113ca2969b0	2026-12-22 23:07	clean	4	2113ca2969b0	2026-12-22 23:33	pass	2113ca2969b0	2026-12-23 01:51
 4e2634	sched_run_pirates	83	clean	10	3			94eb5e16255f	2026-12-22 22:59	clean	100	94eb5e16255f	2026-12-23 04:05	pass	94eb5e16255f	2026-12-23 01:51
 4e2824	sched_run_harvest	0												pass	e944e4da9c57	2026-12-23 01:51
-4e2bc4	sched_run_ai_bid	0												pass	9684460e8b1f	2026-12-23 01:51
+4e2bc4	sched_run_auto_bid	0												pass	9684460e8b1f	2026-12-23 01:51
 4e2cd4	sched_run_auction	20	clean	42	4			b48a4d17f8cc	2026-12-22 23:07	clean	32	b48a4d17f8cc	2026-12-23 04:05	pass	b48a4d17f8cc	2026-12-23 01:51
-4e37f4	sched_run_ai_offer	0												pass	63603e5302d3	2026-12-23 01:51
+4e37f4	sched_run_new_ship	0												pass	63603e5302d3	2026-12-23 01:51
 4e38b4	sched_run_land_transport	0								clean	3	15237d04fd45	2026-12-22 23:33	pass	15237d04fd45	2026-12-23 01:51
 4e3f44	sched_spawn_summer_storm	72	clean	9	4			315ef39cf145	2026-12-22 22:59	clean	87	315ef39cf145	2026-12-23 04:05	pass	315ef39cf145	2026-12-23 01:51
 4e4214	f_4e4214	0												pass	b1b76df22d21	2026-12-23 01:51
@@ -3160,7 +3160,7 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 4e4a44	sched_run_game_goal	16	clean	2	2			862adb1886bc	2026-12-22 22:59	clean	18	862adb1886bc	2026-12-23 02:51	pass	862adb1886bc	2026-12-23 01:51
 4e5664	sched_run_raid	11	clean	1	1			ee9d9f413838	2026-12-22 23:07	clean	16	ee9d9f413838	2026-12-23 03:09	pass	ee9d9f413838	2026-12-23 01:51
 4e5b84	sched_run_trial	44	clean	2	1			763beb744d6e	2026-12-22 22:59	clean	54	763beb744d6e	2026-12-23 04:05	pass	763beb744d6e	2026-12-23 01:51
-4e63e4	sched_run_delivery	1	clean	10	1			57b058dfde52	2026-12-22 23:30	clean	1	57b058dfde52	2026-12-22 23:33	pass	57b058dfde52	2026-12-23 01:51
+4e63e4	sched_run_traveller	1	clean	10	1			57b058dfde52	2026-12-22 23:30	clean	1	57b058dfde52	2026-12-22 23:33	pass	57b058dfde52	2026-12-23 01:51
 4e6744	sched_run_contract	4	clean	6	1			3e2179a5aa88	2026-12-22 23:07	clean	5	3e2179a5aa88	2026-12-23 02:16	pass	3e2179a5aa88	2026-12-23 01:51
 4e6a54	sched_run_expedition	37	clean	2	1			5fe3a216ca57	2026-12-22 22:59	clean	49	5fe3a216ca57	2026-12-23 03:09	pass	5fe3a216ca57	2026-12-23 01:51
 4e7a14	sched_run_agreement	0								clean	1	198c7587b555	2026-12-22 23:33	pass	198c7587b555	2026-12-23 01:51
@@ -3168,7 +3168,7 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 4e7c74	sched_run_wedding	1	never	0	1			5318dfda25e6	2026-12-23 01:51	clean	1	5318dfda25e6	2026-12-22 23:33	pass	5318dfda25e6	2026-12-23 01:51
 4e8234	sched_run_broker	54	clean	1	3			1f20a8ce5897	2026-12-22 22:59	clean	67	1f20a8ce5897	2026-12-23 03:09	pass	1f20a8ce5897	2026-12-23 01:51
 4e8684	sched_run_bride_letter	1	clean	1	1			48264f1b7ecc	2026-12-22 23:07	clean	1	48264f1b7ecc	2026-12-23 03:09	pass	48264f1b7ecc	2026-12-23 01:51
-4e8804	sched_run_wealth_tax	2	clean	14	2			22e9e91458e3	2026-12-22 23:07	clean	6	22e9e91458e3	2026-12-22 23:33	pass	22e9e91458e3	2026-12-23 01:51
+4e8804	sched_run_share_dividend	2	clean	14	2			22e9e91458e3	2026-12-22 23:07	clean	6	22e9e91458e3	2026-12-22 23:33	pass	22e9e91458e3	2026-12-23 01:51
 4e8ca4	sched_roll_loan_offer	82	clean	15	3			1d8882f315fe	2026-12-22 22:59	clean	100	1d8882f315fe	2026-12-23 04:05	pass	1d8882f315fe	2026-12-23 01:51
 4e8e24	sched_run_loan_offers	87	clean	12	4			9ef99c5d3e44	2026-12-22 22:59	clean	105	9ef99c5d3e44	2026-12-23 04:05	pass	9ef99c5d3e44	2026-12-23 01:51
 4e9054	sub_4E9054													pass	41dcf4ab8c64	2026-12-23 01:51
@@ -3186,9 +3186,9 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 4ec694	sched_find_held_mission	36	clean	10	2			649d8a062e0c	2026-12-22 22:59	clean	48	649d8a062e0c	2026-12-23 02:51	pass	649d8a062e0c	2026-12-23 01:51
 4ec704	sched_route_mission_goods	2	clean	14	1			caf3958a325d	2026-12-22 23:30	clean	2	caf3958a325d	2026-12-22 23:33	pass	caf3958a325d	2026-12-23 01:51
 4ec864	sched_pirate_defeated	6	clean	1	1			93e74d6c2d32	2026-12-22 23:30	clean	8	93e74d6c2d32	2026-12-23 04:05	pass	93e74d6c2d32	2026-12-23 01:51
-4ec934	sched_run_goods_gift	2	clean	5	1			e189b9681f8e	2026-12-22 23:30	clean	4	e189b9681f8e	2026-12-22 23:33	pass	e189b9681f8e	2026-12-23 01:51
-4ecb14	sched_run_mayor_building	6	clean	1	1			8b6b58a070e3	2026-12-22 23:07	clean	8	8b6b58a070e3	2026-12-23 02:51	pass	8b6b58a070e3	2026-12-23 01:51
-4ecdf4	sched_run_founded_town	1	clean	10	1			a94a07d3ff3b	2026-12-22 23:53	clean	1	a94a07d3ff3b	2026-12-23 02:30	pass	a94a07d3ff3b	2026-12-23 01:51
+4ec934	sched_run_burglary	2	clean	5	1			e189b9681f8e	2026-12-22 23:30	clean	4	e189b9681f8e	2026-12-22 23:33	pass	e189b9681f8e	2026-12-23 01:51
+4ecb14	sched_run_monument	6	clean	1	1			8b6b58a070e3	2026-12-22 23:07	clean	8	8b6b58a070e3	2026-12-23 02:51	pass	8b6b58a070e3	2026-12-23 01:51
+4ecdf4	sched_run_wall_extension	1	clean	10	1			a94a07d3ff3b	2026-12-22 23:53	clean	1	a94a07d3ff3b	2026-12-23 02:30	pass	a94a07d3ff3b	2026-12-23 01:51
 4ecf64	mission_script_run	92	clean	51	4			3dd5191bfc1f	2026-12-22 22:59	clean	110	3dd5191bfc1f	2026-12-23 04:05	pass	3dd5191bfc1f	2026-12-23 01:51
 4f3240	sub_4F3240													unsupported	85565d0f2492	2026-12-22 09:43
 4f3264	season_update_storm_flags	87	clean	13	4			b3e69a38a4cc	2026-12-22 22:59	clean	104	b3e69a38a4cc	2026-12-23 04:05	pass	b3e69a38a4cc	2026-12-23 01:51
@@ -3394,7 +3394,7 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 500690	office_weekly_output	1	clean	12	1			3c260c54311d	2026-12-22 23:07	clean	2	3c260c54311d	2026-12-22 23:33	pass	3c260c54311d	2026-12-23 01:51
 5006f0	office_weekly	81	clean	40	8			d81f07560823	2026-12-22 22:59	clean	98	d81f07560823	2026-12-23 04:05	pass	d81f07560823	2026-12-23 01:51
 5007a0	office_add_cargo	15	clean	3	1			7c6f26a2785e	2026-12-22 22:59	clean	24	7c6f26a2785e	2026-12-23 02:51	pass	7c6f26a2785e	2026-12-23 01:51
-500820	office_daily_wages	87	clean	46	8			9fa14fc1bc0e	2026-12-22 22:59	clean	104	9fa14fc1bc0e	2026-12-23 04:05	pass	9fa14fc1bc0e	2026-12-23 01:51
+500820	office_daily_property_tax	87	clean	46	8			9fa14fc1bc0e	2026-12-22 22:59	clean	104	9fa14fc1bc0e	2026-12-23 04:05	pass	9fa14fc1bc0e	2026-12-23 01:51
 5008c0	f_5008c0	6	clean	32	2			d40ad8329476	2026-12-22 23:07	clean	10	d40ad8329476	2026-12-23 02:51	pass	d40ad8329476	2026-12-23 01:51
 500a70	office_cover_from_ships	82	clean	33	4			8ccd53a25f4e	2026-12-22 22:59	clean	99	8ccd53a25f4e	2026-12-23 03:09	pass	8ccd53a25f4e	2026-12-23 01:51
 500bb0	office_prices_per_unit	37	clean	27	2			ac61833b363e	2026-12-22 22:59	clean	49	ac61833b363e	2026-12-23 03:09	pass	ac61833b363e	2026-12-23 01:51
@@ -3451,7 +3451,7 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 505c90	pirate_cruise	81	clean	26	3			5785f8952f31	2026-12-22 22:59	clean	99	5785f8952f31	2026-12-23 04:05	pass	5785f8952f31	2026-12-23 01:51
 506290	ships_random_seed	68	clean	9	4			4d7007b046fa	2026-12-22 22:59	clean	83	4d7007b046fa	2026-12-23 04:05	pass	4d7007b046fa	2026-12-23 01:51
 5062f0	convoy_wrap	69	clean	15	7			a49e031e7bfc	2026-12-22 22:59	clean	83	a49e031e7bfc	2026-12-23 04:05	pass	a49e031e7bfc	2026-12-23 01:51
-5063c0	ships_spawn_town_escort	11	clean	1	2			d7090ac17d49	2026-12-22 23:07	clean	18	d7090ac17d49	2026-12-23 03:09	pass	d7090ac17d49	2026-12-23 01:51
+5063c0	ships_spawn_town_pirate	11	clean	1	2			d7090ac17d49	2026-12-22 23:07	clean	18	d7090ac17d49	2026-12-23 03:09	pass	d7090ac17d49	2026-12-23 01:51
 5066f0	ships_detach_fleet_ship	5	clean	1	1			ea0771d621b3	2026-12-22 23:30	clean	5	ea0771d621b3	2026-12-23 02:30	pass	ea0771d621b3	2026-12-23 01:51
 506720	ships_tick	93	clean	60	4			b36a549f5459	2026-12-22 22:59	clean	111	b36a549f5459	2026-12-23 04:05	pass	b36a549f5459	2026-12-23 01:51
 507d60	ships_alloc	80	clean	7	3			b2203aadeab9	2026-12-22 22:59	clean	97	b2203aadeab9	2026-12-23 04:05	pass	b2203aadeab9	2026-12-23 01:51
@@ -3712,7 +3712,7 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 51c0e0	town_limit_immigration	92	clean	94	8			e1adb7c2af83	2026-12-22 22:59	clean	110	e1adb7c2af83	2026-12-23 04:05	pass	e1adb7c2af83	2026-12-23 01:51
 51c360	town_dismiss_workers	64	clean	24	4			0bc6f4b8f3f7	2026-12-22 22:59	clean	79	0bc6f4b8f3f7	2026-12-23 04:05	pass	0bc6f4b8f3f7	2026-12-23 01:51
 51c650	town_update_classes	92	clean	37	4			b2886f37359d	2026-12-22 22:59	clean	110	b2886f37359d	2026-12-23 04:05	pass	b2886f37359d	2026-12-23 01:51
-51c830	town_update_siege_effects	92	clean	37	4			7b2bc46d219b	2026-12-22 22:59	clean	110	7b2bc46d219b	2026-12-23 04:05	pass	7b2bc46d219b	2026-12-23 01:51
+51c830	town_update_mood	92	clean	37	4			7b2bc46d219b	2026-12-22 22:59	clean	110	7b2bc46d219b	2026-12-23 04:05	pass	7b2bc46d219b	2026-12-23 01:51
 51cbe0	town_fill_jobs	92	clean	37	4			0daae253f468	2026-12-22 22:59	clean	110	0daae253f468	2026-12-23 04:05	pass	0daae253f468	2026-12-23 01:51
 51cd80	town_count_jobs	92	clean	37	4			9d5ef142bc03	2026-12-22 22:59	clean	110	9d5ef142bc03	2026-12-23 04:05	pass	9d5ef142bc03	2026-12-23 01:51
 51ce80	town_bank_loan_check	16	clean	13	1			892ca22cf252	2026-12-22 22:59	clean	23	892ca22cf252	2026-12-23 02:16	pass	892ca22cf252	2026-12-23 01:51
@@ -4067,7 +4067,7 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 53d6d0	op_arms_trade	0												pass	13463cc2b9c0	2026-12-23 01:51
 53d990	op_manager_hire	3	clean	2	1			fe419881d017	2026-12-22 23:07	clean	5	fe419881d017	2026-12-22 23:33	pass	fe419881d017	2026-12-23 01:51
 53da30	op_agreement_add	0								clean	1	64ab3d94567c	2026-12-22 23:33	pass	64ab3d94567c	2026-12-23 01:51
-53da90	op_feast_schedule	1	clean	1	1			db8428905fff	2026-12-22 23:07	clean	1	db8428905fff	2026-12-22 23:33	pass	db8428905fff	2026-12-23 01:51
+53da90	op_wedding_schedule	1	clean	1	1			db8428905fff	2026-12-22 23:07	clean	1	db8428905fff	2026-12-22 23:33	pass	db8428905fff	2026-12-23 01:51
 53dbf0	op_merchant_pay_schedule_7	2	clean	1	1			a8606a2578eb	2026-12-22 23:30	clean	3	a8606a2578eb	2026-12-22 23:33	pass	a8606a2578eb	2026-12-23 01:51
 53dc80	sub_53DC80													pass	c61413007cc3	2026-12-23 01:51
 53dce0	sub_53DCE0													pass	c6d2d7fd1f7e	2026-12-23 01:51

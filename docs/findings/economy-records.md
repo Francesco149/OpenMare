@@ -107,7 +107,7 @@ icons show a delayed copy of the word (`presence_town_flags@0x535300`).
 | `+0x46c` | company value, rebuilt daily |
 | `+0x478` | fleet size |
 | `+0x480`, `+0x488`, `+0x490` | this week's wages, rent, ship costs |
-| `+0x498` | total debt, refreshed now and then |
+| `+0x498` | open debt, rebuilt each day (`0x4d9080`) |
 | `+0x49c` / `+0x4a0` | goods **sold** / **bought** by hand, in gold |
 | `+0x4b0` / `+0x4b4` | goods sold / bought by managers, routes and expeditions |
 | `+0x4bc` | miscellaneous spending this week |
@@ -134,7 +134,7 @@ icons show a delayed copy of the word (`presence_town_flags@0x535300`).
 | `+0x3b4` | goods whose minimum store is kept from automatic trade ships, bit per good |
 | `+0x3b8 + 4*good` | f32 average purchase price |
 | `+0x420` | manager's balance this week |
-| `+0x438` | rent of this week |
+| `+0x438` | property tax of this week (`+0x43c` last week; `rent` / `rent_last` in `types.h`) |
 
 ### Buildings and businesses
 
@@ -278,7 +278,7 @@ cost. A granted loan counts its whole repayment at once.
 always wins. Otherwise 120 votes: each bribed councillor naming a listed candidate gives him 3 and leaves the slot
 empty; the rest is shared in proportion to score (integer division). Most votes wins, a tie goes to the earlier entry.
 The winner is stored in `+0x6f1`, both the old and new mayor get a rank review, and `+0x6f3` counts re-elections. So a
-merchant wins without bribes from reputation 81, with one from 75, with two from 70. Op `0x46` can also seat a merchant
+merchant wins against the four citizens from reputation 81 without bribes, 75 with one, 67 with two, 60 with three. Op `0x46` can also seat a merchant
 of home rank 5 or more while the post is vacant.
 
 As mayor: the town coffers (give and take), one troop unit and tower orders, presents to the Prince, and motions.
@@ -288,7 +288,9 @@ As mayor: the town coffers (give and take), one troop unit and tower orders, pre
 - `merchant+0x37` is the candidate counter. The review of a mayor sends the Hanse letter and sets it to 1 when
   `merchant_hanse_score@0x4f73d0 >= 120` (byte `0x6737b8`).
 - The score is `2 * (rep[town 0] - stable[0] - favour[0] - social[0])` plus favour of all towns, plus stable and social
-  of the towns with flags `& 0xc0`. It uses **town 0**, not the home town (quirk #111).
+  of the towns with flags `& 0xc0`. The bracket is what `merchant_daily@0x4f7bb0` gives equally to every town (company
+  value and ship capacity, times the difficulty factor) plus a local bonus (workers, spouse, patrol ship). The index is
+  fixed at 0, so the first town's local bonus counts twice and the home town's not at all (quirk #111).
 
 ### The Diet = the Alderman election
 
@@ -296,7 +298,7 @@ Scheduler type 32, `0x4dbbd0`, the only writer of the Alderman byte. The phase i
 
 - **Candidates** (`diet_candidates@0x529700`, four): the sitting Alderman's town first, then Hanse towns with a citizen
   mayor by population, then merchants with `+0x37 >= 4` whose home is a Hanse town, scored by the Hanse score. A citizen
-  town counts 200, so a merchant needs more than that (quirk #112).
+  town counts 200, so a merchant needs more than that.
 - **Votes**: 38. Human councillors with home rank 4 or more have 1, 2 (rank 6) or 3 (rank 7); merchant-held town seats
   vote too; the rest is shared among the candidates by weight. AI merchants do not vote. There is no vote dialog.
 - **Result**: most votes. A town candidate makes its **current** mayor Alderman; if that is a merchant in a
@@ -335,7 +337,8 @@ Scheduler type 32, `0x4dbbd0`, the only writer of the Alderman byte. The phase i
   ships do not block it, and the reserve keeps its hit points and crew between battles. The winner gets the loot.
   Boarding strength is crew + min(crew, cutlasses).
 - **Founding a town**: Accept wakes the town at once on a free site (the one farthest from existing towns in the chosen
-  region), with 38 people and the three goods that the Hanse lacks most. It succeeds when the town has 1000 people and
+  region), with 38 people and businesses for three goods. The game picks the goods the Hanse lacks most and then reads
+  the mask one place off, so each wish becomes the next business in the list (quirk #127). It succeeds when the town has 1000 people and
   its wall, which sets `+0x76c` bit `0x100` (`sched_run_town_growth@0x4ea0d4`); before that bit every price there is 0.
 - The Alderman's name (`0x5333c0`): a citizen's comes from a placeholder slot of his town.
 
@@ -510,9 +513,11 @@ The Alderman's powers: the office, Hanse Days, weapons.
 - **Shortages** (type 34): refills 7 entries (town, good, price, amount, due) at `game_world+0x90`, the same block as the
   notices, from towns that ran out of one of goods {0, 3, 2, 11, 14, 1, 7, 8}, and rebuilds every town's u16
   out-of-stock mask at `+0x2c4`.
-- **Siege starter** (type 31): picks a town and a cause (the mood, a large pirate fleet, the cloth trade or a hoarded
-  good, quirk #117) and creates a type-30 siege, whose stages let a human ship join, reward it and hand office goods to
-  the town (quirk #116).
+- **Town offences** (type 31, `sched_run_town_offence_start@0x4e0334`): picks a foreign town and its offence against
+  the League: pirates against Hanseatic ships, a boycott or a 15 % export tax on one good (quirk #117). It creates a
+  type-30 record, `sched_run_town_offence@0x4dfd44`: the pirate attacks a human's ship (letter 65), four captured ships
+  earn 4,000 gold (letter 66, quirk #116), and in a boycott the player's office in the town is plundered (letter 67).
+  These are not sieges (`siege_t`).
 - **Demolition** (types 37, 38): progress starts at 100 (lower for a damaged building), falls 1 per 5 ticks below 50,
   else 51; at 0 the building is freed, or a type 50 / 51 one becomes a ruin (type 54).
 - **Loan desks** (type 25) roll offers and applicants with operation 123, as fast as the operation queue allows.
@@ -523,4 +528,4 @@ The Alderman's powers: the office, Hanse Days, weapons.
   (type 45), buildings (type 44, its period rescaled by total population and the richest human).
 - A raid on an office (type 15): caught means a trial; success takes up to 8 % of the money (at most 50,000, half to the
   client) and goods.
-- Delivery jobs (type 16) pay in full on time, less when up to 4 days late.
+- A traveller's passage (type 16) pays in full on time, less when up to 4 days late.

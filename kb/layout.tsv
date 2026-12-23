@@ -61,12 +61,12 @@ sched_ship_auction_t	town	d	1	4e2cd4
 sched_ship_auction_t	invited	e	1	4e2cd4
 sched_ship_auction_t	leader	f	1	4e2cd4
 sched_ship_auction_t	*	0	10	
-sched_ai_offer_t	merchant	0	2	4e37f4
-sched_ai_offer_t	kind	2	1	4e37f4
-sched_ai_offer_t	town_mask	4	4	4e37f4
-sched_ai_offer_t	tries	8	2	4e37f4
-sched_ai_offer_t	period	a	2	4e37f4
-sched_ai_offer_t	*	0	10	
+sched_new_ship_t	merchant	0	2	4e37f4
+sched_new_ship_t	kind	2	1	4e37f4
+sched_new_ship_t	town_mask	4	4	4e37f4
+sched_new_ship_t	tries	8	2	4e37f4
+sched_new_ship_t	period	a	2	4e37f4
+sched_new_ship_t	*	0	10	
 sched_land_transport_t	from_town	0	1	4e38b4
 sched_land_transport_t	to_town	1	1	4e38b4
 sched_land_transport_t	merchant	2	1	4e38b4
@@ -87,12 +87,12 @@ sched_raid_t	client	2	1	4e5664
 sched_raid_t	town	3	1	4e5664
 sched_raid_t	target	4	1	4e5664
 sched_raid_t	*	0	10	
-sched_delivery_t	ship	0	2	4e63e4
-sched_delivery_t	code	2	1	4e63e4
-sched_delivery_t	dest_town	3	1	4e63e4
-sched_delivery_t	pay	4	2	4e63e4
-sched_delivery_t	deadline	8	4	4e63e4
-sched_delivery_t	*	0	10	
+sched_traveller_t	ship	0	2	4e63e4
+sched_traveller_t	code	2	1	4e63e4
+sched_traveller_t	dest_town	3	1	4e63e4
+sched_traveller_t	pay	4	2	4e63e4
+sched_traveller_t	deadline	8	4	4e63e4
+sched_traveller_t	*	0	10	
 sched_contract_t	town	0	1	4e6744
 sched_contract_t	good	1	1	4e6744
 sched_contract_t	broker_first_name	2	1	4e6744
@@ -133,13 +133,13 @@ sched_bride_letter_t	letter_town	c	1	4e8684
 sched_bride_letter_t	letter_a	d	1	4e8684
 sched_bride_letter_t	letter_b	e	1	4e8684
 sched_bride_letter_t	*	0	10	
-sched_wealth_tax_t	f_0	0	4	4e8804
-sched_wealth_tax_t	last_company_value	4	4	4e8804
-sched_wealth_tax_t	merchant	8	1	4e8804
-sched_wealth_tax_t	f_9	9	1	4e8804
-sched_wealth_tax_t	rate	a	1	4e8804
-sched_wealth_tax_t	f_b	b	1	4e8804
-sched_wealth_tax_t	*	0	10	
+sched_share_dividend_t	f_0	0	4	4e8804
+sched_share_dividend_t	last_company_value	4	4	4e8804
+sched_share_dividend_t	company	8	1	4e8804
+sched_share_dividend_t	holder	9	1	4e8804
+sched_share_dividend_t	percent	a	1	4e8804
+sched_share_dividend_t	percent_listed	b	1	4e8804
+sched_share_dividend_t	*	0	10	
 sched_loan_offers_t	town_cursor	0	1	4e8e24
 sched_loan_offers_t	*	0	10	
 sched_mission_script_t	script	0	4	4ecf64
@@ -160,19 +160,19 @@ sched_fire_t	x	8	1	4e9564
 sched_fire_t	y	9	1	4e9564
 sched_fire_t	town	a	1	4e9564
 sched_fire_t	*	0	10	
-sched_siege_t	deadline_a	0	4	4dfd44
-sched_siege_t	deadline_b	4	4	4dfd44
-sched_siege_t	stage	8	1	4dfd44
-sched_siege_t	town	9	1	4dfd44
-sched_siege_t	ship_token	a	2	4dfd44
-sched_siege_t	countdown	c	1	4dfd44
-sched_siege_t	count	d	1	4dfd44
-sched_siege_t	ship_or_merchant	e	1	4dfd44
-sched_siege_t	level	f	1	4dfd44
-sched_siege_t	*	0	10	
-sched_siege_start_t	towns	0	8	4e0334
-sched_siege_start_t	flags	8	8	4e0334
-sched_siege_start_t	*	0	10	
+sched_town_offence_t	deadline_a	0	4	4dfd44
+sched_town_offence_t	deadline_b	4	4	4dfd44
+sched_town_offence_t	stage	8	1	4dfd44
+sched_town_offence_t	town	9	1	4dfd44
+sched_town_offence_t	ship_token	a	2	4dfd44
+sched_town_offence_t	countdown	c	1	4dfd44
+sched_town_offence_t	count	d	1	4dfd44
+sched_town_offence_t	ship_or_merchant	e	1	4dfd44
+sched_town_offence_t	level	f	1	4dfd44
+sched_town_offence_t	*	0	10	
+sched_town_offence_start_t	towns	0	8	4e0334
+sched_town_offence_start_t	flags	8	8	4e0334
+sched_town_offence_start_t	*	0	10	
 sched_diet_t	candidate	0	4	4dbbd0
 sched_diet_t	votes_a	4	4	4dbbd0
 sched_diet_t	votes_b	8	4	4dbbd0
@@ -206,20 +206,20 @@ sched_blockade_t	town	c	1	4e09d4
 sched_blockade_t	phase	d	1	4e09d4
 sched_blockade_t	convoy	e	2	4e09d4
 sched_blockade_t	*	0	10	
-sched_demolish_at_t	building	0	2	4e1b84
-sched_demolish_at_t	progress	2	2	4e1b84
-sched_demolish_at_t	row	4	2	4e1b84
-sched_demolish_at_t	column	6	2	4e1b84
-sched_demolish_at_t	town	8	1	4e1b84
-sched_demolish_at_t	first_call	9	1	4e1b84
-sched_demolish_at_t	*	0	10	
-sched_demolish_own_t	building	0	2	4e1e54
-sched_demolish_own_t	progress	2	2	4e1e54
-sched_demolish_own_t	row	4	2	4e1e54
-sched_demolish_own_t	column	6	2	4e1e54
-sched_demolish_own_t	town	8	1	4e1e54
-sched_demolish_own_t	first_call	9	1	4e1e54
-sched_demolish_own_t	*	0	10	
+sched_tower_fire_t	building	0	2	4e1b84
+sched_tower_fire_t	progress	2	2	4e1b84
+sched_tower_fire_t	row	4	2	4e1b84
+sched_tower_fire_t	column	6	2	4e1b84
+sched_tower_fire_t	town	8	1	4e1b84
+sched_tower_fire_t	first_call	9	1	4e1b84
+sched_tower_fire_t	*	0	10	
+sched_siege_fire_t	building	0	2	4e1e54
+sched_siege_fire_t	progress	2	2	4e1e54
+sched_siege_fire_t	row	4	2	4e1e54
+sched_siege_fire_t	column	6	2	4e1e54
+sched_siege_fire_t	town	8	1	4e1e54
+sched_siege_fire_t	first_call	9	1	4e1e54
+sched_siege_fire_t	*	0	10	
 sched_captain_leaves_t	ship	0	4	4ddc00
 sched_captain_leaves_t	captain	4	4	4ddc00
 sched_captain_leaves_t	*	0	10	
@@ -236,12 +236,12 @@ sched_ai_build_t	human_size	0	4	4deba0
 sched_ai_build_t	period	4	4	4deba0
 sched_ai_build_t	last_rescale	8	4	4deba0
 sched_ai_build_t	*	0	10	
-sched_ai_bid_t	limit	0	4	4e2bc4
-sched_ai_bid_t	auction	4	2	4e2bc4
-sched_ai_bid_t	lot	6	2	4e2bc4
-sched_ai_bid_t	bidder	8	1	4e2bc4
-sched_ai_bid_t	town	9	1	4e2bc4
-sched_ai_bid_t	*	0	10	
+sched_auto_bid_t	limit	0	4	4e2bc4
+sched_auto_bid_t	auction	4	2	4e2bc4
+sched_auto_bid_t	lot	6	2	4e2bc4
+sched_auto_bid_t	bidder	8	1	4e2bc4
+sched_auto_bid_t	town	9	1	4e2bc4
+sched_auto_bid_t	*	0	10	
 sched_council_vote_t	sum	0	4	4e9a94
 sched_council_vote_t	town	4	1	4e9a94
 sched_council_vote_t	measure	5	1	4e9a94
@@ -281,10 +281,10 @@ sched_alderman_mission_t	f_b	b	1	4eafe4
 sched_alderman_mission_t	f_c	c	2	4eafe4
 sched_alderman_mission_t	f_e	e	1	4eafe4
 sched_alderman_mission_t	*	0	10	
-sched_goods_gift_t	goods	0	3	4ec934
-sched_goods_gift_t	merchant	6	1	4ec934
-sched_goods_gift_t	town	7	1	4ec934
-sched_goods_gift_t	*	0	10	
+sched_burglary_t	goods	0	3	4ec934
+sched_burglary_t	merchant	6	1	4ec934
+sched_burglary_t	town	7	1	4ec934
+sched_burglary_t	*	0	10	
 sched_pirate_fleet_t	reports	0	4	4e09d4
 sched_pirate_fleet_t	f_4	4	1	4e09d4
 sched_pirate_fleet_t	captain_a	6	1	4e09d4
@@ -309,11 +309,11 @@ sched_building_auction_t	*	0	10
 sched_jail_end_t	town	0	4	4d85c0
 sched_jail_end_t	merchant	4	4	4d85c0
 sched_jail_end_t	*	0	10	
-sched_mayor_building_t	town	0	1	4ecb14
-sched_mayor_building_t	merchant	1	1	4ecb14
-sched_mayor_building_t	*	0	10	
-sched_founded_town_t	town	0	1	4ecdf4
-sched_founded_town_t	*	0	10	
+sched_monument_t	town	0	1	4ecb14
+sched_monument_t	merchant	1	1	4ecb14
+sched_monument_t	*	0	10	
+sched_wall_extension_t	town	0	1	4ecdf4
+sched_wall_extension_t	*	0	10	
 sched_rec_t	due	0	4	4d85c0
 sched_rec_t	next	4	2	4d85c0
 sched_rec_t	type	6	2	4d85c0
@@ -756,17 +756,17 @@ op_agreement_add_t	arg0	a	1	53da30
 op_agreement_add_t	arg1	b	1	53da30
 op_agreement_add_t	arg2	c	4	53da30
 op_agreement_add_t	*	0	10	
-op_feast_schedule_t	due	0	4	53da90
-op_feast_schedule_t	arg0	4	2	53da90
-op_feast_schedule_t	arg1	6	1	53da90
-op_feast_schedule_t	arg2	7	1	53da90
-op_feast_schedule_t	arg3	8	1	53da90
-op_feast_schedule_t	arg4	9	1	53da90
-op_feast_schedule_t	arg5	a	1	53da90
-op_feast_schedule_t	arg6	b	1	53da90
-op_feast_schedule_t	arg7	c	1	53da90
-op_feast_schedule_t	merchant	d	1	53da90
-op_feast_schedule_t	*	0	10	
+op_wedding_schedule_t	due	0	4	53da90
+op_wedding_schedule_t	arg0	4	2	53da90
+op_wedding_schedule_t	arg1	6	1	53da90
+op_wedding_schedule_t	arg2	7	1	53da90
+op_wedding_schedule_t	arg3	8	1	53da90
+op_wedding_schedule_t	arg4	9	1	53da90
+op_wedding_schedule_t	arg5	a	1	53da90
+op_wedding_schedule_t	arg6	b	1	53da90
+op_wedding_schedule_t	arg7	c	1	53da90
+op_wedding_schedule_t	merchant	d	1	53da90
+op_wedding_schedule_t	*	0	10	
 op_merchant_pay_schedule_7_t	merchant	0	4	53dbf0
 op_merchant_pay_schedule_7_t	due	4	4	53dbf0
 op_merchant_pay_schedule_7_t	town	8	4	53dbf0
@@ -1621,7 +1621,7 @@ fleet_t	entry_count	8	2	513720
 fleet_t	f_a	a	2	513720
 fleet_t	f_c	c	2	513720
 fleet_t	f_e	e	1	513720
-fleet_t	f_f	f	1	513720
+fleet_t	hideout_map	f	1	513720
 fleet_t	f_10	10	2	513720
 fleet_t	f_12	12	2	513720
 fleet_t	f_14	14	1	513720
@@ -1694,7 +1694,7 @@ notice_t	price	8	2	vars.json
 notice_t	*	0	c	
 presence_t	town_flags	0	a00	535450
 presence_t	merchant	a00	8	535450
-presence_t	absent	a08	20	535450
+presence_t	news_age	a08	20	535450
 presence_t	*	0	a28	
 expedition_town_t	offered	0	2	52bb30
 expedition_town_t	wanted	2	2	52bb30

@@ -135,7 +135,7 @@ posted there +1; tenants; buildings) plus three stores:
 | store | decay | fed by |
 |---|---|---|
 | stable | none | Hospital or Chapel +1, School or Mint +1, Well +0.1 (when built where needed) |
-| social | 1 % a day | church donation (0.0003 per gold, only up to the pool's 12,000), church extension, feeding the poor (sale value × 0.0003), a bath bribe (0.0001 per gold, at most 3), granting a loan ((4 − interest step) × amount × 1.25e-5) |
+| social | 1 % a day | church donation (0.0003 per gold, only up to the pool's 12,000 × (difficulty level 0–4 + 1)), church extension, feeding the poor (sale value × 0.0003), a bath bribe (0.0001 per gold, at most 3), granting a loan ((4 − interest step) × amount × 1.25e-5) |
 | favour | 1 % a day | selling a good while the town's stock is under its second price threshold; buying lowers it only while the stock is under half the first |
 
 The cheapest lever is trade: with a stock between the thresholds, buying 10 and selling them back nets favour for a few
@@ -161,7 +161,7 @@ A child can come from 279 days after the wedding, by a lottery every 10 days (`s
 - **The vote** (`town_mayor_election@0x528e60`): four places are first held by citizen candidates with scores 80, 70,
   65, 59; a merchant takes a place only with a strictly higher reputation. Of 120 votes, each bath bribe of a councillor
   gives that candidate 3; the rest is split in proportion to the scores. With no bribes a reputation of 81 or more wins,
-  one bribe lowers that to 75, two to 70.
+  one bribe lowers that to 75, two to 67, three to 60.
 - Reputation is rebuilt early in the day and the election runs later that day: raise it the day before at the latest.
 - **Powers:** town coffers (donate, take; taking gold costs the mayor reputation), towers and walls, hand weapons at
   the weapon smith, troops at the arsenal (5 weapons per unit, a week of training, one unit at a time), the war options
@@ -170,7 +170,7 @@ A child can come from 279 days after the wedding, by a lottery every 10 days (`s
 
 ### Candidate for Alderman and his missions [code; played; M p.47–48]
 - A mayor gets the Hanse's letter once a score of his favour and reputation across towns reaches 120
-  (`merchant_review_rank`, quirk #111). Then visit the **Alderman's office** in the town hall of the Alderman's town.
+  (`merchant_review_rank`; the score counts the map's first town in an odd way, quirk #111). Then visit the **Alderman's office** in the town hall of the Alderman's town.
 - The letter sets a counter to 1; each successful mission adds 1 (founding a town adds 2). At 4 you can stand at the
   Diet. One mission at a time.
 - Mission kinds:
@@ -276,7 +276,8 @@ Snaikka and crayer go up rivers (Cologne, Torun, Novgorod). Materials (timber / 
 snaikka 7–11 / 3 / 3 / 3 / 20, crayer 12–16 / 5 / 5 / 5 / 30, cog 18–22 / 3 / 4 / 4 / 40, hulk 30–36 / 10 / 10 / 8 / 50.
 Holds by level 0–3: snaikka 15 / 19 / 23 / 25, crayer 28 / 31 / 34 / 35, cog 45 / 48 / 52 / 55, hulk 55 / 59 / 65 / 70
 [P3M]. Full ships are about 15 % slower. The yard learns from orders: bigger holds, shorter build times, and the hulk
-(before 1350) after some cogs [GS]. A yard quote: `shipyard_order_quote@0x52b2c0`.
+(before 1350) after some cogs [GS]. The base speeds in the exe (table `0x67366c`) are crayer 693, snaikka 635, hulk
+578, cog 520: the hulk is the faster of the two big ships. A yard quote: `shipyard_order_quote@0x52b2c0`.
 
 **Captains** have sailing, trading and fighting skills and are needed for automatic trade, convoy lead, outrigger and
 piracy. They are rare, most often in river towns. Dismissing one sets sailor reputation to 0, and below 4 no sailors
@@ -340,7 +341,8 @@ Beer, bricks, cloth, fish, furs, grain, hemp, honey, iron goods, leather, meat, 
 whale oil, wine, timber, wool. Meat and leather come from one business, as do fish and whale oil from whaling. Spices
 only come from the Mediterranean. [M p.14, 21]: the poor want grain, beer, fish, timber, then pottery, oil, leather,
 wool; the well-off beer, fish, wool, then meat, grain, timber, oil, cloth; the rich meat, wine, cloth, then timber,
-furs, pottery, oil. A long food shortage becomes a famine.
+furs, pottery, oil. A famine is about grain alone: a counter rises on days that end without grain, faster if meat or
+fish are short too, and past 80 the famine begins (`town_consume_goods@0x527d40`).
 
 ### Who produces what (standard 24-town map) [DATA, identical to S-PROD]
 Efficient = cheap and plentiful (double icon on the map); inefficient = possible but costly.
@@ -436,7 +438,7 @@ Timber about 65–75, grain 100–155, honey about 150, pottery about 250.
 - An **outrigger** is an armed ship with a captain posted through the town hall, paid daily from the coffers.
 
 ### Other events [M p.15, 18; DATA]
-Famine, plague (hospitals, chapels, wells and roads lower the risk), fire (wells), sieges, frozen ports, storms (they
+Famine, plague (hospitals, chapels and paved streets lower the risk), fire (wells), sieges, frozen ports, storms (they
 damage ships), a drunken crew (drinks the wine aboard and stays in port), "plundering hordes" at the home town, kobold
 scares (desertion), historical news by year (1305–1669).
 
@@ -498,7 +500,7 @@ The checklist of every feature, with what has been exercised, is [the coverage m
 | ESC | close; with nothing open, options |
 | Arrows | scroll |
 | keypad + / − | game speed |
-| Pause | toggles an extremely slow speed (ticks 10 times longer), not a full stop; single player only |
+| Pause | toggles an extremely slow speed, not a full stop: 15 minutes a day at any game speed; single player only |
 | F5 / F6 / F7 / F8 / F12 | minimap town or sea / ship overview / news / leave town / fast forward |
 | Space | trade window |
 | 1 2 3 4 | trade quantity 1 / 5 / 50 / Max |

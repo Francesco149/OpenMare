@@ -39,7 +39,7 @@ python3 tools/product/win.py --next                           # stage + check on
    ours, filled from the file. The two `ASSEG` sections (blitters between their variables) are plain memory; the 58 ports there are bound directly by the linker.
 4. Code ranges read + execute, all the rest not executable (whether Windows enforces that, DEP, is tried at every start: below). Imports: the system's; the module functions (LoadLibrary, GetProcAddress, GetModuleHandle, resources)
    know the mapped modules. The SGL is freed and loaded again by the game: fresh data each time.
-5. Third party: Miles (`mss32.dll`), Intel's JPEG (`ijl11.dll`) and `binkplay.exe` (the intro videos) are loaded by the system from the game's folder. GOG's `ddraw.dll` is loaded by the system but
+5. Third party: Miles (`mss32.dll`), Intel's JPEG (`ijl11.dll`) and `binkplay.exe` (the intro videos, and the film `sound.cp0` shown to a new Alderman) are loaded by the system from the game's folder. GOG's `ddraw.dll` is loaded by the system but
    connected here: its DllMain patches the window and cursor imports of "the main module", which has to be the mapped game. Wine gives its own `ddraw.dll` for that path unless told otherwise
    (`WINEDLLOVERRIDES=ddraw=n`); that is recognized and works too.
 6. Reaching an address without a port, or executing data, ends the game with a message that names the address and function; `openmare.log` has registers and callers.
@@ -72,7 +72,7 @@ As retail: frames, unwind steps, catch blocks, MFC's message boxes. What a playe
 - Port and retail side by side for half an hour at "very fast" with the same rounds of clicks: no crash, level memory, handles and threads. Then half an hour of town
   screens. Not visited live: church, shipyard, weapon smith, moneylender, council.
 - The sea of a battle comes in one of several tints, drawn by lot in both programs; in rhost both draw the same battle picture, 0 pixels apart, in 16 and in 32 bit.
-- Windows 11: files, image and audit are checked there (`win.py`). Nobody has played there yet.
+- Windows 11: files, image and audit are checked there (`win.py`); a first session by a person (2026-12-23) found nothing wrong.
 
 ## Known gaps
 - Recorded games do not reach all of the game's code: a wrong or missing function may still be met. The message names it.

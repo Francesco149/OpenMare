@@ -575,7 +575,7 @@ The clock counts ticks from year 0, 365 * 256 a year, hence start values such as
 
 Once a week each town takes its head tax: `(3 * rich + 2 * wealthy + poor) * rate * 10 / 100`, with the rate in town +0x6f8, booked as coffer line 1. An earlier version of this entry took 3 : 2 : 1 for a moving average over time; it is a weight per class of citizen.
 
-> 📍 `game_world_daily_economy@0x5315c0`, `town_ledger_add@0x529f90`, `office_daily_wages@0x500820`, `office_weekly@0x5006f0`
+> 📍 `game_world_daily_economy@0x5315c0`, `town_ledger_add@0x529f90`, `office_daily_property_tax@0x500820`, `office_weekly@0x5006f0`
 
 ## 64. News travels: the sea map shows a distant town as it was up to 15 days ago
 **Class:** oddity · **Status:** retracted and rewritten 2026-12-23 (assembly) · **In play:** a famine far away appears on the map days late, but a relieved one vanishes at once
@@ -940,13 +940,13 @@ A version 11 file goes on with six 16-bit values (the last is the number of merc
 ## 96. Half of your property tax never reaches the town, and a mayor pays for what he takes
 **Class:** oddity · **Status:** amended 2026-12-23 (assembly): a tax, not an income · **In play:** property tax is taken weekly; a mayor who empties the coffers loses reputation
 
-`game_world_daily_economy@0x5315c0` books `(businesses + houses + 1) * town+0x2c6` for every office, every day (`office_daily_wages@0x500820`). It is property tax: `merchant_daily@0x4f7bb0` subtracts the merchant's sum (`+0x4a8`) from his gold once a week. The office keeps the same sum at `+0x438`, and `office_weekly@0x5006f0` pays only half of it into the town's coffers. The other half disappears.
+`game_world_daily_economy@0x5315c0` books `(businesses + houses + 1) * town+0x2c6` for every office, every day (`office_daily_property_tax@0x500820`). It is property tax: `merchant_daily@0x4f7bb0` subtracts the merchant's sum (`+0x4a8`) from his gold once a week. The office keeps the same sum at `+0x438`, and `office_weekly@0x5006f0` pays only half of it into the town's coffers. The other half disappears.
 
 On the 1st of a month `town_monthly_update@0x52a020` looks at a mayor who is a merchant: gold taken from the coffers minus gold donated, this month and last month together, halved. If that is positive, he loses 1 point of reputation in the town per 10,000 gold, at most 10. Each withdrawal is seen by two of these reviews.
 
 `town_ledger_add@0x529f90` keeps a running sum of special taxes at `town+0x6f4` that starts again when none was booked for 84 days. The date is in the upper three bytes of `+0x6f8`; the low byte is the head tax in percent. The comparison uses all four bytes, so a higher head tax makes the 84 days a few ticks longer.
 
-> 📍 `game_world_daily_economy@0x5315c0`, `office_daily_wages@0x500820`, `office_weekly@0x5006f0`, `town_monthly_update@0x52a020`, `merchant_decay_mayor_standing@0x4f9220`; `findings/game-world-tick.md`
+> 📍 `game_world_daily_economy@0x5315c0`, `office_daily_property_tax@0x500820`, `office_weekly@0x5006f0`, `town_monthly_update@0x52a020`, `merchant_decay_mayor_standing@0x4f9220`; `findings/game-world-tick.md`
 
 ## 97. Bad news travels by distance, good news arrives at once
 **Class:** oddity · **Status:** amended 2026-12-23 (assembly) · **In play:** you learn of a famine or siege days after it began, but its end shows immediately
@@ -1141,22 +1141,22 @@ That branch can never run. In front of it stands `mov edx, offset 0x4f3690; test
 ## 116. The League thanks the wrong merchant for fighting off a town's pirates
 **Class:** bug · **Status:** amended 2026-12-23 (assembly) · **In play:** the letter and the 4,000 gold for beating a town's pirates almost never reach the player
 
-Scheduler type 30 (`sched_run_siege@0x4dfd44`, a misleading name) runs the offence of a foreign town against the League. In the kind where the town sends out pirates, stage 2 waits for a human's ship to pass, puts a pirate next to it and stores **the ship's number**, cut to one byte, in +0x16 (0x4dff97). Stage 3 reads +0x16 as **a merchant's number** (0x4dffed). The letter about the attack (65), promising a bonus for each pirate, the thank-you letter with 4,000 gold after four captured ships (66), and further pirates then go to the merchant who happens to have that number. If no merchant has it, the event ends after the first pirate. The player is served only when the low byte of the ship's number equals his own.
+Scheduler type 30 (`sched_run_town_offence@0x4dfd44`) runs the offence of a foreign town against the League. In the kind where the town sends out pirates, stage 2 waits for a human's ship to pass, puts a pirate next to it and stores **the ship's number**, cut to one byte, in +0x16 (0x4dff97). Stage 3 reads +0x16 as **a merchant's number** (0x4dffed). The letter about the attack (65), promising a bonus for each pirate, the thank-you letter with 4,000 gold after four captured ships (66), and further pirates then go to the merchant who happens to have that number. If no merchant has it, the event ends after the first pirate. The player is served only when the low byte of the ship's number equals his own.
 
 Stage 4 belongs to boycotts: a mob empties the player's trading office in the town. The letter about it (67) should follow if any good was worth mentioning, but the flag is overwritten for each of the 24 goods and tested after the loop (0x4e0243, 0x4e0274). Only the last good counts: the office must have held 200 units of carbines. Otherwise the goods vanish without a word.
 
-> 📍 `sched_run_siege@0x4dfd44`, `ships_spawn_town_escort@0x5063c0` (creates the pirate)
+> 📍 `sched_run_town_offence@0x4dfd44`, `ships_spawn_town_pirate@0x5063c0` (creates the pirate)
 
 ## 117. A foreign town's export tax is decided by comparing it with one other town, not with all
 **Class:** bug · **Status:** amended 2026-12-23 (assembly) · **In play:** which town taxes which good is close to arbitrary
 
-`sched_run_siege_start@0x4e0334` (type 31, again a misleading name) picks an offence for a foreign town. For the export tax it tries seven goods: meat, honey, wine, skins, iron goods, wool and pottery. The town must make more than 1/20 of the whole Hanse's daily output (+0xc4), and its average daily outflow (+0x430) must exceed 1/20 of the whole Hanse's use. In other words, it must be an important source.
+`sched_run_town_offence_start@0x4e0334` (type 31) picks an offence for a foreign town. For the export tax it tries seven goods: meat, honey, wine, skins, iron goods, wool and pottery. The town must make more than 1/20 of the whole Hanse's daily output (+0xc4), and its average daily outflow (+0x430) must exceed 1/20 of the whole Hanse's use. In other words, it must be an important source.
 
 The loop that adds up the Hanse runs once per town, but its town pointer is built from the position of the good in the list (0..6) and never moves (0x4e0606..0x4e06aa). So it adds the same town N times: town 0 for meat, town 1 for honey, up to town 6 for pottery, each with its offices. With 24 towns, "more than 1/20 of all" becomes "more than 1.2 times that one town". If that town makes and uses none of the good, any producer qualifies.
 
 The winner gets the good in town +0x6f0, and `price_buy@0x52e430` then charges 15 % more for it there. For offence kind 1 (the special tax) +0x6f0 is set to 25, which is no good.
 
-> 📍 `sched_run_siege_start@0x4e0334`; `findings/economy-records.md`
+> 📍 `sched_run_town_offence_start@0x4e0334`; `findings/economy-records.md`
 
 ## 118. Fast forward after a won siege can crash the game
 **Class:** bug · **Status:** confirmed 2026-12-23 (assembly; the crash was reproduced in retail) · **In play:** win a siege, press F12 while the enemy is still leaving, stop some weeks later in the same town: crash
@@ -1236,7 +1236,7 @@ The four bytes are cleared only when the window opens more than 256 ticks (one d
 ## 126. The mood of beggars never changes, except that a repelled siege raises it for good
 **Class:** bug · **Status:** confirmed 2026-12-23 (assembly) · **In play:** every siege a town beats off makes it draw more beggars, for the rest of the game
 
-A town has four mood values (`+0x300`: rich, wealthy, poor, beggars). The daily update recomputes the first three and stops (`town_update_siege_effects@0x51c830`, a loop to 0x48 in steps of 24). In a town of a new game the fourth keeps its starting value of 50.
+A town has four mood values (`+0x300`: rich, wealthy, poor, beggars). The daily update recomputes the first three and stops (`town_update_mood@0x51c830`, a loop to 0x48 in steps of 24). In a town of a new game the fourth keeps its starting value of 50.
 
 One other place writes it: when the besiegers are beaten, the town gets +20 in a loop over all four (`0x629a32`: `mov edx, 4`). For the first three the daily update pulls the gift back within weeks. Nothing does this for the beggars, so their value goes 50, 70, 90 and so on.
 
@@ -1396,7 +1396,7 @@ A Hanse Day can decide on a measure, and three of them send out ships: a boycott
 
 Neither occurs. All three places that create such an event name a real town, and they suggest 2..5, 6, or 1..5, never 0. The hunt was cut off from its trigger, not removed.
 
-> 📍 `sched_run_hanse_measure@0x4e09d4`, `sched_run_hanse_day@0x4dc1f0`, `sched_run_town_event@0x4ea594`, `ui_town_hall_tick_alderman_office@0x5e87d0`; events from `sched_run_siege_start@0x4e0334`, `sched_roll_town_event@0x4dd530`, `sched_run_extra_tax@0x4eab94`.
+> 📍 `sched_run_hanse_measure@0x4e09d4`, `sched_run_hanse_day@0x4dc1f0`, `sched_run_town_event@0x4ea594`, `ui_town_hall_tick_alderman_office@0x5e87d0`; events from `sched_run_town_offence_start@0x4e0334`, `sched_roll_town_event@0x4dd530`, `sched_run_extra_tax@0x4eab94`.
 
 ## 143. The first player is always called up for a Hanse fleet
 **Class:** bug · **Status:** confirmed 2026-12-23 (assembly) · **In play:** in a game with several players, the first one with enough ships must join a boycott even if another has the larger fleet

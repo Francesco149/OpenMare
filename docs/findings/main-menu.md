@@ -69,7 +69,8 @@ Retail only redraws what is dirty (unless `force_redraw` is set in `gl.cfg`).
 - Press on an item (and no press in progress): click sound 8000, `+0x290 = item`, `+0x2b5 = 1`.
 - Release on the same item: `+0x2b4 = 1`.
 
-Hover is only re-evaluated on a `WM_MOUSEMOVE` that reaches the screen (quirk #26 about its `wParam`).
+Hover is only re-evaluated on a `WM_MOUSEMOVE` that reaches the screen. Replayed moves may need bit 0x80 in `wParam`: that is
+for GOG's `ddraw.dll` wrapper, the game never tests it (quirk #26).
 
 ## Click dispatch
 
@@ -119,7 +120,7 @@ The Multiplayer screen (`ui_menu_on_frame@0x438680`, module `ui_menu_screens`) i
 | `+0x204` | 1 | flags: `0x80` selected (one item), `0x02` activated |
 | `+0x1c14` | 0xe8 | button A per item, the normal text |
 | `+0x2354` | 0xe8 | button B per item, the highlighted text |
-| `+0x214`, `+0x4860` | | current page |
+| `+0x214` | 4 | town number, 40 = none chosen |
 | `+0x4cb0` | | selected item |
 
 On a new selection (`0x43d141`..`0x43d1af`): hide new A, show new B, hide old B, show old A, then move the `0x80` bit.

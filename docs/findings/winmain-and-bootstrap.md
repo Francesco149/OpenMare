@@ -30,12 +30,16 @@ How `Patrician3.exe` starts and runs a frame, from its disassembly and the in-pr
 `thiscall` on the application object (`g_app@0x6cc3f0`). Any failed step shows `app_fatal_error@0x4649f0`.
 
 1. Command line: `server`, `ip:a.b.c.d`, `name:`, `players:` (default 8), `password:`, `norescheck`, `nointro`, `lowintro`.
+   `/norescheck` has no effect in this build, it is always on: both places that test for it ignore the answer (`0x4634b7`,
+   `ui_options_load@0x45ce70`).
 2. Display options (`display_opts_*@0x402de0..0x402960`): load from the registry, test that some mode works ("run P2Setup.exe") and that the
    800x600 menu mode works.
 3. `CreateDirectoryA` of the save and map folders, `timeBeginPeriod(1)`.
 4. `sgl_load_settings` (`gl.cfg`, `game.ini`), then width 800, height 600, 16 bits and full screen are set in `g_display_settings@0x6dcb70`.
 5. `sgl_boot_hardware`, `app_main_window_create@0x4c0a20` (hides the cursor), window icon.
 6. Unless `nointro` (or a network start): run `binkplay.exe` on the three `intro*.bik` and wait.
+   The same player later shows `sound.cp0`, a Bink film under another name, when the local player becomes Alderman (event 37,
+   `ui_event_window_start@0x469af0`).
 7. `archive_open@0x4bc880`, one rectangle clipper, `set_display_mode@0x4bccc0`.
 8. Six fonts from `scripts\fonts.ini` into `g_fonts@0x6dcd28` (168 bytes each).
 9. `ui_screen_list_load_cursors@0x4b8940` (cursor animations from the default ini, texture group 15000).

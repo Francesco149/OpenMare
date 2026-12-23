@@ -9,7 +9,7 @@ Record layouts are in `kb/types.h` (`ships_t`, `ship_t`, `convoy_t`, `captain_t`
 | offset | what |
 |---|---|
 | `+0x00` | persons (captains, pirates, administrators), stride 0x10, count `+0xf2`, free head `+0xe0` |
-| `+0x04` | ship array, stride 0x180; holds storms too (status 0x15, quirk #72); count `+0xf4` |
+| `+0x04` | ship array, stride 0x180; holds storms too (status 0x15); count `+0xf4` |
 | `+0x08` | convoy array, stride 0x3c; count `+0xf6` |
 | `+0x0c` | five pirate-fleet objects (`fleet_t*`), for owner bytes past the merchants |
 | `+0x20` | 16 storms, 12 bytes each |
@@ -202,7 +202,7 @@ record on a free list.
 ## The storm tick (`ships_storm_tick@0x5053c0`)
 
 Storms do not move (quirk #77). A storm is `{u16 ship, duration, i16 x, y, u16 type, fade}` at `0x6dd7c0`; its entity in the ship array has
-status 0x15. Types: 0 late summer, 1 early summer, 2 winter. Spawning: `weather-season.md`.
+status 0x15. Types: 0 summer, 1 summer and harmless (quirk #147), 2 winter. Spawning: `weather-season.md`.
 
 - Neighbours come from the x list, a box of 36 units each way.
 - A ship in the box with a captain avoids it (`storm_avoid@0x505290`): it takes the first waypoint more than 36 units from the storm,
@@ -211,13 +211,14 @@ status 0x15. Types: 0 late summer, 1 early summer, 2 winter. Spawning: `weather-
 
 | type | hull | movement |
 |---|---|---|
-| 0 | -max/64 | stalled |
-| 1 | none | stalled |
+| 0 | -max/64 | stall attempted |
+| 1 | none | stall attempted |
 | 2 | -max/32 | free |
 
-- Damage to a convoy member hits every member, each kept at 1 hull or more, once per member in the core. A lone ship is not clamped, so
-  storms sink it.
+- Damage to a convoy member hits every member, each kept at 1 hull or more. Normally only the leader is in the x list, so a
+  convoy is hit once per run. A lone ship is not clamped, so storms sink it.
 - Stall: velocity is subtracted from the position while the integer cell stays the same, then convoy members are moved to match.
+  A ship sails about 0.7 to 1.35 units a tick, so the first subtraction usually leaves the cell and nothing is held (quirk #77).
 - `fade` falls by 4 a step; `duration` by 8, and below 8 the storm is removed.
 
 Seen live: a winter storm took 1,312 hull per step from a 42,000-hull snaikka (plus wear) and sank a parked one with the letter "Sank". A

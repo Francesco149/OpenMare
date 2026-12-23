@@ -38,29 +38,26 @@ with two initialisers 0x30 bytes apart and has at most one string initialiser ne
 linked in alphabetical order of their (German) class names inside each project directory. Other starts are inferred.
 The SGL (`ddraw_Dll.dll`) has RTTI for MFC and the standard library only, none for Ascaron's classes.
 
-## Corrections (the disassembly against our docs)
-- **`0x6e55d0` is the battle manager, not an AI player.** vtable 0x67ad44 (0x1e98 bytes) = battle at sea, 0x67aaa0 (0x2f24) = battle at
-  a town or pirate nest. `aiplayer_*` = `battle_*`, `aiunit_*` = `battle_unit_*`, `aigraph_*` = sorted collision boxes, "auto-route
-  record" = a shot in flight (`src/worldsave.h`, `save-game-format.md`, quirks #67 / #93).
-- **"AI trader" objects (town side record +8) are sieges** (`siege_t`); `ai_near_*` / `ai_anchor` = wall towers and gate of a siege.
-- `0x4ecf64` is the interpreter of the mission scripts (scheduler type 27).
-- Parchment windows: vtable +0x118 closes, +0x120 shows (`trade-window.md` calls 0x4a9ed0 "Toggle/Show").
-- `view +0xd0` is "is clean" (`IsRectEmpty`). The active screen's key-up (0x4b9300) only restarts the tooltip delay; it does not
-  call vtable +0x20, which is the hit test (`trade-window.md`).
-- `engine-actions.md`: op 0x0c = ship upgrade, 0x15 = form a convoy, 0x27 = add building goods, 0x30..0x32 = food and gold for the
-  church, 0x89..0x8e = Prince, overland deliveries, siege.
-- `economy-records.md`: town +0x784 is the office chain head, the coffers are +0x700; +0x101b of the side record counts the weeks to
-  the Prince's own purchase.
-- `building_t`: +0 is the row, +1 the column (0x53cf50: `tiles[row * columns + column]`); `town_map_t` +4 rows, +8 columns.
-- The town's tile pointer (+0x80c) is the last member of the town map (+0x7a4, 0x6c bytes).
-- `merchant +8` is a u16 of AI flags, `+0x14` a u16 whose high byte is the "title" byte +0x15, `+0x16` an i16 whose high byte is +0x17.
-- The price object 0x6de3d8 is 0xc8 bytes: two tables of inverse prices (+0, +0x68), a constant (+0x60), the scarcity factor (+0x64).
-- The convoy's +2 is a scheduler index (0x4d8db0 = `sched_at`), not a side pool; ship +0x158 = pirate fleet.
-- `0x4be060` (`worldload_navmap` in the port) is the general ini string reader. 0x6dccf0 is the frame's absolute time, 0x6dccf4 its duration.
-- vars.json `click_x` / `click_y` = the position of the last drawn cursor.
-- `ingame-sim-objects.md`: creature types 0..4 are citizens, 15 birds, 13 ships, 30 flags; `water-desaturation.md`: 0x59d940..0x59fc40 is a
-  water ripple field, not relief shading.
-- Retail quirk: op 0x80 looks up scheduler record 0x80, its own code, instead of the one in its payload (`push 0x80` at 0x536765).
+## Names that mislead
+The generated C takes struct and union member names from the types inside IDA's syntax-tree export, not from `types.h`.
+So renaming a member that the C spells breaks the compile until the trees are exported again (`ida.py ctree`). Type, enum
+constant and function names can change freely. A member name that two records share is part of the function keys
+(`tools/port/keys.py`), so renaming one of them can void evidence.
+
+Until the next export these keep a wrong or empty name, and the comment in `types.h` says what they hold:
+
+| member | holds |
+|---|---|
+| `merchant_t.title_b` | captured ships |
+| `merchant_t.f_470`, `f_474`, `f_498` | hold capacity and crew of all his ships, open debt |
+| `office_t.rent`, `rent_last` | property tax, this week and last week |
+| `town_t.hospitals` | defence towers; the hospitals are `f_773`, chapels `f_771`, wells `f_789` |
+| `game_world_t.f_8c` | difficulty level 0..4 |
+| `anim2d_t.frame_x`, `frame_y` | rectangles and layer counts per frame |
+| `sched_data_t.siege`, `wealth_tax`, `ai_offer` | a foreign town's offence (`sched_town_offence_t`), a company share's dividend, a repeated ship order (`sched_new_ship_t`) |
+
+The hand-written modules in `src/` use older names: `aiplayer_*` / `aiunit_*` are the battle manager and its units
+(`battle_*`), and the "AI traders" of the town side record are sieges (`siege_t`).
 
 ## Open
 - About 1,370 engine functions (10 % of the code bytes) have no name, among them ship menu pages (0x48cf50..0x494f90), statistics charts (0x49fd70..0x4a3fa0), debug

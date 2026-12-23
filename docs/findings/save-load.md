@@ -47,8 +47,8 @@ Read whole, parsed in memory. All 4-byte cells are copied verbatim.
 | then | i32 centre x, i32 centre y |
 | optional | i32, i32 (forced to 0 for town index > 192) |
 
-A cell is `{u16 tile id, u8 sub-image, u8 tall}`. Sub-image 0xff means empty. `tall` is the number of rows north of this cell that belong
-to a structure standing here. `0.town` (Luebeck) is 128 x 226 with trailer 67, 74, 0, 0.
+A cell is `{u16 tile id, u8 sub-image, u8 tall}`. Sub-image 0xff means empty. `tall` is a look-ahead: the distance in double rows
+south (down the map, same column) to the furthest sprite that can still cover this cell (quirk #41). `0.town` (Luebeck) is 128 x 226 with trailer 67, 74, 0, 0.
 
 - **Layer 0** is ground: grass, water, cliffs, roads. Only cliffs have `tall` set.
 - **Layer 1** is scenery: trees, bushes, goods, stalls, fences, and `{tile 0, tall = n}` markers.
@@ -115,7 +115,8 @@ current town `+0xc324`). If the town changes: leave the old one, `town_view_load
 market people and the rest. If it is the same town and re-centring is asked, only the camera moves, to the town record's centre
 (`town+0x800` used as x, `+0x801` as y). On first load the camera centres on the two words of the `.town` trailer.
 
-The town index is first remapped (quirk #39): 0xff stays; below the town count, `0x6de4e0[index & 0x7f]`; else a fallback from state.
+The town index is first remapped: 0xff stays; below the town count, `0x6de4e0[index & 0x7f]`. The codes 0xfe down to 0xfa are
+the pirate hideouts of `g_ships.fleets[0..4]`, with map `0xfe - (fleet[0xf] & 3)` (quirk #39).
 Without a `.town` file, `town_view_load_fallback@0x58b680` runs.
 
 ### The camera
@@ -148,7 +149,8 @@ centres on a cell; `town_view_scroll_step@0x58e440` is the arrow-key step (0, 0x
 `town_view_draw_terrain@0x590f30` walks the ground grid: `screen_x = col * 34 + (row & 1) * 17`, `screen_y = row * 11`.
 
 1. Ground pass: each cell's sprite, virtual slot `+0x18`.
-2. Tall pass over the lower rows: for cells with `tall != 0`, climb that many rows and insert each sprite into a list sorted by screen y
+2. Look-ahead pass over the rows just below the view: a cell with `tall = n` visits n more cells, two rows further down each, and
+   puts the sprites that reach up into the view into a list sorted by screen y
    (`+0x4e0`, 0x14-byte records), so overlapping structures paint in order.
 3. Draw the list.
 4. Draw the marker if `+0xc328` / `+0xc32c` are set.

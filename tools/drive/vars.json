@@ -199,7 +199,7 @@
  "click_x": {
   "addr": "6da7f8",
   "type": "s32",
-  "note": "the last mouse click (game coordinates)"
+  "note": "position of the last drawn cursor (game coordinates), not of the last click"
  },
  "click_y": {
   "addr": "6da7fc",

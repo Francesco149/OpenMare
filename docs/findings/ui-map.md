@@ -45,7 +45,7 @@ frames later.
 
 Space trade window (needs about 2 s after selecting a ship; earlier it opens Town ↔ Office and deselects) · Tab,
 Shift+Tab, CapsLock+Tab cycle own ships in the town (nothing on the sea map) · keypad +/− speed (very slow to very
-fast) · `k:19` Pause (ticks 10 times longer) · F5 minimap town / sea · F6 ship overview · F7 news · F8 sea map · F12 fast
+fast) · `k:19` Pause (3,515 ms a tick at any speed) · F5 minimap town / sea · F6 ship overview · F7 news · F8 sea map · F12 fast
 forward · ESC deselects, or opens Options · Enter chat line · 1–4 quantity 1 / 5 / 50 / Max in the trade window ·
 F1–F4, F9–F11 nothing seen.
 

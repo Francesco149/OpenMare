@@ -97,7 +97,7 @@ cleared and the index reset.
 | `+0x0` u16 | entity index in the ship array (storms are entities like ships), `0xffff` free |
 | `+0x2` u16 | duration left, in ticks |
 | `+0x4` / `+0x6` s16 | position at the spawn |
-| `+0x8` u16 | type: 0 late summer, 1 early summer, 2 winter |
+| `+0x8` u16 | type: 0 summer, 1 summer and harmless, 2 winter |
 | `+0xa` u16 | countdown of the storm's map symbol, -4 per storm step |
 
 ### Daily proximity flag
@@ -113,8 +113,9 @@ grid `0x6cbdc8`, one cell = 3.536 units) and a squared distance of at least 5000
 submit operation `0x78 = {type, duration, x, y}` with a duration of `2560 + 1280 * rand() / 0x7fff` ticks
 (10 to 15 days).
 
-**Summer** (at most one storm per call, 5 position tries). Needs 5 free slots in the operation queue (52). Days below
-144 give type 1 (templates at `0x672758`), later days type 0 (templates at `0x6726e0`); records are
+**Summer** (at most one storm per call, 5 position tries). Needs 5 free slots in the operation queue (52). Days divisible
+by 9 give type 1 (templates at `0x672758`), all other days type 0 (templates at `0x6726e0`). The harmless type was meant for
+the days before 144, but the test reads the low byte of a float (quirk #147). Records are
 `{s16 x, y, dx, dy}`. The template is `14 * rand() / 0x8000`. It is used with probability:
 
 | type | 1/3 | 1/2 | 1 |
@@ -136,8 +137,8 @@ class 4 (`ships_alloc@0x507d60`), stores the position in both, appends it to the
 ### Life
 
 Storms do not move. Every eighth tick `ships_storm_tick@0x5053c0` handles each: ships within a squared distance of 784
-take damage (type 0: 1/64 of maximum hit points; type 2: 1/32; at least 1 point remains) and, for types 0 and 1, lose
-part of their movement; the duration falls by 8 and the storm is removed below 8. Details:
+take damage (type 0: 1/64 of maximum hit points; type 1: none; type 2: 1/32; convoy members keep at least 1 point). For
+types 0 and 1 the code also tries to hold the ship in place, with hardly any effect; the duration falls by 8 and the storm is removed below 8. Details:
 [`ships-convoys.md`](ships-convoys.md), quirk #77.
 
 ## Observed: a winter (January to March 1347)

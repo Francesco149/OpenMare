@@ -15,7 +15,8 @@ The terrain and map files a new game reads are in `save-load.md`; record layouts
 
 The writer's disk directories are `save\Mehr`, `save\Ein`, `save\Kam` (settings `+0xd`: below 3, 3, 5). A name has at most 12
 characters. `.pat` holds the game state, `.pst` the statistics. The missions are archive members of `p2arch0_eng.cpr`:
-`missav\1..7.pat`, `0100..0204.pat` (campaign chapters), `tut0..tut4.pat` with `Tut0..Tut4.pst`. Tutorial worlds cannot be saved.
+`missav\1..7.pat` (the campaigns), `tut0..tut4.pat` with `Tut0..Tut4.pst`. Tutorial worlds cannot be saved.
+`missav\0100..0104.pat` and `0200..0204.pat` are leftovers of Patrizier II (campaign chapters) that nothing loads.
 
 ## Loading
 

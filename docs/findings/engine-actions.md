@@ -42,7 +42,8 @@ Notes where the code says more than the name:
   with a number of upgrade levels (ship status 7), taking the material from the town, the owner's office and his ships there.
 - **0x27** adds building material to a town: the low byte of the first word is the town, its sign bit adds 100,000 of good 17,
   and the three other words add to goods 19, 11 and 12.
-- **0x80** looks up scheduler record 0x80 (its own code) instead of the record in the payload: a retail bug.
+- **0x80** looks up scheduler record 0x80 (its own code) instead of the record in the payload: a retail bug, so in a network
+  game every trial's dice stay at 0xffff (quirk #133).
 
 ## Trade
 

@@ -573,18 +573,21 @@ Dispatcher `sched_run_due@0x4d85c0` (24-byte records, type at +6; `sched_type_t`
 | type | handler | what / how to provoke |
 |---|---|---|
 | 9 | `sched_run_harvest@0x4e2824` | an unusual harvest in a town |
-| 11 | `sched_run_ai_offer@0x4e37f4` | a rich AI merchant repeats an order: long games |
+| 11 | `sched_run_new_ship@0x4e37f4` | a rich AI merchant repeats an order: long games |
 | 39 | `sched_run_captain_leaves@0x4ddc00` | a captain leaves |
 | 40 | `sched_run_captain_demand@0x4ddf40` | a captain's demand |
 | 41 | `sched_run_captain_tavern@0x4dde70` | a captain waits in a tavern, then goes |
-| 45 | `sched_run_ai_bid@0x4e2bc4` | an AI bidder at an auction: we must bid |
+| 45 | `sched_run_auto_bid@0x4e2bc4` | a bid limit left in the guild window: set one and wait |
 
 ## Code the shipped game cannot reach (do not chase)
 
 - The developers' `CDebugWnd` (`debug_window`, `debug_dialogs`, about 50 KB): its only window creator `0x4105d0`
   ("Patrizier 2 Debug Window") has no caller and no pointer anywhere in the exe; no hotkey, ini switch or flag opens it.
+  It does work when called: `debug_wnd_ctor@0x4103d0`, then `debug_wnd_create@0x4105d0`.
   WinMain `0x463240` reads only `/server`, `/ip`, `/name:`, `/players:`, `/password:`, `/norescheck`, `/nointro`,
   `/lowintro`.
+- The statistics window has two tabs without a button, "Debug A" and "Debug B", with nine working pages (`0x13..0x1b` of
+  `ui_chart_window_set_page@0x4a5dd0`). The first page of each tab is a byte at `+0xb4..+0xba` of the menu object `0x6ce6d8`.
 - Statically dead elsewhere (no caller, no pointer): most of `gfx_font` (about 5 KB), parts of `ui_viper_list`,
   `ui_side_menu_ship`, `ui_screen`, `ui_building_info`, `ui_texture_button`, `engine_boot`. By this test about 120 KB of
   engine code is dead (a heuristic: a vtable slot keeps a function "live" even if never called).

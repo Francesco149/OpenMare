@@ -40,7 +40,8 @@ sub-image is 8 bytes `{src_x, src_y, w, h}` (array at `sprite+0x10`, texture at 
 
 `dst_x = sx` (`sx + w` for the mirrored wide strips), `dst_y = sy - h + 11`.
 
-Vegetation tiles use `dst_y = sy - h`: buildings anchor 11 px lower. Which shared sprite definition a building uses is per
+Vegetation and buildings share this anchor: both draw at y minus the image height, and the 11 is the half tile height that
+`town_view_draw_objects@0x591440` adds to its first row (quirk #54). Which shared sprite definition a building uses is per
 class (virtual `+0x74`): e.g. `sprite_house_get_def@0x54eac0` indexes `sprite_house_defs@0x6dfcc0`,
 `sprite_lighthouse_get_def@0x583ca0` returns `0x6e48c0`. Draw functions: `sprite_building_draw@0x552c90`,
 `sprite_def_draw@0x551c80`.

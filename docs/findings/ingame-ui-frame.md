@@ -41,7 +41,8 @@ The detail area is the background of the side menu with nothing selected. The sc
 (`sidemenu.ini [AnimButton1]`, `TexCol=1`, `Pos=540 338` before the shift); `AniRolleB.bmp` is its other animation frame.
 Chrome, frame, buttons, edge and shadow are painted when the town loads and after that only when dirty.
 
-Retail shows 8-bit palettized textures slightly darker than the file: `((v - 1) * 254) >> 8` per value (quirk #48).
+Draws on the SGL's blend path come out slightly darker than the file, `((v - 1) * 254) >> 8` over black; plain and
+colour-keyed copies are exact (quirk #48).
 
 ## Tool buttons
 
@@ -101,8 +102,8 @@ The side menu roll: `ui_menu_base_roll_open@0x440e50` plays row 0 with `2 * g_me
 | population | 72 | 1 | `this+0x2630` |
 | office count | 944 | 2 | `this+0x262c` |
 
-- **Money** is an odometer: every `MoneyUpdateMS` it adds the largest `10^k + 7` step that fits the gap to the real balance,
-  with dots between thousands (quirk #49).
+- **Money** is an odometer: every `MoneyUpdateMS` it moves toward the real balance by `c + 7`, c the smallest power of ten
+  `>= gap / 10` (integer division), never past the target (quirk #49). Dots between thousands.
 - **Date**: `calendar_update_date@0x5310d0`: `year = tick / ticks_per_year` (365 days, no leap years), month from a
   cumulative-days table, `day = day_of_year - table[month] + 1`; month names at `0x6c0d04`.
 - With `this[0x98d] == 1` (sea map) four ship/convoy counts are drawn under the sea-map buttons (`this+0x261c..0x2628`). A

@@ -116,6 +116,7 @@ typedef enum ship_dirty_t {
 
 /* Bits of town_t.state_flags */
 typedef enum town_flag_t {
+    TOWN_F_WINTER                     = 0x00000002,  /* December to February */
     TOWN_F_PLAGUE                     = 0x00000008,
     TOWN_F_SIEGE                      = 0x00000010,
     TOWN_F_HOME_ALLOWED               = 0x00000040,  /* can be a home town */
@@ -132,65 +133,67 @@ typedef enum town_flag_t {
 } town_flag_t;
 
 /* Record types of the scheduler (sched_rec_t.type) */
+/* EREIGNIS_* is the program's own name of the type (pointer table 0x693990, index = type). Where it disagrees with what the
+   handler does (0, 3, 8, 12, 47) the constant follows the handler. */
 typedef enum sched_type_t {
-    SCHED_IMMIGRANTS                  = 0,  /* handler 0x4db330; 10 days + rand 0..1023 ticks; kept */
-    SCHED_DEBT                        = 1,  /* handler 0x4db4e0; due at repayment, re-armed +0xa00 while open */
-    SCHED_ELECTION                    = 2,  /* handler 0x4dbb00; yearly per town; kept */
-    SCHED_WORLD10                     = 3,  /* handler 0x4dda40; +0xa00 (10 days); kept */
-    SCHED_MERCHANT_TURN               = 4,  /* handler 0x4dfc94; AI: own think period, human +0x1f00; kept */
-    SCHED_TRIAL                       = 5,  /* handler 0x4e5b84; stages, then freed */
-    SCHED_YARD_EXPERIENCE             = 6,  /* handler 0x4e2144; +0x700 (weekly); kept */
-    SCHED_FEAST                       = 7,  /* handler 0x4e23a4; once */
-    SCHED_PIRATES                     = 8,  /* handler 0x4e2634; +0x400 or handler; kept */
-    SCHED_HARVEST                     = 9,  /* handler 0x4e2824; stages, +0x700 each at first */
-    SCHED_SHIP_AUCTION                = 10,  /* handler 0x4e2cd4; phases, then freed */
-    SCHED_AI_OFFER                    = 11,  /* handler 0x4e37f4; +period + 1 until success or tries used */
-    SCHED_LAND_TRANSPORT              = 12,  /* handler 0x4e38b4; stages, then freed */
-    SCHED_SEASON                      = 13,  /* handler 0x4e4984; +0x100 (daily); kept */
-    SCHED_GAME_GOAL                   = 14,  /* handler 0x4e4a44; handler; kept until the goal */
-    SCHED_RAID                        = 15,  /* handler 0x4e5664; once */
-    SCHED_DELIVERY                    = 16,  /* handler 0x4e63e4; +32 at sea, +256 in wrong port, until done */
-    SCHED_CONTRACT                    = 17,  /* handler 0x4e6744; deadline, then daily while goods remain */
-    SCHED_EXPEDITION                  = 18,  /* handler 0x4e6a54; until the return */
-    SCHED_AGREEMENT                   = 19,  /* handler 0x4e7a14; +64 while pending */
-    SCHED_REMINDER                    = 20,  /* handler 0x4e7bb4; +0x100 + rand 0..15; dispatcher keeps it only when 0x6dfc18 is set */
-    SCHED_WEDDING                     = 21,  /* handler 0x4e7c74; once or re-armed by the handler */
-    SCHED_BROKER                      = 22,  /* handler 0x4e8234; handler, +0x6400 after an offer; kept */
-    SCHED_BRIDE_LETTER                = 23,  /* handler 0x4e8684; once; handler gets record + 8 */
-    SCHED_WEALTH_TAX                  = 24,  /* handler 0x4e8804; four fixed days a year (table 0x672d78) */
-    SCHED_LOAN_OFFERS                 = 25,  /* handler 0x4e8e24; +144 / 192 / 256 + open offers; kept */
-    SCHED_TOWN_SAILORS                = 26,  /* handler 0x4f6c10; (due + 0x40) & ~0xf; kept; runs per merchant */
-    SCHED_MISSION_SCRIPT              = 27,  /* handler 0x4ecf64; set by the script; heap block +12 freed with the record */
-    SCHED_PLAGUE                      = 28,  /* handler 0x4e9094; step + 1 ticks until the end tick */
-    SCHED_FIRE                        = 29,  /* handler 0x4e9564; short steps, then freed */
-    SCHED_SIEGE                       = 30,  /* handler 0x4dfd44; stages: +0x300 / +0x80 / +0x200 / +0x129 */
-    SCHED_SIEGE_START                 = 31,  /* handler 0x4e0334; day 148 onwards */
-    SCHED_DIET                        = 32,  /* handler 0x4dbbd0; yearly, phases in the due tick's low byte; kept */
-    SCHED_HANSE_DAY                   = 33,  /* handler 0x4dc1f0; phases in the due tick's low byte */
-    SCHED_SHORTAGES                   = 34,  /* handler 0x4db7c0; handler; kept */
-    SCHED_BOYCOTT                     = 35,  /* handler 0x4e09d4; phases */
-    SCHED_BLOCKADE                    = 36,  /* handler 0x4e09d4; phases */
-    SCHED_DEMOLISH_AT                 = 37,  /* handler 0x4e1b84; steps until progress reaches 0 */
-    SCHED_DEMOLISH_OWN                = 38,  /* handler 0x4e1e54; steps until progress reaches 0 */
-    SCHED_CAPTAIN_LEAVES              = 39,  /* handler 0x4ddc00; until the captain could be freed */
-    SCHED_CAPTAIN_DEMAND              = 40,  /* handler 0x4ddf40; stages */
-    SCHED_CAPTAIN_TAVERN              = 41,  /* handler 0x4dde70; +0xe00 once, then freed */
-    SCHED_AI_OFFICE                   = 42,  /* handler 0x4de4f0; +0x1500 without a founder; kept */
-    SCHED_AI_SHIP_ORDER               = 43,  /* handler 0x4de790; +0x1500 / +0x2400; kept */
-    SCHED_AI_BUILD                    = 44,  /* handler 0x4deba0; +period; rescale (4dea20) every 0x5d00 ticks; kept */
-    SCHED_AI_BID                      = 45,  /* handler 0x4e2bc4; follows the auction */
-    SCHED_COUNCIL_VOTE                = 46,  /* handler 0x4e9a94; +1 / +4 within the day */
-    SCHED_TOWN_GROWTH                 = 47,  /* handler 0x4ea0d4; +0x100 or longer */
-    SCHED_TOWN_EVENT                  = 48,  /* handler 0x4ea594; event tick + 0xa00 */
-    SCHED_EXTRA_TAX                   = 49,  /* handler 0x4eab94; once */
-    SCHED_ALDERMAN_MISSION            = 50,  /* handler 0x4eafe4; +0x200 while open, then per kind */
-    SCHED_GOODS_GIFT                  = 51,  /* handler 0x4ec934; once */
-    SCHED_PIRATE_FLEET                = 52,  /* handler 0x4e09d4; phases; +8 chain saved by 4f39e0 */
-    SCHED_PORT_REOPEN                 = 53,  /* handler 0x4e94a4; once */
-    SCHED_BUILDING_AUCTION            = 54,  /* handler 0x4e2cd4; as type 10 */
-    SCHED_JAIL_END                    = 55,  /* handler 0x4d85c0; once; inline in the dispatcher, clears merchant +0x608 bit */
-    SCHED_MAYOR_BUILDING              = 56,  /* handler 0x4ecb14; +0x3e00 and more until done */
-    SCHED_FOUNDED_TOWN                = 57,  /* handler 0x4ecdf4; +0x100 / +0x1f00 until done */
+    SCHED_IMMIGRANTS                  = 0,  /* EREIGNIS_PFEFFER; handler 0x4db330; 10 days + rand 0..1023 ticks; kept */
+    SCHED_DEBT                        = 1,  /* EREIGNIS_KREDITE; handler 0x4db4e0; due at repayment, re-armed +0xa00 while open */
+    SCHED_ELECTION                    = 2,  /* EREIGNIS_BM_WAHL; handler 0x4dbb00; yearly per town; kept */
+    SCHED_WORLD10                     = 3,  /* EREIGNIS_CONTROL; handler 0x4dda40; +0xa00 (10 days); kept */
+    SCHED_MERCHANT_TURN               = 4,  /* EREIGNIS_HANDLER; handler 0x4dfc94; AI: own think period, human +0x1f00; kept */
+    SCHED_TRIAL                       = 5,  /* EREIGNIS_ANKLAGE; handler 0x4e5b84; stages, then freed */
+    SCHED_YARD_EXPERIENCE             = 6,  /* EREIGNIS_WERFTQUALITAET; handler 0x4e2144; +0x700 (weekly); kept */
+    SCHED_FEAST                       = 7,  /* EREIGNIS_STADTFEST; handler 0x4e23a4; once */
+    SCHED_PIRATES                     = 8,  /* EREIGNIS_KAPITAENUPDATE; handler 0x4e2634; +0x400 or handler; kept */
+    SCHED_HARVEST                     = 9,  /* EREIGNIS_MISSERNTE; handler 0x4e2824; stages, +0x700 each at first */
+    SCHED_SHIP_AUCTION                = 10,  /* EREIGNIS_VERSTEIGERUNG; handler 0x4e2cd4; phases, then freed */
+    SCHED_NEW_SHIP                    = 11,  /* EREIGNIS_SCHIFFNEUBAU; handler 0x4e37f4; +period + 1 until success or tries used */
+    SCHED_LAND_TRANSPORT              = 12,  /* EREIGNIS_GEBURTSTAG; handler 0x4e38b4; stages, then freed */
+    SCHED_SEASON                      = 13,  /* EREIGNIS_WETTERKONTROLLE; handler 0x4e4984; +0x100 (daily); kept */
+    SCHED_GAME_GOAL                   = 14,  /* EREIGNIS_ENDBEDINGUNG; handler 0x4e4a44; handler; kept until the goal */
+    SCHED_RAID                        = 15,  /* EREIGNIS_EINBRECHER; handler 0x4e5664; once */
+    SCHED_TRAVELLER                   = 16,  /* EREIGNIS_REISENDER; handler 0x4e63e4; +32 at sea, +256 in wrong port, until done */
+    SCHED_CONTRACT                    = 17,  /* EREIGNIS_LIEFERUNG; handler 0x4e6744; deadline, then daily while goods remain */
+    SCHED_EXPEDITION                  = 18,  /* EREIGNIS_EXPEDITION; handler 0x4e6a54; until the return */
+    SCHED_AGREEMENT                   = 19,  /* EREIGNIS_SPIELERANGEBOT; handler 0x4e7a14; +64 while pending */
+    SCHED_REMINDER                    = 20,  /* EREIGNIS_HOTSEATSPIELER; handler 0x4e7bb4; +0x100 + rand 0..15; dispatcher keeps it only when 0x6dfc18 is set */
+    SCHED_WEDDING                     = 21,  /* EREIGNIS_SPIELERHEIRAT; handler 0x4e7c74; once or re-armed by the handler */
+    SCHED_BROKER                      = 22,  /* EREIGNIS_WERBER; handler 0x4e8234; handler, +0x6400 after an offer; kept */
+    SCHED_BRIDE_LETTER                = 23,  /* EREIGNIS_NEUEBRAUT; handler 0x4e8684; once; handler gets record + 8 */
+    SCHED_SHARE_DIVIDEND              = 24,  /* EREIGNIS_ANTEILE; handler 0x4e8804; a company share's dividend on four fixed days a year (table 0x672d78) */
+    SCHED_LOAN_OFFERS                 = 25,  /* EREIGNIS_KREDITUPDATER; handler 0x4e8e24; +144 / 192 / 256 + open offers; kept */
+    SCHED_TOWN_SAILORS                = 26,  /* EREIGNIS_NEUESEELEUTE; handler 0x4f6c10; (due + 0x40) & ~0xf; kept; runs per merchant */
+    SCHED_MISSION_SCRIPT              = 27,  /* EREIGNIS_MISSION; handler 0x4ecf64; set by the script; heap block +12 freed with the record */
+    SCHED_PLAGUE                      = 28,  /* EREIGNIS_SEUCHEINDERSTADT; handler 0x4e9094; step + 1 ticks until the end tick */
+    SCHED_FIRE                        = 29,  /* EREIGNIS_FEUERINDERSTADT; handler 0x4e9564; short steps, then freed */
+    SCHED_TOWN_OFFENCE                = 30,  /* EREIGNIS_AKTIONDERSTADT; handler 0x4dfd44; a foreign town's offence against the League, not a siege (siege_t); stages +0x300 / +0x80 / +0x200 / +0x129 */
+    SCHED_TOWN_OFFENCE_START          = 31,  /* EREIGNIS_STADTLOGIK; handler 0x4e0334; picks the next offence, day 148 onwards */
+    SCHED_DIET                        = 32,  /* EREIGNIS_AELDERMANNWAHL; handler 0x4dbbd0; yearly, phases in the due tick's low byte; kept */
+    SCHED_HANSE_DAY                   = 33,  /* EREIGNIS_HANSETAG; handler 0x4dc1f0; phases in the due tick's low byte */
+    SCHED_SHORTAGES                   = 34,  /* EREIGNIS_STADTANGEBOTE; handler 0x4db7c0; handler; kept */
+    SCHED_BOYCOTT                     = 35,  /* EREIGNIS_BOYKOTT; handler 0x4e09d4; phases */
+    SCHED_BLOCKADE                    = 36,  /* EREIGNIS_BLOCKADE; handler 0x4e09d4; phases */
+    SCHED_TOWER_FIRE                  = 37,  /* EREIGNIS_TURMFEUER; handler 0x4e1b84; steps until progress reaches 0 */
+    SCHED_SIEGE_FIRE                  = 38,  /* EREIGNIS_BELAGERUNGSFEUER; handler 0x4e1e54; steps until progress reaches 0 */
+    SCHED_CAPTAIN_LEAVES              = 39,  /* EREIGNIS_KAPITAEN_ABSCHIED; handler 0x4ddc00; until the captain could be freed */
+    SCHED_CAPTAIN_DEMAND              = 40,  /* EREIGNIS_KAPITAEN_ABWERBEN; handler 0x4ddf40; stages */
+    SCHED_CAPTAIN_TAVERN              = 41,  /* EREIGNIS_KAPITAEN_FREIGEBEN; handler 0x4dde70; +0xe00 once, then freed */
+    SCHED_AI_OFFICE                   = 42,  /* EREIGNIS_NEUES_KONTOR; handler 0x4de4f0; +0x1500 without a founder; kept */
+    SCHED_AI_SHIP_ORDER               = 43,  /* EREIGNIS_NEUES_SCHIFF; handler 0x4de790; +0x1500 / +0x2400; kept */
+    SCHED_AI_BUILD                    = 44,  /* EREIGNIS_NEUES_GEWERBE; handler 0x4deba0; +period; rescale (4dea20) every 0x5d00 ticks; kept */
+    SCHED_AUTO_BID                    = 45,  /* EREIGNIS_HOTSEATGEBOT; handler 0x4e2bc4; follows the auction */
+    SCHED_COUNCIL_VOTE                = 46,  /* EREIGNIS_STADTRATSSITZUNG; handler 0x4e9a94; +1 / +4 within the day */
+    SCHED_TOWN_GROWTH                 = 47,  /* EREIGNIS_DARLEHENGEBERCONTROL; handler 0x4ea0d4; +0x100 or longer */
+    SCHED_TOWN_EVENT                  = 48,  /* EREIGNIS_HANSETAGGRUND; handler 0x4ea594; event tick + 0xa00 */
+    SCHED_EXTRA_TAX                   = 49,  /* EREIGNIS_BESONDERESTEUER; handler 0x4eab94; once */
+    SCHED_ALDERMAN_MISSION            = 50,  /* EREIGNIS_ELDERMANNAUFGABE; handler 0x4eafe4; +0x200 while open, then per kind */
+    SCHED_BURGLARY                    = 51,  /* EREIGNIS_NORMALEINBRUCH; handler 0x4ec934; once */
+    SCHED_PIRATE_FLEET                = 52,  /* EREIGNIS_KRIEGSFLOTTE; handler 0x4e09d4; phases; +8 chain saved by 4f39e0 */
+    SCHED_PORT_REOPEN                 = 53,  /* EREIGNIS_EISFELDENDE; handler 0x4e94a4; once */
+    SCHED_BUILDING_AUCTION            = 54,  /* EREIGNIS_HAUS_VERSTEIGERUNG; handler 0x4e2cd4; as type 10 */
+    SCHED_JAIL_END                    = 55,  /* EREIGNIS_STADTSTRAFE_ENDE; handler 0x4d85c0; once; inline in the dispatcher, clears merchant +0x608 bit */
+    SCHED_MONUMENT                    = 56,  /* EREIGNIS_DENKMAL_ENTSCHEIDUNG; handler 0x4ecb14; +0x3e00 and more until done */
+    SCHED_WALL_EXTENSION              = 57,  /* EREIGNIS_AUTO_MAUER_ERWEITERUNG; handler 0x4ecdf4; +0x100 / +0x1f00 until done */
     SCHED_FREE                        = 0xffff,
 } sched_type_t;
 
@@ -291,7 +294,7 @@ typedef enum op_code_t {
     OP_OFFICE_FOUND                   = 0x5d,
     OP_MANAGER_HIRE                   = 0x5e,  /* handler 0x53d990 */
     OP_AGREEMENT_ADD                  = 0x5f,  /* handler 0x53da30 */
-    OP_FEAST_SCHEDULE                 = 0x60,  /* handler 0x53da90 */
+    OP_WEDDING_SCHEDULE               = 0x60,  /* handler 0x53da90 */
     OP_MERCHANT_PAY_SCHEDULE_7        = 0x61,  /* handler 0x53dbf0 */
     OP_OFFICE_SET_BYTE_2E4            = 0x62,
     OP_OFFICE_SET_BYTE_2C7            = 0x63,
@@ -322,7 +325,7 @@ typedef enum op_code_t {
     OP_SCHED_ADD_29                   = 0x7d,
     OP_DIET_SCHEDULE                  = 0x7e,  /* handler 0x53f8b0 */
     OP_PORTS_FREEZE                   = 0x7f,
-    OP_INDICTMENT_SET                 = 0x80,
+    OP_INDICTMENT_SET                 = 0x80,  /* the dice of a trial; its handler ignores `record` (quirk #133) */
     OP_INDICTMENT_ADD                 = 0x81,  /* handler 0x53fa80 */
     OP_PIRATE_SPAWN                   = 0x82,  /* handler 0x53fb00 */
     OP_SCHED_ADD_0                    = 0x83,
@@ -399,75 +402,77 @@ typedef enum op_code_t {
 } op_code_t;
 
 /* Codes of letters and chronicle entries (chronicle_rec_t.code). Names that end in a letter or a number: text not matched yet */
+/* BRIEFSINN_* is the program's own name of the letter (pointer table 0x6947f8, index = code 0..132; codes without a constant
+   here keep theirs in that table). The names of 118 and 119 look swapped against their senders. */
 typedef enum letter_code_t {
-    CHRON_ROUTE_TRADE                 = 7,  /* sent by 0x4d5200 */
-    CHRON_HARVEST_A                   = 8,  /* sent by 0x4e2824 */
-    CHRON_HARVEST_B                   = 9,  /* sent by 0x4e2824 */
-    CHRON_TRIAL_CRIME_5_8             = 10,  /* sent by 0x4e5b84 */
-    CHRON_HANSE_DAY_RESULT            = 11,  /* sent by 0x4dc1f0 */
-    CHRON_GUILD_JOINED                = 12,  /* sent by 0x4f8560 */
-    CHRON_DEBT_REMINDER               = 18,  /* sent by 0x4db4e0 */
-    CHRON_DEBT_COLLECTED              = 19,  /* sent by 0x4f6570 */
-    CHRON_HANSE_MEASURE               = 23,  /* sent by 0x4e09d4 */
-    CHRON_DELIVERY_RESULT             = 24,  /* sent by 0x4e63e4 */
-    CHRON_TRIAL                       = 25,  /* sent by 0x4e5b84 */
-    CHRON_CONTRACT_TAKEN              = 26,  /* sent by 0x53a620 */
-    CHRON_SHIP_LOST                   = 27,  /* sent by 0x519d90 */
-    CHRON_AGREEMENT_A                 = 30,  /* sent by 0x5338a0 */
-    CHRON_AGREEMENT_B                 = 31,  /* sent by 0x5338a0 */
-    CHRON_MARRIAGE_OFFER              = 33,  /* sent by 0x4e8234 */
-    CHRON_MARRIAGE_CANDIDATE          = 34,  /* sent by 0x4e8684 */
-    CHRON_WEDDING                     = 35,  /* sent by 0x4e7c74 */
-    CHRON_FEAST                       = 36,  /* sent by 0x4e23a4 */
-    CHRON_DOWRY                       = 37,  /* sent by 0x4e7c74 */
-    CHRON_LOAN_REPAID                 = 38,  /* sent by 0x4db4e0 */
-    CHRON_WEALTH_TAX_FINAL            = 39,  /* sent by 0x4e8804 */
-    CHRON_WEALTH_TAX                  = 40,  /* sent by 0x4e8804 */
-    CHRON_AUCTION_NOTICE              = 46,  /* sent by 0x4e2cd4 */
-    CHRON_CONVOY_FREIGHT_A            = 49,  /* sent by 0x50a580 */
-    CHRON_CONVOY_FREIGHT_B            = 50,  /* sent by 0x50a580 */
-    CHRON_PIRATE_FLEET_REPORT         = 61,  /* sent by 0x4f3af0 */
-    CHRON_SIEGE_A                     = 65,  /* sent by 0x4dfd44 */
-    CHRON_SIEGE_B                     = 66,  /* sent by 0x4dfd44 */
-    CHRON_SIEGE_C                     = 67,  /* sent by 0x4dfd44 */
-    CHRON_HANSE_MEASURE_CALL          = 72,  /* sent by 0x4e09d4 */
-    CHRON_TRIAL_VERDICT               = 75,  /* sent by 0x4e5b84 */
-    CHRON_HANSE_MEASURE_NO_SHOW       = 76,  /* sent by 0x4e09d4 */
-    CHRON_CAPTAIN_78                  = 78,  /* sent by 0x4ddf40 */
-    CHRON_CAPTAIN_79                  = 79,  /* sent by 0x4ddf40 */
-    CHRON_CAPTAIN_80                  = 80,  /* sent by 0x4ddf40 */
-    CHRON_CAPTAIN_81                  = 81,  /* sent by 0x4ddf40 */
-    CHRON_PLAGUE                      = 88,  /* sent by 0x4e9094 */
-    CHRON_FIRE                        = 89,  /* sent by 0x4e9564 */
-    CHRON_CONTRACT_FULFILLED          = 90,  /* sent by 0x4e6744 */
-    CHRON_CONTRACT_PARTIAL            = 91,  /* sent by 0x4e6744 */
-    CHRON_RANK_A                      = 94,  /* sent by 0x4f7510 */
-    CHRON_RANK_B                      = 95,  /* sent by 0x4f7510 */
-    CHRON_WEALTH_TAX_ANNOUNCED        = 98,  /* sent by 0x4e8804 */
-    CHRON_EXPEDITION                  = 99,  /* sent by 0x4e6a54 */
-    CHRON_LAND_TRANSPORT_A            = 102,  /* sent by 0x4e38b4 */
-    CHRON_LAND_TRANSPORT_B            = 103,  /* sent by 0x4e38b4 */
-    CHRON_LAND_TRANSPORT_C            = 104,  /* sent by 0x4e38b4 */
-    CHRON_LAND_TRANSPORT_D            = 105,  /* sent by 0x4e38b4 */
-    CHRON_EXTRA_TAX                   = 108,  /* sent by 0x4eab94 */
-    CHRON_RANK_CHANGE                 = 109,  /* sent by 0x4f75f0 */
-    CHRON_MISSION_SITE                = 110,  /* sent by 0x4ebf54 */
-    CHRON_MISSION_DONE                = 111,  /* sent by 0x4ec354 */
-    CHRON_MISSION_FAILED              = 112,  /* sent by 0x4eafe4 */
-    CHRON_GOODS_GIFT                  = 115,  /* sent by 0x4ec934 */
-    CHRON_OFFICE_OVERFULL             = 117,  /* sent by 0x500c30 */
-    CHRON_BUILDING_AUCTION_A          = 118,  /* sent by 0x4e2cd4 */
-    CHRON_TOWN_EVENT                  = 119,  /* sent by 0x4ea594 */
-    CHRON_HANSE_DAY_CALLED            = 120,  /* sent by 0x4ea594 */
-    CHRON_LOAN_DUE                    = 121,  /* sent by 0x4db4e0 */
-    CHRON_MAYOR_BUILDING              = 123,  /* sent by 0x4ecb14 */
-    CHRON_BUILDING_AUCTION_B          = 125,  /* sent by 0x4e2cd4 */
-    CHRON_BUILDING_AUCTION_C          = 126,  /* sent by 0x4e2cd4 */
-    CHRON_BUILDING_AUCTION_D          = 127,  /* sent by 0x4e2cd4 */
-    CHRON_MISSION_ACCEPTED_LOG        = 128,  /* sent by 0x4ebf54 */
-    CHRON_YARD_EXPERIENCE             = 129,  /* sent by 0x4e2144 */
-    CHRON_MISSION_ACCEPTED_BY         = 132,  /* sent by 0x4ebf54 */
-    CHRON_RANK_CHANGE_LOG             = 130,  /* sent by 0x4f75f0 */
+    CHRON_ROUTE_TRADE                 = 7,  /* BRIEFSINN_MELDUNG_AUTOHANDEL; sent by 0x4d5200 */
+    CHRON_HARVEST_A                   = 8,  /* BRIEFSINN_MISSERNTE_PL; sent by 0x4e2824 */
+    CHRON_HARVEST_B                   = 9,  /* BRIEFSINN_MISSERNTE_CH; sent by 0x4e2824 */
+    CHRON_TRIAL_CRIME_5_8             = 10,  /* BRIEFSINN_ANKLAGE_TEXT; sent by 0x4e5b84 */
+    CHRON_HANSE_DAY_RESULT            = 11,  /* BRIEFSINN_HANSETAG; sent by 0x4dc1f0 */
+    CHRON_GUILD_JOINED                = 12,  /* BRIEFSINN_JOINGILDE; sent by 0x4f8560 */
+    CHRON_DEBT_REMINDER               = 18,  /* BRIEFSINN_SCHULDENREPAY; sent by 0x4db4e0 */
+    CHRON_DEBT_COLLECTED              = 19,  /* BRIEFSINN_PFAENDUNG; sent by 0x4f6570 */
+    CHRON_TRAVELLER_START             = 23,  /* BRIEFSINN_REISENDER_START; sent by 0x53c840 */
+    CHRON_TRAVELLER_STOP              = 24,  /* BRIEFSINN_REISENDER_STOP; sent by 0x4e63e4 */
+    CHRON_TRIAL                       = 25,  /* BRIEFSINN_ANKLAGE_INFO; sent by 0x4e5b84 */
+    CHRON_CONTRACT_TAKEN              = 26,  /* BRIEFSINN_LIEFERUNG; sent by 0x53a620 */
+    CHRON_SHIP_LOST                   = 27,  /* BRIEFSINN_SCHIFFSINKT; sent by 0x519d90 */
+    CHRON_AGREEMENT_A                 = 30,  /* BRIEFSINN_SPIELERANGEBOTVON; sent by 0x5338a0 */
+    CHRON_AGREEMENT_B                 = 31,  /* BRIEFSINN_SPIELERANGEBOTAN; sent by 0x5338a0 */
+    CHRON_MARRIAGE_OFFER              = 33,  /* BRIEFSINN_WERBER_1STBRIEF; sent by 0x4e8234 */
+    CHRON_MARRIAGE_CANDIDATE          = 34,  /* BRIEFSINN_WERBER_2NDBRIEF; sent by 0x4e8684 */
+    CHRON_WEDDING                     = 35,  /* BRIEFSINN_HEIRAT; sent by 0x4e7c74 */
+    CHRON_FEAST                       = 36,  /* BRIEFSINN_FEIER; sent by 0x4e23a4 */
+    CHRON_DOWRY                       = 37,  /* BRIEFSINN_MITGIFT; sent by 0x4e7c74 */
+    CHRON_LOAN_REPAID                 = 38,  /* BRIEFSINN_RUECKZAHLUNG; sent by 0x4db4e0 */
+    CHRON_DIVIDEND_RECEIVED           = 39,  /* BRIEFSINN_DIVIDENDE; sent by 0x4e8804 */
+    CHRON_DIVIDEND_UNPAID             = 40,  /* BRIEFSINN_DIVIDENDENIX; sent by 0x4e8804 */
+    CHRON_AUCTION_NOTICE              = 46,  /* BRIEFSINN_VERSTEIGERT_NO; sent by 0x4e2cd4 */
+    CHRON_CONVOY_FREIGHT_A            = 49,  /* BRIEFSINN_KONVOI_PRAEMIE; sent by 0x50a580 */
+    CHRON_CONVOY_FREIGHT_B            = 50,  /* BRIEFSINN_KONVOI_BEZAHLT; sent by 0x50a580 */
+    CHRON_PIRATE_FLEET_REPORT         = 61,  /* BRIEFSINN_MISSION_AMTLICH; sent by 0x4f3af0 */
+    CHRON_PIRATE_ATTACK               = 65,  /* BRIEFSINN_PIRATENJAGD; sent by 0x4dfd44 */
+    CHRON_PIRATE_REWARD               = 66,  /* BRIEFSINN_PIRATENJAGDEX; sent by 0x4dfd44 */
+    CHRON_OFFICE_PLUNDERED            = 67,  /* BRIEFSINN_PLUENDERUNG; sent by 0x4dfd44 */
+    CHRON_HANSE_MEASURE_CALL          = 72,  /* BRIEFSINN_BOYKOTTBEFEHL; sent by 0x4e09d4 */
+    CHRON_TRIAL_VERDICT               = 75,  /* BRIEFSINN_URTEIL; sent by 0x4e5b84 */
+    CHRON_HANSE_MEASURE_NO_SHOW       = 76,  /* BRIEFSINN_BOYKOTTVERGESSEN; sent by 0x4e09d4 */
+    CHRON_CAPTAIN_78                  = 78,  /* BRIEFSINN_KAPITAEN_KEININERESSE; sent by 0x4ddf40 */
+    CHRON_CAPTAIN_79                  = 79,  /* BRIEFSINN_KAPITAEN_ZUBILLIG; sent by 0x4ddf40 */
+    CHRON_CAPTAIN_80                  = 80,  /* BRIEFSINN_KAPITAEN_KUENDIGUNG; sent by 0x4ddf40 */
+    CHRON_CAPTAIN_81                  = 81,  /* BRIEFSINN_KAPITAEN_BEWERBUNG; sent by 0x4ddf40 */
+    CHRON_PLAGUE                      = 88,  /* BRIEFSINN_PEST; sent by 0x4e9094 */
+    CHRON_FIRE                        = 89,  /* BRIEFSINN_FEUER; sent by 0x4e9564 */
+    CHRON_CONTRACT_FULFILLED          = 90,  /* BRIEFSINN_LIEFERUNG_OK; sent by 0x4e6744 */
+    CHRON_CONTRACT_PARTIAL            = 91,  /* BRIEFSINN_LIEFERUNG_KO; sent by 0x4e6744 */
+    CHRON_RANK_A                      = 94,  /* BRIEFSINN_KEINAUFSTIEG_A; sent by 0x4f7510 */
+    CHRON_RANK_B                      = 95,  /* BRIEFSINN_KEINAUFSTIEG_B; sent by 0x4f7510 */
+    CHRON_DIVIDEND_PAID               = 98,  /* BRIEFSINN_ZAHLEDIVIDENDE; sent by 0x4e8804 */
+    CHRON_EXPEDITION                  = 99,  /* BRIEFSINN_EXPEDITIONSHANDEL; sent by 0x4e6a54 */
+    CHRON_LAND_TRANSPORT_A            = 102,  /* BRIEFSINN_WAGEN_ANGEKOMMEN; sent by 0x4e38b4 */
+    CHRON_LAND_TRANSPORT_B            = 103,  /* BRIEFSINN_WAGEN_UMKEHR; sent by 0x4e38b4 */
+    CHRON_LAND_TRANSPORT_C            = 104,  /* BRIEFSINN_WAGEN_UEBERFALLEN; sent by 0x4e38b4 */
+    CHRON_LAND_TRANSPORT_D            = 105,  /* BRIEFSINN_WAGEN_AUFGELOEST; sent by 0x4e38b4 */
+    CHRON_EXTRA_TAX                   = 108,  /* BRIEFSINN_SONDERSTEUER; sent by 0x4eab94 */
+    CHRON_ALDERMAN_CANDIDATE          = 109,  /* BRIEFSINN_ELDERMANNANWAERTER; sent by 0x4f75f0 */
+    CHRON_PIRATE_NEST_POSITION        = 110,  /* BRIEFSINN_PIRATENNESTPOS; sent by 0x4ebf54 */
+    CHRON_MISSION_DONE                = 111,  /* BRIEFSINN_AUFGABEFERTIG; sent by 0x4ec354 */
+    CHRON_MISSION_FAILED              = 112,  /* BRIEFSINN_AUFGABEIST_KO; sent by 0x4eafe4 */
+    CHRON_OFFICE_ROBBED               = 115,  /* BRIEFSINN_KONTORBEKLAUT; sent by 0x4ec934 */
+    CHRON_OFFICE_OVERFULL             = 117,  /* BRIEFSINN_LAGERFEUER; sent by 0x500c30 */
+    CHRON_BUILDING_AUCTION_A          = 118,  /* BRIEFSINN_HANSETAG_GRUND; sent by 0x4e2cd4 */
+    CHRON_TOWN_EVENT                  = 119,  /* BRIEFSINN_HAUSVERSTEIGERT; sent by 0x4ea594 */
+    CHRON_HANSE_DAY_CALLED            = 120,  /* BRIEFSINN_HANSETAG_ANKUENDIGUNG; sent by 0x4ea594 */
+    CHRON_LOAN_DUE                    = 121,  /* BRIEFSINN_KREDIT_PFAENDEN; sent by 0x4db4e0 */
+    CHRON_MONUMENT                    = 123,  /* BRIEFSINN_DENKMAL; sent by 0x4ecb14 */
+    CHRON_BUILDING_AUCTION_B          = 125,  /* BRIEFSINN_HAUSERSTEIGERT_ID; sent by 0x4e2cd4 */
+    CHRON_BUILDING_AUCTION_C          = 126,  /* BRIEFSINN_HAUSVERSTEIGERT_NO; sent by 0x4e2cd4 */
+    CHRON_BUILDING_AUCTION_D          = 127,  /* BRIEFSINN_HAUSERSTEIGERT; sent by 0x4e2cd4 */
+    CHRON_MISSION_OVERLAND            = 128,  /* BRIEFSINN_LANDHANDEL; sent by 0x4ebf54 */
+    CHRON_HULK_ALLOWED                = 129,  /* BRIEFSINN_HOLKERLAUBT; sent by 0x4e2144 */
+    CHRON_PIRATE_NEST_INFO            = 132,  /* BRIEFSINN_PIRATENNESTINFO; sent by 0x4ebf54 */
+    CHRON_OFFICE_ALLOWED              = 130,  /* BRIEFSINN_KONTORERLAUBT; sent by 0x4f75f0 */
 } letter_code_t;
 
 typedef struct point16_t { int16_t x; int16_t y; } point16_t;
@@ -675,8 +680,8 @@ typedef struct sched_ship_auction_t {
     uint8_t leader;                         /* +0xf */
 } sched_ship_auction_t;
 
-/* SCHED_AI_OFFER (11) */
-typedef struct sched_ai_offer_t {
+/* SCHED_NEW_SHIP (11) */
+typedef struct sched_new_ship_t {
     uint16_t merchant;                      /* +0x0 */
     uint8_t kind;                           /* +0x2 */
     uint8_t gap_3[1];
@@ -684,7 +689,7 @@ typedef struct sched_ai_offer_t {
     int16_t tries;                          /* +0x8 */
     uint16_t period;                        /* +0xa */
     uint8_t gap_c[4];
-} sched_ai_offer_t;
+} sched_new_ship_t;
 
 /* SCHED_LAND_TRANSPORT (12) */
 typedef struct sched_land_transport_t {
@@ -723,8 +728,8 @@ typedef struct sched_raid_t {
     uint8_t gap_5[11];
 } sched_raid_t;
 
-/* SCHED_DELIVERY (16) */
-typedef struct sched_delivery_t {
+/* SCHED_TRAVELLER (16) */
+typedef struct sched_traveller_t {
     uint16_t ship;                          /* +0x0 */
     uint8_t code;                           /* +0x2 */
     uint8_t dest_town;                      /* +0x3 */
@@ -732,7 +737,7 @@ typedef struct sched_delivery_t {
     uint8_t gap_6[2];
     uint32_t deadline;                      /* +0x8 */
     uint8_t gap_c[4];
-} sched_delivery_t;
+} sched_traveller_t;
 
 /* SCHED_CONTRACT (17) */
 typedef struct sched_contract_t {
@@ -798,16 +803,16 @@ typedef struct sched_bride_letter_t {
     uint8_t gap_f[1];
 } sched_bride_letter_t;
 
-/* SCHED_WEALTH_TAX (24) */
-typedef struct sched_wealth_tax_t {
+/* SCHED_SHARE_DIVIDEND (24) */
+typedef struct sched_share_dividend_t {
     uint32_t f_0;                           /* +0x0 */
     int32_t last_company_value;             /* +0x4 */
-    uint8_t merchant;                       /* +0x8 */
-    uint8_t f_9;                            /* +0x9 */
-    uint8_t rate;                           /* +0xa */
-    uint8_t f_b;                            /* +0xb */
+    uint8_t company;                        /* +0x8 Merchant whose company the share is in; he pays */
+    uint8_t holder;                         /* +0x9 Merchant who holds the share, 0xff the market */
+    uint8_t percent;                        /* +0xa Size of the share; a dividend pays growth * percent / 400 */
+    uint8_t percent_listed;                 /* +0xb Part offered for sale */
     uint8_t gap_c[4];
-} sched_wealth_tax_t;
+} sched_share_dividend_t;
 
 /* SCHED_LOAN_OFFERS (25) */
 typedef struct sched_loan_offers_t {
@@ -848,8 +853,8 @@ typedef struct sched_fire_t {
     uint8_t gap_b[5];
 } sched_fire_t;
 
-/* SCHED_SIEGE (30) */
-typedef struct sched_siege_t {
+/* SCHED_TOWN_OFFENCE (30) */
+typedef struct sched_town_offence_t {
     uint32_t deadline_a;                    /* +0x0 */
     uint32_t deadline_b;                    /* +0x4 */
     uint8_t stage;                          /* +0x8 */
@@ -859,13 +864,13 @@ typedef struct sched_siege_t {
     uint8_t count;                          /* +0xd */
     uint8_t ship_or_merchant;               /* +0xe */
     uint8_t level;                          /* +0xf */
-} sched_siege_t;
+} sched_town_offence_t;
 
-/* SCHED_SIEGE_START (31) */
-typedef struct sched_siege_start_t {
+/* SCHED_TOWN_OFFENCE_START (31) */
+typedef struct sched_town_offence_start_t {
     uint8_t towns[8];                       /* +0x0 */
     uint8_t flags[8];                       /* +0x8 */
-} sched_siege_start_t;
+} sched_town_offence_start_t;
 
 /* SCHED_DIET (32) */
 typedef struct sched_diet_t {
@@ -916,8 +921,8 @@ typedef struct sched_blockade_t {
     uint16_t convoy;                        /* +0xe */
 } sched_blockade_t;
 
-/* SCHED_DEMOLISH_AT (37) */
-typedef struct sched_demolish_at_t {
+/* SCHED_TOWER_FIRE (37) */
+typedef struct sched_tower_fire_t {
     uint16_t building;                      /* +0x0 */
     int16_t progress;                       /* +0x2 */
     uint16_t row;                           /* +0x4 */
@@ -925,10 +930,10 @@ typedef struct sched_demolish_at_t {
     uint8_t town;                           /* +0x8 254 - n = hideout n */
     uint8_t first_call;                     /* +0x9 */
     uint8_t gap_a[6];
-} sched_demolish_at_t;
+} sched_tower_fire_t;
 
-/* SCHED_DEMOLISH_OWN (38) */
-typedef struct sched_demolish_own_t {
+/* SCHED_SIEGE_FIRE (38) */
+typedef struct sched_siege_fire_t {
     uint16_t building;                      /* +0x0 */
     int16_t progress;                       /* +0x2 */
     uint16_t row;                           /* +0x4 */
@@ -936,7 +941,7 @@ typedef struct sched_demolish_own_t {
     uint8_t town;                           /* +0x8 */
     uint8_t first_call;                     /* +0x9 */
     uint8_t gap_a[6];
-} sched_demolish_own_t;
+} sched_siege_fire_t;
 
 /* SCHED_CAPTAIN_LEAVES (39) */
 typedef struct sched_captain_leaves_t {
@@ -969,15 +974,15 @@ typedef struct sched_ai_build_t {
     uint8_t gap_c[4];
 } sched_ai_build_t;
 
-/* SCHED_AI_BID (45) */
-typedef struct sched_ai_bid_t {
+/* SCHED_AUTO_BID (45) */
+typedef struct sched_auto_bid_t {
     uint32_t limit;                         /* +0x0 */
     uint16_t auction;                       /* +0x4 */
     uint16_t lot;                           /* +0x6 */
     uint8_t bidder;                         /* +0x8 */
     uint8_t town;                           /* +0x9 */
     uint8_t gap_a[6];
-} sched_ai_bid_t;
+} sched_auto_bid_t;
 
 /* SCHED_COUNCIL_VOTE (46) */
 typedef struct sched_council_vote_t {
@@ -1039,14 +1044,14 @@ typedef struct sched_alderman_mission_t {
     uint8_t gap_f[1];
 } sched_alderman_mission_t;
 
-/* SCHED_GOODS_GIFT (51) */
-typedef struct sched_goods_gift_t {
+/* SCHED_BURGLARY (51) */
+typedef struct sched_burglary_t {
     uint8_t goods[3];                       /* +0x0 */
     uint8_t gap_3[3];
     uint8_t merchant;                       /* +0x6 */
     uint8_t town;                           /* +0x7 */
     uint8_t gap_8[8];
-} sched_goods_gift_t;
+} sched_burglary_t;
 
 /* SCHED_PIRATE_FLEET (52) */
 typedef struct sched_pirate_fleet_t {
@@ -1088,18 +1093,18 @@ typedef struct sched_jail_end_t {
     uint8_t gap_8[8];
 } sched_jail_end_t;
 
-/* SCHED_MAYOR_BUILDING (56) */
-typedef struct sched_mayor_building_t {
+/* SCHED_MONUMENT (56) */
+typedef struct sched_monument_t {
     uint8_t town;                           /* +0x0 */
     uint8_t merchant;                       /* +0x1 */
     uint8_t gap_2[14];
-} sched_mayor_building_t;
+} sched_monument_t;
 
-/* SCHED_FOUNDED_TOWN (57) */
-typedef struct sched_founded_town_t {
+/* SCHED_WALL_EXTENSION (57) */
+typedef struct sched_wall_extension_t {
     uint8_t town;                           /* +0x0 */
     uint8_t gap_1[15];
-} sched_founded_town_t;
+} sched_wall_extension_t;
 
 typedef union sched_data_t {
     uint8_t bytes[16];
@@ -1114,48 +1119,48 @@ typedef union sched_data_t {
     sched_pirates_t pirates;
     sched_harvest_t harvest;
     sched_ship_auction_t ship_auction;
-    sched_ai_offer_t ai_offer;
+    sched_new_ship_t ai_offer;
     sched_land_transport_t land_transport;
     sched_season_t season;
     sched_game_goal_t game_goal;
     sched_raid_t raid;
-    sched_delivery_t delivery;
+    sched_traveller_t traveller_passage;
     sched_contract_t contract;
     sched_expedition_t expedition;
     sched_agreement_t agreement;
     sched_reminder_t reminder;
     sched_wedding_t wedding;
     sched_bride_letter_t bride_letter;
-    sched_wealth_tax_t wealth_tax;
+    sched_share_dividend_t wealth_tax;
     sched_loan_offers_t loan_offers;
     sched_mission_script_t mission_script;
     sched_plague_t plague;
     sched_fire_t fire;
-    sched_siege_t siege;
-    sched_siege_start_t siege_start;
+    sched_town_offence_t siege;
+    sched_town_offence_start_t siege_start;
     sched_diet_t diet;
     sched_hanse_day_t hanse_day;
     sched_boycott_t boycott;
     sched_blockade_t blockade;
-    sched_demolish_at_t demolish_at;
-    sched_demolish_own_t demolish_own;
+    sched_tower_fire_t tower_fire;
+    sched_siege_fire_t siege_fire;
     sched_captain_leaves_t captain_leaves;
     sched_captain_demand_t captain_demand;
     sched_captain_tavern_t captain_tavern;
     sched_ai_build_t ai_build;
-    sched_ai_bid_t ai_bid;
+    sched_auto_bid_t auto_bid;
     sched_council_vote_t council_vote;
     sched_town_growth_t town_growth;
     sched_town_event_t town_event;
     sched_extra_tax_t extra_tax;
     sched_alderman_mission_t alderman_mission;
-    sched_goods_gift_t goods_gift;
+    sched_burglary_t burglary;
     sched_pirate_fleet_t pirate_fleet;
     sched_port_reopen_t port_reopen;
     sched_building_auction_t building_auction;
     sched_jail_end_t jail_end;
-    sched_mayor_building_t mayor_building;
-    sched_founded_town_t founded_town;
+    sched_monument_t monument;
+    sched_wall_extension_t wall_extension;
 } sched_data_t;
 
 /* A record of the scheduler: something that happens at a tick */
@@ -1978,8 +1983,8 @@ typedef struct op_agreement_add_t {
     uint32_t arg2;                          /* +0xc */
 } op_agreement_add_t;
 
-/* OP_FEAST_SCHEDULE (0x60) */
-typedef struct op_feast_schedule_t {
+/* OP_WEDDING_SCHEDULE (0x60) */
+typedef struct op_wedding_schedule_t {
     uint32_t due;                           /* +0x0 */
     uint16_t arg0;                          /* +0x4 */
     uint8_t arg1;                           /* +0x6 */
@@ -1991,7 +1996,7 @@ typedef struct op_feast_schedule_t {
     uint8_t arg7;                           /* +0xc */
     uint8_t merchant;                       /* +0xd */
     uint8_t gap_e[2];
-} op_feast_schedule_t;
+} op_wedding_schedule_t;
 
 /* OP_MERCHANT_PAY_SCHEDULE_7 (0x61) */
 typedef struct op_merchant_pay_schedule_7_t {
@@ -2896,7 +2901,7 @@ typedef union op_data_t {
     op_office_found_t office_found;
     op_manager_hire_t manager_hire;
     op_agreement_add_t agreement_add;
-    op_feast_schedule_t feast_schedule;
+    op_wedding_schedule_t wedding_schedule;
     op_merchant_pay_schedule_7_t merchant_pay_schedule_7;
     op_office_set_byte_2e4_t office_set_byte_2e4;
     op_office_set_byte_2c7_t office_set_byte_2c7;
@@ -3538,8 +3543,8 @@ typedef struct facility_t {
 
 /* A building or wall piece of a town (array town +0x75c) */
 typedef struct building_t {
-    uint8_t row;                            /* +0x0 Map row */
-    uint8_t column;                         /* +0x1 Map column */
+    uint8_t row;                            /* +0x0 Map row: the first index of the tiles, drawn along the screen x */
+    uint8_t column;                         /* +0x1 Map column: the second index, along the screen y */
     uint8_t owner;                          /* +0x2 Merchant index, 0xff and 0xfe for the town */
     uint8_t type;                           /* +0x3 Building type */
     uint16_t next;                          /* +0x4 Next entry of the chain, past the capacity at the end */
@@ -3575,7 +3580,7 @@ typedef struct town_map_t {
     int32_t columns;                        /* +0x8 Row length of tiles */
     uint8_t ring_start[4][2];               /* +0xc Start (row, column) of the wall rings; outside the map = no such ring */
     uint8_t gap_14[72];
-    uint8_t centers[4][2];                  /* +0x5c (row, column) pairs, the first the town centre */
+    uint8_t centers[4][2];                  /* +0x5c (x, y) pairs, the first the town centre: byte 0 is the screen column (0x58a4f0) and the first index of tiles (up to rows), byte 1 the second */
     uint8_t gap_64[4];
     uint8_t *tiles;                         /* +0x68 A byte of flags per map position, rows * columns */
 } town_map_t;
@@ -3594,7 +3599,7 @@ typedef struct town_t {
     uint8_t site;                           /* +0x2c1 Map site number of the town */
     uint8_t site_class;                     /* +0x2c2 Kind of the town (copy of game_world.town_class) */
     uint8_t f_2c3;                          /* +0x2c3 */
-    uint8_t f_2c4;                          /* +0x2c4 */
+    uint8_t f_2c4;                          /* +0x2c4 Read and written as u16 with gap_2c5 at 0x4db7c0 */
     uint8_t gap_2c5[1];
     uint16_t f_2c6;                         /* +0x2c6 */
     uint32_t state_flags;                   /* +0x2c8 TOWN_F_* bits; bits 18..22 = the good the town asks for */
@@ -3656,9 +3661,9 @@ typedef struct town_t {
     uint16_t f_76a;                         /* +0x76a */
     uint32_t build_flags;                   /* +0x76c Which town buildings exist; bit 0x100 = the town trades */
     uint8_t f_770;                          /* +0x770 */
-    uint8_t f_771;                          /* +0x771 */
+    uint8_t f_771;                          /* +0x771 Finished chapels (building type 44) */
     uint8_t f_772;                          /* +0x772 */
-    uint8_t f_773;                          /* +0x773 */
+    uint8_t f_773;                          /* +0x773 Finished hospitals (building type 41) */
     uint8_t f_774;                          /* +0x774 */
     uint8_t f_775;                          /* +0x775 */
     uint16_t building_cap;                  /* +0x776 Capacity of the building array */
@@ -3666,8 +3671,8 @@ typedef struct town_t {
     uint8_t f_77e[6];                       /* +0x77e */
     uint16_t office_head;                   /* +0x784 First office in the town, linked by office.next_in_town */
     uint16_t f_786;                         /* +0x786 */
-    uint8_t hospitals;                      /* +0x788 Finished buildings of type 41 ? */
-    uint8_t f_789;                          /* +0x789 */
+    uint8_t hospitals;                      /* +0x788 Despite the name the finished defence towers, building types 48..51 (0x524b70) */
+    uint8_t f_789;                          /* +0x789 Finished wells (building type 40) */
     uint8_t f_78a;                          /* +0x78a */
     uint8_t f_78b;                          /* +0x78b */
     uint16_t f_78c;                         /* +0x78c */
@@ -3754,8 +3759,8 @@ typedef struct office_t {
     int32_t f_42c;                          /* +0x42c */
     int32_t f_430;                          /* +0x430 */
     int32_t f_434;                          /* +0x434 */
-    int32_t rent;                           /* +0x438 Rent income of this week */
-    int32_t rent_last;                      /* +0x43c */
+    int32_t rent;                           /* +0x438 Despite the name the property tax of this week */
+    int32_t rent_last;                      /* +0x43c Property tax of last week */
     int32_t f_440;                          /* +0x440 */
     int32_t f_444;                          /* +0x444 */
     uint16_t f_448;                         /* +0x448 */
@@ -3792,7 +3797,7 @@ typedef struct merchant_t {
     uint8_t f_18;                           /* +0x18 */
     uint8_t home_town;                      /* +0x19 */
     uint8_t gender;                         /* +0x1a Bit 0 the sex (bit 7 of the saved rank byte) */
-    uint8_t title_b;                        /* +0x1b ? */
+    uint8_t title_b;                        /* +0x1b Despite the name the number of captured ships he holds (0x5409eb, 0x5407f9) */
     uint8_t first_name;                     /* +0x1c First name number, bit 7 = a woman's name */
     uint8_t surname;                        /* +0x1d Surname number */
     uint8_t f_1e;                           /* +0x1e */
@@ -3830,8 +3835,8 @@ typedef struct merchant_t {
     float reputation_factor;                /* +0x464 Difficulty factor of reputation gains */
     uint32_t guild_mask;                    /* +0x468 Guild membership, bit per town */
     int32_t company_value;                  /* +0x46c Rebuilt every day */
-    int32_t f_470;                          /* +0x470 */
-    int32_t f_474;                          /* +0x474 */
+    int32_t f_470;                          /* +0x470 Hold capacity of all his ships */
+    int32_t f_474;                          /* +0x474 Sailors on all his ships */
     uint16_t f_478;                         /* +0x478 */
     uint16_t f_47a;                         /* +0x47a */
     int32_t ship_count;                     /* +0x47c Number of ships ? */
@@ -3841,7 +3846,7 @@ typedef struct merchant_t {
     int32_t f_48c;                          /* +0x48c */
     int32_t week_ship_costs;                /* +0x490 Ship costs of this week */
     int32_t f_494;                          /* +0x494 */
-    int32_t f_498;                          /* +0x498 */
+    int32_t f_498;                          /* +0x498 Debt still open, rebuilt each day (0x4d9080) */
     int32_t sales;                          /* +0x49c Goods sold by hand, in gold */
     int32_t purchases;                      /* +0x4a0 Goods bought by hand, in gold */
     int32_t f_4a4;                          /* +0x4a4 */
@@ -3932,7 +3937,7 @@ typedef struct ship_t {
     uint8_t town;                           /* +0x39 Current town, 0xff at sea */
     uint16_t chase_target;                  /* +0x3a Ship that this one follows, 0xffff none */
     uint16_t dirty;                         /* +0x3c Changes for the view (SHIP_DIRTY_*) */
-    int16_t idle_age;                       /* +0x3e Grows by 256 per day in port up to 0x700, falls slowly at sea; also scales how many sailors leave ? */
+    int16_t idle_age;                       /* +0x3e Grows by 256 per day in port up to 0x700, falls slowly at sea; scales how many sailors leave ?; the high byte is also the crew mood in boarding (0x61f1bf) */
     uint16_t crew;                          /* +0x40 Sailors on board */
     uint16_t captain;                       /* +0x42 Captain, an index into ships.captains; 0xffff none */
     uint32_t depart_tick;                   /* +0x44 Tick of the last departure */
@@ -3964,7 +3969,7 @@ typedef struct ship_t {
     uint8_t pirate_fleet;                   /* +0x158 Index into ships.fleets for ships of a pirate fleet */
     uint8_t f_159;                          /* +0x159 */
     uint16_t f_15a;                         /* +0x15a */
-    uint8_t attack_mode;                    /* +0x15c ? */
+    uint8_t attack_mode;                    /* +0x15c */
     uint8_t f_15d;                          /* +0x15d */
     uint16_t name;                          /* +0x15e Name number */
     char name_text[32];                     /* +0x160 Shown name, zero-terminated */
@@ -4000,7 +4005,7 @@ typedef struct storm_t {
     uint16_t duration;                      /* +0x2 Ticks left; 8 per storm step */
     int16_t x;                              /* +0x4 Sea position */
     int16_t y;                              /* +0x6 */
-    uint16_t type;                          /* +0x8 0 late summer, 1 early summer, 2 winter */
+    uint16_t type;                          /* +0x8 0, 1 summer (1 on days divisible by 9: it does nothing, quirk #147), 2 winter */
     uint16_t fade;                          /* +0xa Countdown of the storm's symbol */
 } storm_t;
 
@@ -4012,7 +4017,7 @@ typedef struct fleet_t {
     uint16_t f_a;                           /* +0xa */
     uint16_t f_c;                           /* +0xc */
     uint8_t f_e;                            /* +0xe */
-    uint8_t f_f;                            /* +0xf */
+    uint8_t hideout_map;                    /* +0xf Low 2 bits: hideout map 0..3, the files 254.town .. 251.town */
     uint16_t f_10;                          /* +0x10 */
     uint16_t f_12;                          /* +0x12 */
     uint8_t f_14;                           /* +0x14 */
@@ -4111,7 +4116,7 @@ typedef struct notice_t {
 typedef struct presence_t {
     uint32_t town_flags[40][16];            /* +0x0 town.state_flags of the last 16 days per town, the source of news that travel */
     uint8_t merchant[8];                    /* +0xa00 Merchant in each of the eight slots, 0xff free */
-    uint8_t *absent[8];                     /* +0xa08 Per slot a counter for each town, 40 bytes */
+    uint8_t *news_age[8];                   /* +0xa08 Per slot the age of the news from each of 40 towns in days, 0..15 */
 } presence_t;
 
 /* State of a Mediterranean town (game_world.expedition_towns) */
@@ -4172,10 +4177,10 @@ typedef struct game_world_t {
     uint8_t f_89;                           /* +0x89 */
     uint8_t one_player;                     /* +0x8a 1 in a single game without events ? */
     uint8_t f_8b;                           /* +0x8b */
-    uint8_t f_8c;                           /* +0x8c */
+    uint8_t f_8c;                           /* +0x8c Overall difficulty, 0 Shopkeeper .. 4 Patrician; church donations up to 12000 * (level + 1) */
     uint8_t alderman;                       /* +0x8d Merchant who is Alderman, past the merchants = a citizen */
     uint8_t alderman_town;                  /* +0x8e */
-    uint8_t f_8f;                           /* +0x8f */
+    uint8_t f_8f;                           /* +0x8f Town chosen by the weather rotation */
     notice_t notices[7];                    /* +0x90 */
     struct agreement_t *agreements;         /* +0xe4 */
     presence_t presence;                    /* +0xe8 */
@@ -4244,7 +4249,7 @@ typedef struct session_t {
     uint32_t f_91c;                         /* +0x91c */
     uint32_t f_920;                         /* +0x920 */
     uint32_t local_merchant;                /* +0x924 Merchant of the local player */
-    int32_t skip_day;                       /* +0x928 ? */
+    int32_t skip_day;                       /* +0x928 1 = hot-seat day mode: with nothing in flight, one operation advances a whole day */
     int32_t speed_mode;                     /* +0x92c 0 normal, 1 fast forward, 2 sea battle in the view */
     uint32_t f_930;                         /* +0x930 */
     uint32_t f_934;                         /* +0x934 */
@@ -4885,10 +4890,10 @@ typedef struct motion2d_t {
 typedef struct anim2d_t {
     view_t base;                            /* +0x0 Base view */
     int32_t frame_count;                    /* +0x94 Number of frames */
-    int32_t *frame_tex;                     /* +0x98 Texture id per frame ? */
-    int32_t *frame_pic;                     /* +0x9c Picture number per frame ? */
-    int32_t *frame_x;                       /* +0xa0 x offset per frame ? */
-    int32_t *frame_y;                       /* +0xa4 y offset per frame ? */
+    int32_t *frame_tex;                     /* +0x98 Texture ids, one array per frame ? */
+    int32_t *frame_pic;                     /* +0x9c Picture numbers, one array per frame ? */
+    int32_t *frame_x;                       /* +0xa0 Per frame: a rectangle for each layer, 16 bytes each, not an x offset (0x4ad680) */
+    int32_t *frame_y;                       /* +0xa4 Number of layers of each frame, not a y offset (0x4ad680) */
     motion2d_t motion;                      /* +0xa8 Timing of the frames */
     uint8_t gap_d0[4];
     int32_t drawn_frame;                    /* +0xd4 Frame drawn last */
@@ -4905,7 +4910,7 @@ typedef struct ui_viper_button_t {
     uint8_t down;                           /* +0xbd A press started on the button */
     uint8_t gap_be[26];
     uint32_t next_repeat_ms;                /* +0xd8 Time of the next repeat */
-    uint8_t gap_dc[8];
+    uint8_t gap_dc[8];                      /* +0xdc Interval of a held repeat button, at +0xe0 its first delay, both ms (0x4c78b0) */
     int32_t repeat_count;                   /* +0xe4 Number of repeats of the current press */
 } ui_viper_button_t;
 
@@ -4929,7 +4934,7 @@ typedef struct texture_cache_t {
     uint8_t gap_0[4];
     struct texture_entry_t **entries;       /* +0x4 Entries */
     int32_t *ids;                           /* +0x8 Texture id per entry */
-    uint8_t gap_c[4];
+    uint8_t gap_c[4];                       /* +0xc Array of user counts, one per entry */
     int32_t count;                          /* +0x10 Number of entries */
     int32_t *group_ids;                     /* +0x14 Ids of the loaded groups */
     int32_t *group_users;                   /* +0x18 Users per group */
@@ -4971,8 +4976,8 @@ typedef struct ui_table_t {
 /* The sea navigation data (*0x6cbdc8) */
 typedef struct nav_t {
     uint8_t gap_0[4];
-    void **vectors;                         /* +0x4 Vector lists */
-    uint8_t gap_8[8];
+    void **vectors;                         /* +0x4 Despite the name the nav-point matrix: row pointers, 8-byte cells */
+    uint8_t gap_8[8];                       /* +0x8 At +0x0c the vector array (0x444d30) */
     void **town_routes;                     /* +0x10 Routes between towns, town count squared */
     uint8_t *matrix;                        /* +0x14 Open water grid */
     int16_t grid_w;                         /* +0x18 Grid width; one cell is 3.536 map units */
@@ -5287,7 +5292,7 @@ typedef struct ui_load_t {
 /* Window; constructor 0x436ad0 */
 typedef struct ui_menu_t {
     ui_screen_t base;                       /* +0x0 */
-    uint8_t gap_164[23492];
+    uint8_t gap_164[23492];                 /* +0x164 At +0x214 the town number of the network menu, 40 = none chosen */
 } ui_menu_t;
 
 /* Window; constructor 0x448fb0 */

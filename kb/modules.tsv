@@ -18,7 +18,7 @@ va_start	va_end	module	title	doc
 42ea50	42fb90	ui_title_screen	Title / main menu screen	Main menu screen object. Start exact (static initialiser pair of the source file).
 42fb90	431350	ui_campaign_screen	Campaign choice	Campaign list screen (missions_eng.ini). Start exact (static initialiser pair of the source file).
 431350	436a70	ui_load_screen	Load game and free map screens	Lists save files and *.gmf maps and starts them. Start exact (static initialiser pair of the source file).
-436a70	440760	ui_menu_screens	Main menu sub-screens	Screen class of the main menu: settings, network, item hover state. Start exact (static initialiser pair of the source file).
+436a70	440760	ui_menu_screens	Network menu screens	Screen class of the network menu: pages, player slots, item hover state. Start exact (static initialiser pair of the source file).
 440760	441940	ui_menu_base	CMenuBase	Base class of the side menus, with sliding buttons. Start exact (static initialiser pair of the source file).
 441940	444480	sound_manager	Music and building sounds	Device setup, music lists, volume in buildings (object 0x6cbdb8). Start exact (static initialiser pair of the source file).
 444480	448c70	nav	Navigation matrix	Sea navigation: matrix, vectors, points, position to town (object 0x6cbdc8). Start exact (static initialiser pair of the source file).
@@ -64,7 +64,7 @@ va_start	va_end	module	title	doc
 4d61d0	4d8010	chronicle	Letters and chronicle	Pool 0x6dd730 of 16-byte records. Start exact (static initialiser of its global object).
 4d8010	4db330	sched	Scheduler	Pool 0x6dd73c of 24-byte records: insert, run, queries used by windows. Start exact (static initialiser of its global object).
 4db330	4dfc94	sched_events_town	Scheduler: world events	Immigrants, shortages, diet, ten-day world tick, AI offices and fleets. Start inferred from the first constructor or first user of its data.
-4dfc94	4e4a44	sched_events_siege	Scheduler: sieges, weather, auctions	Siege start and end, feast, pirates, auctions, storms, ice. Start inferred from the first constructor or first user of its data.
+4dfc94	4e4a44	sched_events_offence	Scheduler: town offences, weather, auctions	Town offences, feast, pirates, auctions, storms, ice. Start inferred from the first constructor or first user of its data.
 4e4a44	4ecf64	sched_events_merchant	Scheduler: merchant events	Raids, deliveries, landlords, marriage, loans, plague, votes, Alderman missions. Start inferred from the first constructor or first user of its data.
 4ecf64	4f3264	mission_script	Mission script interpreter	One 24 KB function: the handler of scheduler type 27, a byte code interpreter for the scripts of the missions. Start inferred from the first constructor or the first user of its data.
 4f3264	4f3fe0	sched_chain	Helpers of the scheduler handlers	Harbour ice steps, small operations called by the mission interpreter, report chains of long records. Start inferred from the first constructor or the first user of its data.
@@ -91,7 +91,7 @@ va_start	va_end	module	title	doc
 534640	5356e0	merchant_known_towns	Known towns, presence marks	Expedition maps of a merchant and the office presence tracker. Start exact (static initialiser pair of the source file).
 5356e0	5440e0	op_handlers	Operations	Dispatcher 0x535760 and one handler per operation. Start exact (static initialiser pair of the source file).
 5440e0	549c20	net_queue	Operation queue and session	Submit and drain buffers, network session messages, saved games directory. Start exact (static initialiser pair of the source file).
-549c20	54c3d0	save_game	Save game files	Writer and loader of .pat / .pst. Start exact (static initialiser of its global object).
+549c20	54c3d0	save_game	Save game files	Writer and loader of .pat / .pst. Start exact (static initialiser of its global object). The session and network code from 0x54a5a0 (two iostream initialisers, probably the start of another file) is filed here too: that border is only inferred.
 54c3d0	54e270	archive_file	Compressed save stream and statistics	Read / write streams over the codec, records of the statistics 0x6dfc90. Start exact (static initialiser of its global object).
 54e270	5516c0	sprite_base	Tile sprites: factory and base classes	Factory 0x54f7e0 by .let type, overlay animations, class definitions. Start exact (static initialiser of its global object).
 5516c0	557a00	sprite_buildings_a	Building sprites A	Farms and workshops, one small class each, and their base classes. Start inferred from the first constructor or the first user of its data.
