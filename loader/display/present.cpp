@@ -72,6 +72,7 @@ static ID3D11Device *g_dev; static ID3D11DeviceContext *g_ctx; static IDXGISwapC
 static ID3D11VertexShader *g_vs; static ID3D11PixelShader *g_ps; static ID3D11SamplerState *g_linear; static ID3D11Buffer *g_cb;
 static ID3D11Texture2D *g_tex; static ID3D11ShaderResourceView *g_srv;
 static HANDLE g_ready;                                  /* set when the screen can take a picture: keeps the way from mouse to screen short */
+static float g_c[8];                                    /* what is in g_cb */
 static UINT g_flags; static int g_tw, g_th, g_cw, g_ch, g_tearing;
 
 static void close(void)
@@ -82,7 +83,7 @@ static void close(void)
     drop(g_swap);
     if (g_ctx) g_ctx->Flush();
     drop(g_ctx); drop(g_dev);
-    g_tw = g_th = 0;
+    g_tw = g_th = 0; g_c[2] = 0;
 }
 static const char *open(void)                           /* NULL = done, else what did not work */
 {
@@ -176,7 +177,7 @@ static HRESULT draw(int fresh)
     if (g_tex && !g_black) {
         float c[8] = { (float)v.left, (float)v.top, (float)v.right, (float)v.bottom, (float)g_tw, (float)g_th, dp.filter == SMOOTH ? 0.f : 1.f, 0 };
         D3D11_VIEWPORT p = { c[0], c[1], c[2] - c[0], c[3] - c[1], 0, 1 };
-        g_ctx->UpdateSubresource(g_cb, 0, NULL, c, 0, 0);
+        if (memcmp(c, g_c, sizeof c)) { memcpy(g_c, c, sizeof c); g_ctx->UpdateSubresource(g_cb, 0, NULL, c, 0, 0); }
         g_ctx->RSSetViewports(1, &p);
         g_ctx->IASetInputLayout(NULL);
         g_ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
