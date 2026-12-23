@@ -17,6 +17,8 @@
 /* four bytes of retail's stack that a battle function reads without having set them: tools/port/fixes.py 0x608f70 */
 __attribute__((selectany)) uint8_t p3_battle_stale[4] = { 0 };
 __attribute__((selectany)) int32_t p3_battle_deep = 0;
+__attribute__((selectany)) int32_t p3_battle_board = 0;      /* battle_unit_wants_boarding was called by: 0 battle_collide, 2 battle_try_boarding */
+__attribute__((selectany)) int32_t p3_battle_capture = -1;   /* the slot that battle_unit_will_capture's deepest push lands in, -1: in none */
 
 /* float → integer as a bare `fistp m32` does it (inline assembly of the SGL): to the nearest, ties to even */
 static inline int32_t F2IR(long double x)

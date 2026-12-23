@@ -7,6 +7,14 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-12-23 (night) — the whole corpus plays like retail with every function replaced: 112 of 112
+
+- `corpus --check --port replace:all` on 50996e5: 112 of 112 with retail's frames, rng and pixels, 112 with an equal end state but for bytes retail never sets. At 14:42 the day before it was 52 of 104.
+- The last cause: three more writers of the stack bytes a ship collision reads unset (boarding test, shore, shot hits; quirk #121). What a deeper caller leaves there is not modelled: a new battle may still split.
+- 0x5028de8..0x502e6f4 of the SGL (3D scene, register arguments) has no caller: dead, not ported (`tools/port/dead.py`).
+
+---
+
 ## 2026-12-22 (evening) — the port runs without retail: `openmare-standalone.exe`
 
 - **The product** (`tools/product/`, `docs/standalone.md`): a host of its own maps the data of the user's files, never reads a code section but for the audit, links the port's objects. Live under wine: intro, new game, trade,
@@ -14,6 +22,10 @@ candidate milestones are. Engine specifics belong in
 - **Corpus with `replace:all`: 98 of 112** (52 of 104 at 14:42). Causes since: three calls that lost an argument to a shared stack slot, a lost 16-bit cut (0x45a6b0), `test ah, 1`, a frame block split by a negative index.
 - **End states explained**: a second build where locals nobody sets hold `fe`; a difference counts as residue only where the port has `fe` and the field is named with retail's instruction. 48 of 48.
 - **The emitter's bound was wrong**: game code runs to 0x638a16, not 0x630000; 114 functions had run as retail's under `replace:all`.
+- **109 of 112** at 22:09 (build of 20:38), 108 states equal. Causes: stale stack bytes `battle_collide_ships` reads (quirk #121), the SGL's bare `fistp` rounds, a record's owner field outside its frame block (0x5244f0: no road
+  was built), a float handed on as a dword. The last two are rules in `emit.py`.
+- **Real errors in code no recorded game reaches** (emulator): the overdue-loan letter's length, AIM's row copy, a random map with 32 towns, -0.0 in clipping.
+- **Exceptions as retail does them** (`docs/findings/exceptions.md`), network games between port and retail in step.
 - Found by the native comparison and the proof: printf's float cases (five runtimes), the lock number in `__finally`, `std::_Lockit`'s atexit (0x64b5ac, every normal end of the game).
 
 ---

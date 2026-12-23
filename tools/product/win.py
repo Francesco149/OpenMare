@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """win.py — openmare-standalone.exe on the Windows box, beside a copy of the game of its own (C:\\om-rhost\\product, made from rhost's pristine one).
 
-  python3 tools/product/win.py          stage and check: hashes, image, audit (no window, any session)
+  python3 tools/product/win.py --next   stage into C:\\om-rhost\\product-next and check there: hashes, image, audit (no window, any session)
+  python3 tools/product/win.py          the same into C:\\om-rhost\\product, which the owner may be playing: ask first
 Then, at the box or over remote desktop, for the live test: C:\\om-rhost\\product\\openmare-standalone.exe   (log: openmare-standalone\\openmare.log there)
 Nothing is started on the desktop from here.  Refuses below 8 GB free on C:."""
 import os
@@ -11,7 +12,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, os.path.join(ROOT, "tools", "rhost"))
 import rhost  # noqa: E402
 
-D = rhost.WROOT + "\\product"
+D = rhost.WROOT + ("\\product-next" if "--next" in sys.argv else "\\product")
 
 if __name__ == "__main__":
     free = float(rhost.ssh_win("[math]::Round((Get-PSDrive C).Free / 1GB, 1).ToString([cultureinfo]::InvariantCulture); exit 0").strip())

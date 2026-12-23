@@ -10,22 +10,21 @@
 DioramaEngine). Retail Patrician 3 runs inside `rhost.exe` on the Windows box, hidden,
 deterministic; port functions are verified against it on identical state.
 
-**State** (2026-12-22 20:25; narrative: `PROGRESS.md`): the plan of record is **`docs/plans/mass-port.md`**: the whole engine as C, emitted from the decompiler's syntax tree (`tools/port/emit.py`) with names,
+**State** (2026-12-23 00:55; narrative: `PROGRESS.md`): the plan of record is **`docs/plans/mass-port.md`**: the whole engine as C, emitted from the decompiler's syntax tree (`tools/port/emit.py`) with names,
 types and comments from `kb/`, verified in rhost and in an emulator, then a standalone. **Both exist now:**
-- **Every function in place of retail's (`replace:all`): 100 of 112 scenarios play like retail** (frame, rng, pixels; build of 18:52, all 7,222 emitted functions), 99 of them with an equal end state but for bytes retail
-  never sets; no crash, no hang.
-- **`openmare-standalone.exe`** (`docs/standalone.md`): the port on the live system, retail's files give data only; the proof passes. Played under wine (new game, trade, voyage, save, load, network lobby); on Windows 11 its
-  check passes, nobody has played it there yet. Under rhost (`standalone --all`) 22 of 23 scenarios end like retail.
+- **Every function in place of retail's (`replace:all`): the whole corpus, 112 of 112 scenarios, plays like retail** (frame, rng, pixels; master 50996e5, 2026-12-23 00:55) and ends in an equal state but for bytes retail never sets.
+- **`openmare-standalone.exe`** (`docs/standalone.md`): the port on the live system, retail's files give data only; the proof passes, C++ exceptions as in retail. Played under wine (32 minutes beside retail, network games with a
+  retail host); on Windows 11 its check passes, nobody has played it there yet. Under rhost (`standalone --all`, older build) 29 of 31 scenarios ended like retail, none reached retail code.
+- **Emulator:** 7,170 of 7,222 exe functions pass, 92.2 % of the blocks reached; 66 KB (3 %) run by neither it nor the corpus.
 
 ## ★ NEXT
-1. The 12 scenarios that differ (branch `engine`): battle-won, hideout-won, fire-win in rng, the rest in pixels. Causes found since: 0x608f70 reads stale stack bytes (quirk #121), the SGL's bare `fistp` rounds.
-   One plays like retail but ends with another state: rd-pirate-hunt.
-2. The whole corpus once more on the merged build, `replace:all` and `standalone --all`; evidence.
+1. The whole corpus with `standalone --all` (every code section of exe and DLLs INT3).
+2. `shadow:all`: every reached function beside retail on the same state (branch `engine`).
 
 ## Open, ranked
-1. **The product** (branch `product`): C++ exceptions, `__except` (a damaged save ends the game with a message), a played network game, long sittings.
-2. **`shadow:all`** over the corpus: 460ef0 4653a0 47c9b0 4c1230 differ in state, unexplained.
-3. **Emulator** (`tools/port/lockstep.py`): 84 mismatches in the shared results (`causes`), not worked through.
+1. **The product**: played at a Windows desktop (human queue 0); church, shipyard, weapon smith, moneylender, council live; sound heard by somebody.
+2. **`shadow:all`** (branch `engine`): 2,349 of 4,515 reached functions clean; 460ef0 4653a0 47c9b0 4c1230 differ in state, unexplained.
+3. **Emulator** (branch `emu`): 17 mismatches, 11 unsupported, 24 undefined-data; the 66 KB.
 4. **Coverage**: the corpus reaches functions holding 82.7 % of the engine's code bytes (94 scenarios; ~120 KB of the rest looks dead, `docs/game/coverage-matrix.md`). New play is chosen by unreached code
    (`tools/port/coverage_report.py`). Unseen: a crime-14 trial (boarding an AI merchant), the extra tax's forced loans, a trial in a 1-seat case, the AI's mission types 11 / 19 / 20 / 45, a manual harbour battle won (0x6100d9, 0x610c09), a network game.
 5. **Speed:** in game ~300 ticks/s under wine (~820 Windows); skip proven-pure render work in live sessions.
