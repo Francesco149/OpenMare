@@ -20,10 +20,10 @@ int dp_film;
 
 /* ---- between the game's pixels and the client area ---- */
 static RECT view(void) { RECT c; GetClientRect(dp.hwnd, &c); return dp_view(c.right, c.bottom, dp.w, dp.h); }
-static POINT to_game(POINT client)                      /* beside the picture counts as its edge, so that the map scrolls there too */
+static POINT to_game(POINT client)                      /* the pixel that is shown there; beside the picture counts as its edge, so that the map scrolls there too */
 {
     RECT v = view(); int vw = max(1, v.right - v.left), vh = max(1, v.bottom - v.top);
-    int x = client.x < v.left ? 0 : (int)((int64_t)(client.x - v.left) * dp.w / vw), y = client.y < v.top ? 0 : (int)((int64_t)(client.y - v.top) * dp.h / vh);
+    int x = client.x < v.left ? 0 : (int)((2 * (int64_t)(client.x - v.left) + 1) * dp.w / (2 * vw)), y = client.y < v.top ? 0 : (int)((2 * (int64_t)(client.y - v.top) + 1) * dp.h / (2 * vh));
     POINT s = client, g = { min(x, dp.w - 1), min(y, dp.h - 1) };
     ClientToScreen(dp.hwnd, &s);
     return s.x == g_set_real.x && s.y == g_set_real.y ? g_set_game : g;         /* below scale 1 several of its pixels share one of ours */
@@ -189,7 +189,7 @@ static LRESULT CALLBACK front(HWND h, UINT m, WPARAM wp, LPARAM lp)
         return next(m, wp, lp);
     /* the window's size and state are no business of the game or of the renderer library, which would change the display mode or its buffers */
     case WM_DISPLAYCHANGE: if (dp.mode == BORDERLESS) place(1); return 0;
-    case WM_SIZE: case WM_MOVE: remember(); confine(); dp_present_wake(); return DefWindowProcA(h, m, wp, lp);
+    case WM_SIZE: case WM_MOVE: g_set_real.x = INT_MIN; remember(); confine(); dp_present_wake(); return DefWindowProcA(h, m, wp, lp);
     case WM_ACTIVATEAPP: case WM_WINDOWPOSCHANGING: case WM_WINDOWPOSCHANGED: case WM_NCPAINT: case WM_NCACTIVATE: case WM_NCCALCSIZE: case WM_NCHITTEST: case WM_SHOWWINDOW:
         return DefWindowProcA(h, m, wp, lp);
     case WM_GETMINMAXINFO: DefWindowProcA(h, m, wp, lp); ((MINMAXINFO *)lp)->ptMinTrackSize = (POINT){ 400, 330 }; return 0;

@@ -98,7 +98,7 @@ the main-loop state (`ui_screen_list_t` in `kb/types.h`).
 
 ## Leaving, and the main window's messages
 
-- The message map of the main window is at `0x670fb0` (13 entries before and after `WM_MOUSEMOVE`): `WM_CLOSE` is an empty function (`0x4c0d20`), so closing the window does nothing.
+- The message map of the main window starts at `0x670f98`: `WM_CLOSE` is an empty function (`0x4c0d20`), so closing the window does nothing.
 - `WM_QUIT` is no way out either: `main_loop_body` returns -2, which ends one loop only. `app_run@0x463d20` then opens the title screen, whose loop ends at once, and starts a game without data: crash at `0x401166`
   (seen 2026-12-23). The way out is -5, the result of "Exit"; returned from every running loop it closes the game in order (`loader/display/window.c`).
 - Button messages take their place from the last `WM_MOUSEMOVE` (`g_mouse_x/y`), not from their own lParam.
