@@ -41,7 +41,7 @@ deleting the two removes it. **In testing, no release yet**; whoever builds from
 - **Picture:** Direct3D 11 instead of the DirectDraw of 2003. Borderless or in a window, Alt+Tab, widescreen and sizes up to 2684 x 1842 with the frame rebuilt for them, sharp scaling above that, as many
   pictures a second as your monitor shows (the original: 50).
 - **Comfort:** a pause in which you can still give orders, 14 speeds, W A S D and the middle mouse button, autosaves in turn, one window with all offices, goods, ships, routes and towns.
-- **Mistakes of the original** as 26 single switches ([list](docs/findings/fixes.md)). On are those that crash, hang or show wrong figures; off are those that would change the rules.
+- **Mistakes of the original** as 27 single switches ([list](docs/findings/fixes.md)). On are those that crash, hang or show wrong figures; off are those that would change the rules.
 - **Mods** in Lua or C, with the names of [`kb/`](kb/README.md) for the whole engine ([manual](loader/docs/mods.md)). Settings of all mods are pages in the game's own options.
 
 Everything can be switched off, and saves stay readable by the original. State and plan: [mod-loader.md](docs/plans/mod-loader.md).

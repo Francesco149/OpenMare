@@ -79,6 +79,11 @@ quirk: 118
 
 You have beaten back a siege, and the enemy is marching off. You press F12 to skip a few weeks, and press it again in the same town: the game can crash. After a siege its record is kept for 18 to 38 days, then deleted. During fast forward the days pass, but the figures in the town stand still. When time returns to normal, the retreating soldiers want to look something up in a siege that no longer exists. Other parts of the same routine check for that case; this one was forgotten. To be safe, let the soldiers leave first.
 
+## Reading the news can kill you, but only much later
+quirk: 154
+
+"Beneke has struck again", says the window, and you leave it open while you get a coffee. Meanwhile more things happen, and the game puts them in a queue behind the window. For every newcomer it makes the queue one place longer: it copies all waiting texts to a bigger list and throws the old list away, and with it, by mistake, the texts themselves. The new list now points at paper that is already in the bin. Each further event throws the same texts away once more, and each time a counter that no longer belongs to them goes down by one. That counter has become a signpost for the memory of the whole game. Nothing happens for minutes. Then the game wants to save, follows the signpost, and falls into a hole. We met it in a test that played three years in a quarter of an hour, and it took a second program to watch every single text to find it. Among the crashes "after a long session" that players have reported for twenty years, some are probably this one.
+
 ## Pause is just very, very slow
 quirk: 58
 

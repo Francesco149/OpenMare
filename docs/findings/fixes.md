@@ -14,6 +14,7 @@ Proof: `loader/tests/fixes/run.py` runs the changed instructions, or the whole f
 | 149 | crash with the letter of the patrol job | safe | code: a variable the script does not have is variable 0, the town of the other letters | `patrol` |
 | 152 | crash of the ship menu with less than a barrel on board | safe | code: divide by at least 1 | `cargo` |
 | 118 | crash after a won siege and fast forward | safe | code: two calls only with a siege | `siege` |
+| 154 | crashes much later when events have waited behind an open event window | safe | bytes: the old lists release only the text that has not moved | `events` |
 | 105 | crash on the first visit to a church | safe | hook: a new window has page -1. The second way in 105 stays | `church` |
 | 153 | crash at the election of the Alderman | safe, net | code: divide by at least 1 | `diet` |
 | 150 | a convoy's route to river towns stops for good | safe, net | hook: the kinds of ships are worked out when one leaves in port | `convoy_route` |

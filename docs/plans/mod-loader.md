@@ -56,7 +56,7 @@ renderer comes later as a second listener on the same blits, checked against the
 | the town scrolls by the pixel | `loader/display/scroll.c`, `findings/town-scrolling.md` | works under wine, both editions; the feel at 144 on a real screen is open |
 | any screen size, widescreen | `findings/screen-modes.md`, `loader/display/size.c` | works under wine at eight sizes |
 | the overview window, windows for mods | `mods/overview`, `mod.ui.window` | works |
-| 26 mistakes of the original as switches | `mods/fixes`, `findings/fixes.md` | proven one by one in staged situations |
+| 27 mistakes of the original as switches | `mods/fixes`, `findings/fixes.md` | proven one by one in staged situations |
 | the recorded games with the loader inside | rhost `--attach` | running |
 | another mod in the folder, a patched exe | `loader/core/others.c` | the loader stays off and says why; tried with stand-ins, not with the real rivals |
 | GPU renderer | `plans/gpu-renderer.md`, `findings/sgl-census.md`, prototype `loader/display/mirror/` | designed; prototype equal to the original in 1,443 frames of 14 games |

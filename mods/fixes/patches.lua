@@ -18,6 +18,14 @@ P.siege = {
   ]] },
 }
 
+-- The lists of texts move as raw memory to a new place, one longer or one shorter; the old ones may then destroy only what has not moved: nothing, or the first
+P.events = {
+  { at = 0x46a534, old = '8b 50 fc', new = '6a 00 5a' },         -- mov edx, [eax-4]: how many the list has -> push 0; pop edx
+  { at = 0x46a559, old = '8b 48 fc', new = '6a 00 59' },
+  { at = 0x4699c7, old = '8b 50 fc', new = '6a 01 5a' },         -- .. -> push 1; pop edx
+  { at = 0x4699ec, old = '8b 48 fc', new = '6a 01 59' },
+}
+
 P.captain = {
   { at = 0x4ddc9f, old = '8b 74 24 10 8d 14 40 c1 e2 07 33 c9 66 8b 4c 32 42 3b cd 75 fc', code = [[
     8d 14 40                 ; 1: lea edx, [eax+eax*2]

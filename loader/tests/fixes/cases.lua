@@ -93,7 +93,7 @@ return both('grudge', function()                                                
   local function go(n) tv[0xc324] = n open(w) return w[0x62f + 2] end
   go(3) w[0x62f + 2] = 1 ffi.cast('uint32_t *', w + 0x614)[0] = world.tick t[1] = go(5) t[2] = go(3)
   mod.hook.remove(h) tv[0xc324] = town ffi.copy(w, was, 0x700) return t[1] .. ' ' .. t[2] end)
---- all-off | 0 of 31 differ / 31
+--- all-off | 0 of 35 differ / 35
 local function count(want) local n, all = 0, 0 for name, list in pairs(fixes.P) do fixes.set(name, want) for _, p in ipairs(list) do
   all = all + 1 if mem.read_bytes(p.va, #p.was) ~= p.was then n = n + 1 end end end return n, all end
 local n, all = count(false) return n .. ' of ' .. all .. ' differ / ' .. count(true)
@@ -109,3 +109,7 @@ return both('captain', function() local a, b = 100, 101                         
   local A, B = ships.ships[a], ships.ships[b] A.captain, B.captain, A.next_of_merchant, B.next_of_merchant, B.status, m[7] = 0xffff, 5, b, 0xffff, 2, a
   local rec, this = ffi.new('uint32_t[6]', 0, 0, a, 5), ffi.new('uint32_t[4]') this[0] = mem.addr(rec)
   local r = mod.sym.call(0x4ddc00, 'int32_t __thiscall (void *)')(this) ffi.copy(ships.ships + a, ss, 768) m[7] = first return r .. ' ' .. rec[2] end, true)
+--- events | 7 7 7 7 / 0 0 1 1
+return both('events', function()                                                      -- how many texts of the old lists are released: two lists when an event is added, two when one is taken
+  mem.write_u32(page + 0x700, 7) local a = page + 0x704
+  return R(0x46a534, 0x46a537, { eax = a }).edx .. ' ' .. R(0x46a559, 0x46a55c, { eax = a }).ecx .. ' ' .. R(0x4699c7, 0x4699ca, { eax = a }).edx .. ' ' .. R(0x4699ec, 0x4699ef, { eax = a }).ecx end)

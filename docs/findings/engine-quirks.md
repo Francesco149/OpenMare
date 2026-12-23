@@ -9,7 +9,7 @@ Every entry was checked against the machine code of the English GOG build on 23 
 
 New entry: the next number, the same three fields, 1 to 3 paragraphs, the proof as addresses. Log whatever makes you blink before you forget why.
 
-**Bugs: mistakes of the original** (48): 17, 67, 75, 77, 80, 82, 83, 86, 88, 105, 107, 108, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 137, 140, 141, 143, 145, 147, 148, 149, 150, 151, 152, 153
+**Bugs: mistakes of the original** (49): 17, 67, 75, 77, 80, 82, 83, 86, 88, 105, 107, 108, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 137, 140, 141, 143, 145, 147, 148, 149, 150, 151, 152, 153, 154
 
 **Oddities: it works, but strangely** (41): 3, 13, 14, 21, 29, 31, 33, 34, 35, 36, 37, 39, 48, 49, 50, 57, 58, 59, 60, 62, 64, 65, 69, 76, 78, 81, 91, 94, 95, 96, 97, 98, 101, 110, 111, 136, 138, 139, 142, 144, 146
 
@@ -1488,3 +1488,14 @@ For the average purchase price of a good, the ship menu divides by the number of
 `sched_run_diet@0x4dbbd0` shares the free votes among the four candidates by weight. A citizen's weight comes from his town's population, a trader's from his standing in the Hanse. The sum is the divisor (0x4dbea3) and is not tested. With four traders whose standing is 0 it is 0.
 
 > 📍 0x4dbe9f..0x4dbea5; fix `diet` in `mods/fixes`
+
+## 154. Events that wait behind an open event window damage the memory
+**Class:** bug · **Status:** confirmed 2026-12-23 (assembly; seen in two running games with every release of a text checked, one of them without any mod) · **In play:** a crash minutes later, anywhere, often while saving; now and then a wrong text in an event window
+
+While an event window ("Beneke has struck again") is open, further events go into a queue of five lists, two of them lists of texts (`ui_event_window_t` +0x3c4..+0x3d8). For each new event `ui_event_window_start@0x469af0` makes lists one longer, copies the old ones into them as raw memory (0x46a445, 0x46a45c) and destroys the old ones with their texts (0x46a543, 0x46a568). The new lists now hold texts that have been given back. The next event releases them again, and so does `ui_event_window_flush_queue@0x469700`, which takes the first event out in the same way.
+
+A freed text of up to 64 letters is a link in a list of free ones, and the link lies where the count of owners was. Every release too many makes it one smaller. In the crash that led here a link was 21 too low; the game died when the list was followed, in the file name of an autosave.
+
+With the game at a normal speed two events rarely meet. They do at high speed, or when the player leaves the window open. All other lists of texts in the program copy their texts properly.
+
+> 📍 0x46a534, 0x46a559 (all destroyed, none may be), 0x4699c7, 0x4699ec (all, only the first may be); fix `events` in `mods/fixes`; to see it: `[dev] check_strings = on` (`loader/core/strings.c`)

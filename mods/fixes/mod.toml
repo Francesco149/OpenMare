@@ -13,6 +13,12 @@ default = true
 label = "No crash after a siege"
 description = "After a won siege the game could crash when the last soldiers left while time ran fast. Changes no rule. #118"
 
+[config.events]
+type = "bool"
+default = true
+label = "No crash: waiting events"
+description = "When events waited behind an open event window, the game damaged its memory and could crash much later. Changes no rule. #154"
+
 [config.captain]
 type = "bool"
 default = true
