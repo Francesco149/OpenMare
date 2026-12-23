@@ -51,6 +51,7 @@ extern card_state card;
 struct ID3D11Device; struct ID3D11DeviceContext; struct ID3D11ShaderResourceView;
 const char *card_open(ID3D11Device *d, ID3D11DeviceContext *c);     /* NULL = done, else what does not work */
 void card_close(void);
+int card_ready(void);                                   /* the driver has made the shaders and drawn with them; never waits */
 long card_draw(const uint8_t *packet, uint32_t bytes);  /* < 0: the device is lost */
 ID3D11ShaderResourceView *card_picture(void);
 void card_tell(void (*log)(const char *, ...));         /* the calls where the last comparison failed */

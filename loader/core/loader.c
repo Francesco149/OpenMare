@@ -25,6 +25,7 @@ static void begin(const char *how)
         int n = om_imports_undo(exe, gog);
         if (n) om_log("%d imports taken back from ddraw.dll", n);
     }
+    om_hooks_begin();
     om_mute_init();
     om_strings_init();
     om_frame_init();
@@ -34,6 +35,7 @@ static void begin(const char *how)
     if (!g_host || om_get_int("dev", "host-ui", 0)) om_ui_init();        /* .. and compares pictures with the original's */
     if (g_host && om_get_int("dev", "host-scroll", 0)) dp_scroll_set("smooth");     /* on a cell the pictures must be the original's: the recorded games compare them */
     om_host_init();
+    om_hooks_end();
 }
 
 static LPSTR WINAPI my_GetCommandLineA(void)

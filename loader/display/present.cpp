@@ -83,18 +83,19 @@ static UINT g_flags; static int g_tw, g_th, g_cw, g_ch, g_tearing;
 
 /* ---- the picture drawn on the card (mirror_card.cpp) ---- */
 static int g_mirror, g_strikes;                         /* 1 = the card's side is open; the third difference is the last */
+static int g_warming;                                   /* the card is not ready yet: nobody listens, the CPU's picture is shown */
 static void mirror_open(void)
 {
     if (!dp.renderer || g_strikes >= 3) return;
     const char *no = card_open(g_dev, g_ctx);
     if (no) { om_log("mirror: %s: the picture of the CPU is shown", no); card_close(); g_strikes = 3; return; }
-    g_mirror = 1;
-    dp_mirror_want(1);
+    g_mirror = g_warming = 1;
 }
-static void mirror_close(void) { if (g_mirror) dp_mirror_want(0); g_mirror = 0; card_close(); }
+static void mirror_close(void) { if (g_mirror) dp_mirror_want(0); g_mirror = g_warming = 0; card_close(); }
 static HRESULT mirror_draw(void)                        /* what has arrived; not without end, a slow card has to show something in between */
 {
     const uint8_t *p; uint32_t n;
+    if (g_warming && card_ready()) g_warming = 0, dp_mirror_want(1);
     for (int i = 0; dp_mirror_next(&p, &n); i++) {
         if (i == 3) { SetEvent(g_wake); break; }
         const uint32_t compared = card.compared;
@@ -313,7 +314,7 @@ static DWORD WINAPI run_mirror(void *)                  /* in a host: draws and 
         om_log("mirror: no device");
         return 0;
     }
-    for (mirror_open(); WaitForSingleObject(g_wake, INFINITE) == WAIT_OBJECT_0; ) {
+    for (mirror_open(); WaitForSingleObject(g_wake, g_warming ? 10 : INFINITE) != WAIT_FAILED; ) {
         const HRESULT hr = mirror_draw();
         if (FAILED(hr)) { om_log("mirror: %08lx", (unsigned long)hr); mirror_close(); return 0; }
     }

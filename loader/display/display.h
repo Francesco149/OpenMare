@@ -35,6 +35,7 @@ extern int dp_film;                                     /* a film is running: it
 
 /* mirror.c: the renderer library's drawing again on the graphics card.  The first group: the game's thread */
 void dp_mirror_sgl(HMODULE sgl);                        /* it is loaded */
+void dp_mirror_hook(void);                              /* the renderer library is ready: listen, if the settings want it */
 int dp_mirror_frame(const void *bits, int pitch, int w, int h, unsigned serial);         /* a picture is finished; 1 = the card shows it, no copy is needed */
 void dp_mirror_moved(const void *bits, int sx, int sy, int dx, int dy, int w, int h);    /* a part of the back buffer to another place in it, before or after it is done */
 void dp_mirror_written(const void *bits);               /* the back buffer was changed in a way nobody describes */

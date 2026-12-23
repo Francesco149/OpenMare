@@ -435,6 +435,17 @@ static int hook_all(void)
     return om_hook(SGL(0x5013800), (void *)resize, (void **)&resize_was) && om_hook(0x59e8e0, (void *)ripples, (void **)&ripples_was);
 }
 void dp_mirror_sgl(HMODULE m) { g_sgl = m; g_base = (uint32_t)(uintptr_t)m - 0x5000000; }
+void dp_mirror_hook(void)                               /* before the first picture, or when the player switches it on: 50 ms on Windows */
+{
+    if (g_hooks || !dp.renderer || !g_sgl) return;
+    const DWORD t = GetTickCount();
+    om_hooks_begin();
+    g_hooks = hook_all() ? 1 : -1;
+    om_hooks_end();
+    if (!g_free) g_free = CreateEventA(NULL, FALSE, FALSE, NULL);
+    if (g_hooks > 0) om_log("mirror: the hooks are in, %lu ms", GetTickCount() - t);
+    else om_log("mirror: the renderer library is not the one it knows: off");
+}
 
 int dp_mirror_frame(const void *bits, int pitch, int w, int h, unsigned serial)          /* 1 = the card has this picture and is trusted */
 {
@@ -465,11 +476,7 @@ int dp_mirror_frame(const void *bits, int pitch, int w, int h, unsigned serial) 
         S.frames++;
     }
     if (!g_on && g_wanted && pitch == w * 4 && g_sgl && U32(SGL(0x5080b38))) {
-        if (!g_hooks) {
-            g_hooks = hook_all() ? 1 : -1;
-            if (!g_free) g_free = CreateEventA(NULL, FALSE, FALSE, NULL);
-            om_log(g_hooks > 0 ? "mirror: listening" : "mirror: the renderer library is not the one it knows: off");
-        }
+        dp_mirror_hook();
         if (g_hooks > 0) begin(b, w, h);
     }
     if (dp.stats) {

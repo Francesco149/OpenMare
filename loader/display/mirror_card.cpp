@@ -28,7 +28,7 @@ card_state card;
 static ID3D11Device *dev; static ID3D11DeviceContext *ctx;
 static ID3D11Buffer *b_ops, *b_tiles, *b_lists, *b_store, *b_targets, *b_result, *b_back, *b_const;
 static ID3D11ShaderResourceView *v_in[4], *v_picture; static ID3D11UnorderedAccessView *u_targets, *u_result, *u_picture;
-static ID3D11ComputeShader *cs_draw, *cs_show, *cs_check; static ID3D11Texture2D *t_picture;
+static ID3D11ComputeShader *cs_draw, *cs_show, *cs_check; static ID3D11Texture2D *t_picture; static ID3D11Query *q_ready;
 static HRESULT g_hr;                                    /* the first failure since the packet began */
 
 template <class T> static void drop(T *&p) { if (p) { p->Release(); p = NULL; } }
@@ -61,7 +61,7 @@ void card_close(void)
 {
     drop(u_picture); drop(v_picture); drop(t_picture); drop(u_targets); drop(u_result);
     for (auto &v : v_in) drop(v);
-    drop(cs_draw); drop(cs_show); drop(cs_check);
+    drop(cs_draw); drop(cs_show); drop(cs_check); drop(q_ready);
     drop(b_ops); drop(b_tiles); drop(b_lists); drop(b_store); drop(b_targets); drop(b_result); drop(b_back); drop(b_const);
     if (g) VirtualFree(g, 0, MEM_RELEASE);
     g = NULL; dev = NULL; ctx = NULL; g_begin = {}; card.serial = 0; card.w = card.h = 0;
@@ -84,7 +84,20 @@ const char *card_open(ID3D11Device *d, ID3D11DeviceContext *c)
     s.Format = DXGI_FORMAT_R32_TYPELESS; s.ViewDimension = D3D11_SRV_DIMENSION_BUFFEREX; s.BufferEx.NumElements = M_STORE_BYTES / 4; s.BufferEx.Flags = D3D11_BUFFEREX_SRV_FLAG_RAW;
     if (FAILED(d->CreateShaderResourceView(b_ops, NULL, &v_in[0])) || FAILED(d->CreateShaderResourceView(b_tiles, NULL, &v_in[1])) || FAILED(d->CreateShaderResourceView(b_lists, NULL, &v_in[2])) ||
         FAILED(d->CreateShaderResourceView(b_store, &s, &v_in[3])) || FAILED(d->CreateUnorderedAccessView(b_result, NULL, &u_result))) return "no views of the buffers";
+    /* The driver makes its own program of a shader when it is used for the first time (40 ms on a fast machine, seconds are possible): a dispatch of each with nothing bound, which draws nothing */
+    const D3D11_QUERY_DESC q = { D3D11_QUERY_EVENT, 0 };
+    if (SUCCEEDED(d->CreateQuery(&q, &q_ready))) {
+        ID3D11ComputeShader *const all[3] = { cs_draw, cs_show, cs_check };
+        for (auto s : all) ctx->CSSetShader(s, NULL, 0), ctx->Dispatch(1, 1, 1);
+        ctx->End(q_ready); ctx->Flush();
+    }
     return NULL;
+}
+int card_ready(void)
+{
+    if (q_ready && ctx->GetData(q_ready, NULL, 0, D3D11_ASYNC_GETDATA_DONOTFLUSH) == S_FALSE) return 0;
+    drop(q_ready);
+    return 1;
 }
 ID3D11ShaderResourceView *card_picture(void) { return v_picture; }
 
