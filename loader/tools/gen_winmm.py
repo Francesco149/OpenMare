@@ -6,6 +6,7 @@ rows = [l.split() for l in open(sys.argv[1]) if l.strip() and l[0] != "#"]
 s = [".data", ".globl _om_wm_fn", "_om_wm_fn:"] + [f"  .long om_wm_r{i}" for i in range(len(rows))]
 s += [".globl _om_wm_name", "_om_wm_name:"] + [f"  .long {'om_wm_n%d' % i if n != '-' else 0}" for i, (o, n) in enumerate(rows)]
 s += [".globl _om_wm_ordinal", "_om_wm_ordinal:"] + [f"  .long {o}" for o, _ in rows]
+s += [".globl _om_wm_count", f"_om_wm_count: .long {len(rows)}"]
 s += [f"om_wm_n{i}: .asciz \"{n}\"" for i, (o, n) in enumerate(rows) if n != "-"]
 s += [".text"]
 for i in range(len(rows)):

@@ -44,6 +44,9 @@ int  om_imports_undo(HMODULE m, HMODULE by);            /* imports that `by` has
 int  om_hook(uint32_t va, void *fn, void **orig);       /* 1 = done.  Several parts may hook one address: the last one runs first */
 int  om_patch(uint32_t va, const void *old, const void *now, int n);    /* only if `old` is there; 1 = done */
 
+/* ---- mute.c: [dev] mute ---- */
+void om_mute_init(void);
+
 /* ---- frame.c: the place between two frames, on the game's thread ---- */
 typedef void (*om_fn)(void);
 void om_frame_init(void);
