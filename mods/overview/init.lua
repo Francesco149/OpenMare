@@ -213,7 +213,7 @@ local function towns(win)
       click = (t.may or all) and function() place = t.town; win:show() end or nil, tip = t.may and 'All goods and prices' or nil }
   end
   return { id = 'towns', rows = rows, columns = { { title = 'Town' }, { title = 'Inhabitants', align = 'right' }, { title = 'You have', tip = 'Where you have an office or a ship you may see goods and prices' },
-    { title = 'Production', shrink = true, tip = 'What the town makes well' } } }
+    { title = 'Production (effective)', shrink = true, tip = 'What the town makes well' } } }
 end
 
 ---------------------------------------------------------------- the window

@@ -6,7 +6,7 @@ For `mods/overview`; each figure compared with the game's own window on a record
 - **Entering a town.** A click on a town of the sea map enters it only with an own ship there (`ship.town`, status not 0x11) or an office (`ui_nav_map.c`, before `town_view_enter_town`). Inside, the market
   hall tells stock and prices to anybody. So: stock and prices of a town = an office or a ship in it.
 - **"Information about .."** (`ui_town_info_tick@0x5b75c0`, `_draw@0x5b77f0`) opens for any town: kind, inhabitants, mayor and production. From the sea map the inhabitants are rounded down to hundreds, inside the town they are exact.
-- Production there = goods whose business has a productivity above 900 (`town +0x848 + 16 * kind`, kind = byte 0x672c88[good], 4..20).
+- Seen for Hamburg, without a ship or an office there. "Production (effective)" there = goods whose business has a productivity above 900 (`town +0x848 + 16 * kind`, kind = byte 0x672c88[good], 4..20).
 - Own offices and ships: everything, from anywhere.
 
 ## Figures
