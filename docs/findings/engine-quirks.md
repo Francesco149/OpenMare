@@ -4066,4 +4066,4 @@ All writers, found by walking the machine code with `esp` followed (`battle_coll
 Reproduced: `p3_battle_stale` in `src/p3/p3rt.h`, kept by the ship-to-ship functions through `tools/port/fixes.py` and zero at the start of each sweep (`0x6197f0`), as in
 rhost when a frame runs one tick. Measured at every collision, retail's bytes beside the port's (`--probe 608f70/8:..`, `--trap`): equal in 25,729 of 25,875 (rd-hideout-won) and
 14,540 of 15,030 (rd-battle-won). **Not modelled:** the last group of writers, and what a sweep finds when it does not start with zeros: several ticks in one frame (the first
-frame of a battle runs up to 105) leave each other their stack. It matters only when the hull test then crosses no edge; no scenario splits on it.
+frame of a battle runs up to 105) leave each other their stack. It matters only when the hull test then crosses no edge (rd-battle-won: the first edge of 1 contact in 73, 15,030 calls); no scenario splits on it.

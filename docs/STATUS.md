@@ -2,7 +2,7 @@
 
 > **DERIVED FILE** — `python3 tools/gen_port_ledger.py` (the pre-commit hook runs it). Do not edit.
 
-**Emitted: 7224 of 7232 engine functions. Clean in shadow: 4083 (74.7 % of the code bytes), diverged: 13. Clean under replace: 3759. Passing in the emulator: 5725 (40.9 %).**
+**Emitted: 7224 of 7232 engine functions. Clean in shadow: 4617 (81.5 % of the code bytes), diverged: 0. Clean under replace: 3759. Passing in the emulator: 5725 (40.9 %).**
 
 ## The generated port (`Patrician3.exe`, engine = below 0x638a16)
 
@@ -16,10 +16,10 @@ of retail and the scenario ends like retail. Emulator: it matches retail's machi
 | held back: retail's code runs | 8 | 1,448 | 0.1 % |
 | no syntax tree from the decompiler | 0 | 0 | 0.0 % |
 | reached by the corpus (retail coverage) | 4515 | 1,870,305 | 83.1 % |
-| compared with retail in shadow | 4096 | 1,686,229 | 74.9 % |
-| … clean | 4083 | 1,680,596 | 74.7 % |
-| … diverged | 13 | 5,633 | 0.3 % |
-| reached in shadow, never compared | 52 | 44,173 | 2.0 % |
+| compared with retail in shadow | 4617 | 1,833,395 | 81.5 % |
+| … clean | 4617 | 1,833,395 | 81.5 % |
+| … diverged | 0 | 0 | 0.0 % |
+| reached in shadow, never compared | 48 | 40,072 | 1.8 % |
 | clean under replace | 3759 | 857,492 | 38.1 % |
 | passes in the emulator (lockstep) | 5725 | 920,278 | 40.9 % |
 | mismatches in the emulator | 42 | 28,365 | 1.3 % |
@@ -30,12 +30,12 @@ of retail and the scenario ends like retail. Emulator: it matches retail's machi
 
 Coverage did not trap 849 of these functions (they are newer than its list): they count as not reached.
 
-A verdict counts only for the C that exists now. Left out because the C changed since: shadow 12, replace 1017, emulator 1404.
+A verdict counts only for the C that exists now. Left out because the C changed since: shadow 0, replace 1017, emulator 1404.
 
 | other code (not in the numbers above) | functions | code bytes | emitted | compared in shadow | … clean | clean under replace |
 |---|---:|---:|---:|---:|---:|---:|
 | static MFC / STL / CRT tail of the exe (from 0x638a16) | 1500 | 139,277 | | | | |
-| ddraw_Dll.dll (SGL renderer) | 2912 | 344,952 | 1275 | 366 | 363 | 373 |
+| ddraw_Dll.dll (SGL renderer) | 2912 | 344,952 | 1275 | 367 | 367 | 373 |
 | Archiver.dll | 895 | 79,608 | 228 | 112 | 112 | 102 |
 | AIM.dll | 466 | 89,190 | 247 | 68 | 68 | 61 |
 | Vto.dll | 723 | 68,072 | 14 | 6 | 6 | 11 |

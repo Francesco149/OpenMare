@@ -60,7 +60,7 @@ class Bytes:
         if va not in self.size:
             return 0
         lo, hi = va, va + self.size[va]
-        seen, todo, out = {}, [(va, (15,) * 8)], {}
+        seen, todo, out, saved = {}, [(va, (15,) * 8)], {}, None
         while todo:
             a, s = todo.pop()
             while True:
@@ -100,6 +100,10 @@ class Bytes:
                         if not k:
                             out[a] = self.after_call(a, None)
                         break
+                elif m == "pushal":
+                    saved = s
+                elif m == "popal" and saved:               # hand-written code gives every register back
+                    s = saved
                 else:
                     s = self.step(q, m, ops, s)
                 a += q.size

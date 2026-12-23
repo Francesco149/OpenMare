@@ -850,10 +850,31 @@ def keeps_txt(path):
                 f.write(f"{int(c[0], 16) + MODULES[t][2]:08x} {sum({'ecx': 1, 'edx': 2}[r] for r in c[1].split(','))}\n")
 
 
+def code_from(entries):
+    """the instructions of the exe reached from these addresses without a call"""
+    sys.path.insert(0, os.path.join(ROOT, "tools", "port"))
+    import retuse
+    code, seen, todo = retuse.Code(retuse.Image(os.path.join(retuse.spsolve.GAME, retuse.spsolve.FILE["p3"]))), set(), list(entries)
+    while todo:
+        va = todo.pop()
+        while va not in seen:
+            i = code.ins(va)
+            if i is None:
+                break
+            seen.add(va)
+            if i.kind in ("jmp", "jcc") and i.target is not None and i.target not in entries:
+                todo.append(i.target)
+            if i.kind in ("jmp", "ret", "stop"):
+                break
+            va += i.size
+    return seen
+
+
 def insn_bin(t="p3"):
     """one bit per byte of the module's .text: an instruction starts there (from the IDA listing; cached beside the run batches)"""
     asm, out = os.path.join(IDA_DIR, t, "all_ida.asm"), os.path.join(LOCAL_RUNS, f"insn-{t}.bin")
-    if os.path.exists(out) and os.path.getmtime(out) >= os.path.getmtime(asm):
+    more = os.path.join(ROOT, "kb", "not_in_ida.tsv") if t == "p3" else asm
+    if os.path.exists(out) and os.path.getmtime(out) >= max(os.path.getmtime(asm), os.path.getmtime(more), os.path.getmtime(__file__)):
         return out
     lo, n, delta = MODULES[t]
     lo -= delta
@@ -863,6 +884,10 @@ def insn_bin(t="p3"):
             o = int(m.group(1), 16) - lo
             if 0 <= o < n and m.group(2) not in ("db", "dw", "dd", "dq", "align"):
                 bits[o >> 3] |= 1 << (o & 7)
+    if more != asm:                         # the functions the listing leaves as bytes (deleting destructors): without them neither they nor what they call are shadowed
+        with open(more) as f:
+            for va in code_from([int(l.split("\t")[0], 16) for l in f.read().splitlines()[1:]]):
+                bits[va - lo >> 3] |= 1 << (va - lo & 7)
     os.makedirs(LOCAL_RUNS, exist_ok=True)
     open(out + ".tmp", "wb").write(bits)
     os.replace(out + ".tmp", out)
@@ -1569,13 +1594,16 @@ def div_class(first):
 def unset_results(tot):
     """a function whose result differed in nothing but bytes of eax that retail's code leaves unset (tools/port/retbytes.py) did not diverge"""
     sys.path.insert(0, os.path.join(ROOT, "tools", "port"))
-    cand = [t for t in tot.values() if t["diverged"] and t["diverged"] == t["ret_only"] and int(t["va"], 16) < 0x800000]
-    if not cand:
-        return
     import retbytes
-    b = retbytes.Bytes()
-    for t in cand:
-        m = b.of(int(t["va"], 16))
+    by = {}
+    for t in [t for t in tot.values() if t["diverged"] and t["diverged"] == t["ret_only"]]:
+        va = int(t["va"], 16)
+        mod = "p3" if va < 0x800000 else "sgl" if 0x05000000 <= va < 0x050a8000 else None        # (the others are not where they were linked)
+        if not mod:
+            continue
+        if mod not in by:
+            by[mod] = retbytes.Bytes(mod)
+        m = by[mod].of(va)
         if not t["ret_bytes"] & ~m:
             print(f"UNSET RESULT {t['va']} {t['name']}: retail leaves the bytes {m:x} of eax unset, all {t['diverged']} differences are in {t['ret_bytes']:x}")
             t.update(diverged=0, bad=[], first="")
