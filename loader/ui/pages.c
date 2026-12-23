@@ -9,7 +9,7 @@ static const om_choice fps[] = { { "50", "50 (original)" }, { "60", "60" }, { "1
 static const om_row display[] = {
     DISPLAY(OM_CHOICE, "Picture", "mode", "borderless", "Full screen without changing the monitor's mode, so Alt+Tab is instant, or a window of any size.", .choices = mode),
     DISPLAY(OM_CHOICE, "Scaling", "filter", "sharp", "How the picture is enlarged. Whole steps keeps every pixel square and may leave a black border.", .choices = filter),
-    DISPLAY(OM_CHOICE, "Frames per second", "fps", "50", "How often a new picture is drawn. The game itself keeps its original pace.", .choices = fps),
+    DISPLAY(OM_CHOICE, "Frames per second", "fps", "auto", "How often a new picture is drawn. The game itself keeps its original pace.", .choices = fps),
     DISPLAY(OM_SWITCH, "Vertical sync", "vsync", "on", "Shows whole pictures only, without tearing."),
     DISPLAY(OM_CHOICE, "Mouse pointer", "pointer", "system", "Who draws the quill: the system, so that it follows the hand at once, or the game, as in the original.", .choices = pointer),
     DISPLAY(OM_SWITCH, "Keep mouse inside", "confine", "on", "The mouse cannot leave the picture while you play. Alt+Tab sets it free."),

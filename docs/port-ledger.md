@@ -18,8 +18,8 @@
 | passes in the emulator (lockstep) | 7209 | 2,229,640 | 99.1 % |
 | mismatches in the emulator | 8 | 15,554 | 0.7 % |
 | unsupported by the emulator | 5 | 3,625 | 0.2 % |
-| named in kb/ | 5863 | 2,032,239 | 90.3 % |
-| with a doc line | 5863 | 2,032,239 | 90.3 % |
+| named in kb/ | 5867 | 2,032,372 | 90.3 % |
+| with a doc line | 5867 | 2,032,372 | 90.3 % |
 | `this` typed | 1952 | 774,341 | 34.4 % |
 
 Coverage did not trap 849 of these functions (they are newer than its list): they count as not reached.
@@ -47,7 +47,7 @@ Counts of functions; KB = code bytes / 1000.
 | ui_goods_chart | 3 | 40 | 40 | 0 | 26 | 26 | 26 | 0 | 31 | 40 | 38 | 38 | 6 |
 | ui_citizen_stats | 3 | 19 | 19 | 0 | 12 | 13 | 13 | 0 | 13 | 19 | 18 | 18 | 9 |
 | ui_convoy_create | 7 | 23 | 23 | 0 | 16 | 17 | 17 | 0 | 17 | 23 | 16 | 16 | 9 |
-| ui_credits | 5 | 31 | 31 | 0 | 12 | 12 | 12 | 0 | 18 | 31 | 13 | 13 | 7 |
+| ui_credits | 5 | 31 | 31 | 0 | 12 | 12 | 12 | 0 | 18 | 31 | 14 | 14 | 7 |
 | ui_crew_transfer | 6 | 16 | 16 | 0 | 12 | 12 | 12 | 0 | 12 | 16 | 13 | 13 | 7 |
 | debug_window | 48 | 129 | 129 | 0 | 3 | 4 | 4 | 0 | 4 | 129 | 34 | 34 | 2 |
 | ui_dialog_parchment | 9 | 35 | 35 | 0 | 26 | 26 | 26 | 0 | 27 | 35 | 34 | 34 | 12 |
@@ -67,7 +67,7 @@ Counts of functions; KB = code bytes / 1000.
 | ui_nav_map_info | 42 | 52 | 52 | 0 | 44 | 45 | 45 | 0 | 46 | 52 | 46 | 46 | 11 |
 | ui_options_screen | 16 | 26 | 26 | 0 | 16 | 14 | 14 | 0 | 17 | 26 | 26 | 26 | 6 |
 | ui_scrollbar_parchment | 10 | 58 | 58 | 0 | 44 | 44 | 44 | 0 | 45 | 58 | 53 | 53 | 12 |
-| app_main | 8 | 38 | 38 | 0 | 21 | 15 | 15 | 0 | 21 | 38 | 29 | 29 | 0 |
+| app_main | 8 | 38 | 38 | 0 | 21 | 15 | 15 | 0 | 21 | 38 | 30 | 30 | 0 |
 | ui_event_window | 24 | 44 | 44 | 0 | 32 | 33 | 33 | 0 | 34 | 44 | 37 | 37 | 7 |
 | building_animation | 5 | 27 | 27 | 0 | 24 | 24 | 24 | 0 | 24 | 27 | 24 | 24 | 0 |
 | ui_sea_map | 13 | 53 | 53 | 0 | 40 | 41 | 41 | 0 | 41 | 53 | 46 | 46 | 11 |
@@ -98,7 +98,7 @@ Counts of functions; KB = code bytes / 1000.
 | ui_viper_button | 5 | 31 | 31 | 0 | 24 | 24 | 24 | 0 | 24 | 31 | 29 | 29 | 0 |
 | ui_viper_edit | 12 | 96 | 96 | 0 | 31 | 31 | 31 | 0 | 31 | 96 | 61 | 61 | 24 |
 | ui_viper_list | 17 | 95 | 95 | 0 | 10 | 10 | 10 | 0 | 10 | 95 | 46 | 46 | 14 |
-| ui_viper_slider | 10 | 64 | 64 | 0 | 22 | 22 | 22 | 0 | 22 | 64 | 44 | 44 | 14 |
+| ui_viper_slider | 10 | 64 | 64 | 0 | 22 | 22 | 22 | 0 | 22 | 64 | 46 | 46 | 14 |
 | ui_viper_text | 5 | 44 | 44 | 0 | 27 | 27 | 27 | 0 | 28 | 44 | 30 | 30 | 9 |
 | econ_businesses | 6 | 15 | 15 | 0 | 12 | 12 | 12 | 0 | 12 | 15 | 9 | 9 | 11 |
 | trade_route | 6 | 18 | 18 | 0 | 12 | 10 | 10 | 0 | 14 | 18 | 14 | 14 | 13 |

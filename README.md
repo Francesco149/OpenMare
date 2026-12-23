@@ -20,7 +20,7 @@ checks that at every start ([how](docs/standalone.md)). The aim is the same game
 | run beside the original on the same data in recorded games, always equal | 4,632 of 7,232 (81.6 % of the code); 0 differ |
 | equal to the original's machine code in an emulator, on made-up data | 7,209 of 7,222 |
 | recorded games used as tests: same frames, random numbers and pixels as the original | 123 |
-| functions with a name and an explanation in `kb/` | 5,863 of 7,232 (90.3 % of the code) |
+| functions with a name and an explanation in `kb/` | 5,867 of 7,232 (90.3 % of the code) |
 <!-- STATUS:END -->
 
 **Not done yet**
