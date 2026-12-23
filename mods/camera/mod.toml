@@ -1,0 +1,46 @@
+[mod]
+name = "Camera"
+version = "1.0"
+authors = ["OpenMare"]
+description = "Moves the town and the sea map with W A S D, with the middle mouse button and at the edges, at the speed you like."
+
+[loader]
+api = "1.1"
+
+[config.wasd]
+type = "bool"
+default = true
+label = "W A S D"
+description = "These keys move the view like the arrow keys. Not while you type or a window is open."
+
+[config.drag]
+type = "bool"
+default = true
+label = "Drag with middle button"
+description = "Hold the middle mouse button and pull the town or the sea map along."
+
+[config.edge]
+type = "bool"
+default = true
+label = "Scroll at the edges"
+description = "The view moves when the mouse is at the edge of the picture, as in the original."
+
+[config.key_speed]
+type = "int"
+default = 100
+min = 25
+max = 400
+step = 25
+unit = " %"
+label = "Speed of the keys"
+description = "For the arrow keys and W A S D. 100 % is the original."
+
+[config.edge_speed]
+type = "int"
+default = 100
+min = 25
+max = 400
+step = 25
+unit = " %"
+label = "Speed at the edges"
+description = "100 % is the original."

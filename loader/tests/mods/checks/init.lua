@@ -13,7 +13,7 @@ is('version', mod.version, '2.10.1'); is('name', mod.name, 'Checks # 1'); is('id
 is('order', table.concat(order, ' '), 'speed on mode ratio'); is('label', s.ratio.label, 'It\'s "x"'); is('labels', s.mode.labels[2], 'Fast')
 is('limit when read', mod.config.get('speed'), 10); is('a value that is none', mod.config.get('mode'), 'slow'); is('bool', mod.config.get('on'), true)
 local seen
-mod.config.on_change(function(k, v) seen = k .. '=' .. tostring(v) end)
+mod.config.on_change(function(k, v) seen = k .. '=' .. tostring(v) if k == 'speed' and v == 7 then mod.log('from the screen:', seen) end end)
 is('set', mod.config.set('speed', 4.6), 5); is('on_change', seen, 'speed=5'); is('limit', mod.config.set('ratio', 7), 1)
 is('bool set', mod.config.set('on', false), false); is('values', mod.config.set('mode', 'fast'), 'fast')
 raises('a value outside the list', mod.config.set, 'mode', 'warp')
@@ -108,6 +108,9 @@ local h5 = hook.entry(C.t_nothing, function() depth = depth + 1 local c = corout
 coroutine.wrap(function() C.t_nothing() coroutine.yield() end)(); C.t_nothing(); is('a coroutine in a hook under a coroutine', depth, 2)
 hook.typed(C.t_nothing, 'void __cdecl (void)', { pre = function() error('on purpose') end })
 C.t_nothing(); C.t_nothing()
+
+is('no game', mod.game.running(), false); is('no screen', mod.game.top(), nil); is('no notice', mod.ui.notice('x'), false)
+is('a key', mod.input.key('W'), 87); is('a named key', mod.input.key('pause'), 19); is('key up', mod.input.down('f12'), false); raises('no such key', mod.input.key, 'any')
 
 mod.main(function() mod.log('main at frame', mod.frame()) mod.main(function() mod.log('main again at frame', mod.frame()) end) end)
 local f = 0

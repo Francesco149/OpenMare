@@ -1,0 +1,34 @@
+[mod]
+name = "Time"
+version = "1.0"
+authors = ["OpenMare"]
+description = "A pause that really stops the world while you look around and give orders, and more speeds."
+
+[loader]
+api = "1.1"
+
+[config.pause]
+type = "bool"
+default = true
+label = "Real pause"
+description = "Nothing moves, but you can look around, trade and give orders. The original's pause only slows time down."
+
+[config.key]
+type = "string"
+values = ["pause", "p", "space"]
+labels = ["Pause", "P", "Space"]
+default = "pause"
+label = "Key for the pause"
+description = "With Space, the trade window no longer opens with that key."
+
+[config.speeds]
+type = "bool"
+default = true
+label = "More speeds"
+description = "+ and - go through 14 speeds, from 240 seconds a day down to 1. The original has five, from 120 to 20."
+
+[config.notice]
+type = "bool"
+default = true
+label = "Show the speed"
+description = "A line at the top left when the speed changes, and as long as the game is paused."

@@ -14,6 +14,12 @@ messages into retail.
 | `WM_MOUSEMOVE` | `app_main_window_on_mouse_move@0x4c0d30` |
 | `WM_LBUTTONDOWN` / `UP` | `0x4c0c20` / `0x4c0c60` |
 | `WM_RBUTTONDOWN` / `UP` | `0x4c0ca0` / `0x4c0ce0` |
+| `WM_KEYDOWN` / `UP` | `0x4c0be0` / `0x4c0ba0` |
+
+A key that goes down sets bits 0 and 1 of its byte in the table of held keys (`0x6dcbc0` + virtual key), a release clears bit 1; who polls a key clears bit 0. A release that goes to another
+program (Alt+Tab) is never seen: with an arrow key held, the view scrolls on. `g_edit_focus@0x6dd5de` is 1 while a field for text has the keyboard. Both views scroll with the arrow keys themselves:
+the town by whole tiles every `town_view + 0x4e8` ms (25, ini key ScrollDelay), the sea map by pixels, `+0x2918` ms (1,500) for 2,400 across or 1,800 down, at most 128 a frame.
+The Pause key (19) is taken even while the player types.
 
 ## The mouse position
 

@@ -1,5 +1,6 @@
 /* host_test.c: the mod host without the game: a small program with functions to hook and a loop that stands for the game's.  tests/run.py builds and runs it. */
 #include "om.h"
+#include "../ui/ui.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <process.h>
@@ -8,6 +9,18 @@ const char *om_edition_name = "GOG";
 unsigned om_frame; DWORD om_thread;
 static om_fn g_fn[8]; static int g_n;
 void om_on_frame(om_fn fn) { g_fn[g_n++] = fn; }
+
+static const om_page *g_page[16]; static int g_pages;     /* stands for ui/ui.c */
+void om_ui_add_page(const om_page *p) { if (g_pages < 16) g_page[g_pages++] = p; }
+static void pages(void)                                 /* prints them, and turns the first number up as the screen would */
+{
+    for (int i = 0; i < g_pages; i++) for (int k = 0; k < g_page[i]->n; k++) {
+        const om_row *r = &g_page[i]->rows[k];
+        printf("row %s/%s kind %d [%s] %s = %s, %g..%g by %g, %s%s help %s\n", g_page[i]->title, r->label, r->kind, r->section, r->key, r->def, r->min, r->max, r->step,
+               r->choices ? r->choices[1].name : "-", r->flags & OM_RESTART ? " restart" : "", r->help ? r->help : "-");
+        if (!strcmp(r->section, "checks") && !strcmp(r->key, "speed")) { om_set(r->section, r->key, "7"); r->changed(r, "7"); }
+    }
+}
 
 #define T __declspec(dllexport) __attribute__((noinline, noclone, aligned(16)))
 int t_sink;
@@ -40,6 +53,7 @@ int main(int argc, char **argv)
         om_settings_tick(0);
         if (i == 2) th = (HANDLE)_beginthreadex(NULL, 0, other_thread, NULL, 0, NULL);
         if (i == 5) { nothing(); printf("twice %d add %d half %g site %d pops %d nested %d name %s\n", twice(5), add(&hundred, 7, 2), half(3, 1), site(1), site_pops(1), nested(3), name()); }
+        if (i == 8) pages();
         if (i > 20) Sleep(1);
     }
     DWORD bad = 99;

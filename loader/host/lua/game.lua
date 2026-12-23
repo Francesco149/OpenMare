@@ -1,0 +1,92 @@
+-- game.lua: mod.game, mod.input, mod.ui: what nearly every mod needs to know of the running game.  Runs once inside api.lua; returns make(own hook) -> the three tables.
+local host, mem, sym, hook_typed = ...
+local ffi = require('ffi')
+ffi.cdef [[
+  short __stdcall GetAsyncKeyState(int key);
+  void *__stdcall GetForegroundWindow(void);
+  unsigned long __stdcall GetWindowThreadProcessId(void *window, unsigned long *process);
+  unsigned long __stdcall GetCurrentProcessId(void);
+]]
+local user32 = ffi.load('user32')
+local GAME_SCREEN, TOWN_VIEW, TOP, TYPING = sym.var('g_ui_game_screen'), sym.var('g_town_view'), sym.va('g_screen_list') + 0xc, sym.var('g_edit_focus')
+local MULTIPLAYER = 0xc                                         -- in session_t.flags
+
+---------------------------------------------------------------- mod.game
+local game = {}
+function game.top()                                             -- the address of the screen on top, or nil
+  local node = mem.read_ptr(TOP)
+  return node and node ~= 0 and mem.read_ptr(node + 8) or nil
+end
+function game.running()                                         -- a game is on the screen: no menu, options, film
+  local s = mem.read_ptr(GAME_SCREEN)
+  return s ~= nil and s ~= 0 and (mem.read_ptr(TOWN_VIEW) or 0) ~= 0 and game.top() == s
+end
+function game.multiplayer() return bit.band(sym.get('g_session').flags, MULTIPLAYER) ~= 0 end
+function game.hot_seat() return sym.get('g_session').skip_day ~= 0 end
+function game.battle() return mem.read_u8(sym.va('g_battle_mgr') + ffi.offsetof('battle_mgr_t', 'view_slot')) ~= 255 end        -- a sea battle is shown
+function game.window_open() return sym.call('ui_parchment_any_open', 'uint8_t __cdecl (void)')() ~= 0 end                        -- one of the parchment windows
+
+---------------------------------------------------------------- mod.input
+local input = {}
+local KEYS = { backspace = 8, tab = 9, enter = 13, shift = 16, ctrl = 17, alt = 18, pause = 19, esc = 27, space = 32, pageup = 33, pagedown = 34, ['end'] = 35, home = 36,
+  left = 37, up = 38, right = 39, down = 40, insert = 45, delete = 46, ['keypad+'] = 107, ['keypad-'] = 109, ['+'] = 187, [','] = 188, ['-'] = 189, ['.'] = 190,
+  mouse_left = 1, mouse_right = 2, mouse_middle = 4 }
+for i = 0, 9 do KEYS[tostring(i)] = 48 + i; KEYS['keypad' .. i] = 96 + i end
+for i = 0, 25 do KEYS[string.char(97 + i)] = 65 + i end
+for i = 1, 12 do KEYS['f' .. i] = 111 + i end
+function input.key(name)                                        -- the Windows number of a key
+  return type(name) == 'number' and name or KEYS[tostring(name):lower()] or error('no key is called ' .. tostring(name), 2)
+end
+local pid = ffi.new('unsigned long[1]')
+function input.active()                                         -- the game has the keyboard, not another program
+  local w = user32.GetForegroundWindow()
+  if w == nil then return false end
+  user32.GetWindowThreadProcessId(w, pid)
+  return pid[0] == ffi.C.GetCurrentProcessId()
+end
+function input.down(name) return user32.GetAsyncKeyState(input.key(name)) < 0 and input.active() end
+function input.typing() return mem.read_u8(TYPING) ~= 0 end     -- a field for text has the keyboard
+
+local ON_KEY_DOWN = 0x4c0be0                                    -- the window's WM_KEYDOWN
+local watchers = {}
+local function key_pre(ctx)
+  local key, again = ctx.args[2], bit.band(ctx.args[4], 0x4000) ~= 0
+  for _, w in ipairs(watchers) do
+    if not host.off[w.m] and w.f(key, again) == true then ctx.blocked, ctx.ret = true, 0 return end
+  end
+end
+
+---------------------------------------------------------------- mod.ui
+local ui = {}
+local COUNT, TIMES = 0x488, 0x7d0                               -- in the game screen: lines of messages at the left edge, and until when each stays
+local mine                                                      -- the time of the last line that came from here
+function ui.notice_shown()
+  local s = mem.read_ptr(GAME_SCREEN)
+  if not mine or not s then return false end
+  for i = 0, mem.read_u8(s + COUNT) - 1 do if mem.read_u32(s + TIMES + 4 * i) == mine then return true end end
+  return false
+end
+function ui.notice(text)                                        -- a line in the game's own font, where it says "Game speed"; gone after a few seconds
+  if not game.running() then return false end
+  local s = mem.read_ptr(GAME_SCREEN)
+  if mem.read_u8(s + COUNT) == 1 and ui.notice_shown() then     -- the new one takes the place of the old one
+    mem.write_u32(s + TIMES, 0)
+    sym.call('ui_game_screen_expire_messages', 'char __thiscall (void *this)')(ffi.cast('void *', s))
+  end
+  local str = ffi.new('char *[1]')                              -- a CString; add_message destroys it
+  sym.call(0x64f2c1, 'void *__thiscall (void *this, const char *text)')(str, tostring(text))
+  sym.call('ui_game_screen_add_message', 'void __thiscall (void *this, char *text)')(ffi.cast('void *', s), str[0])
+  local n = mem.read_u8(s + COUNT)
+  mine = n > 0 and mem.read_u32(s + TIMES + 4 * (n - 1)) or nil
+  return true
+end
+
+return function(m)                                              -- the tables for one mod
+  local own = setmetatable({}, { __index = input })
+  function own.on_key(f)                                        -- f(key, again) before the game sees a key that goes down; true = the game does not get it
+    if type(f) ~= 'function' then error('mod.input.on_key(function(key, again))', 2) end
+    if #watchers == 0 then hook_typed(0, ON_KEY_DOWN, 'int32_t __thiscall (void *this, int32_t key, int32_t count, int32_t flags)', { pre = key_pre }) end
+    watchers[#watchers + 1] = { m = m, f = f }
+  end
+  return game, own, ui
+end

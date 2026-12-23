@@ -3,7 +3,7 @@
 `winmm.dll`, dropped into the folder of the player's own `Patrician3.exe`. The game starts as always (GOG, Steam, a shortcut); the picture, the window, the mouse and
 the comfort are ours. Deleting `winmm.dll` and the folder `openmare\` removes it. No file of the game is changed, and the saves stay the original's.
 
-State: the way in and the mod host work for both editions (2026-12-23); the picture is being built. Plan and order of work: [`docs/plans/mod-loader.md`](../docs/plans/mod-loader.md).
+State: the way in, the picture and the mod host work for both editions (2026-12-23), and the first mods: `mods/` time, camera, autosave. Plan and order of work: [`docs/plans/mod-loader.md`](../docs/plans/mod-loader.md).
 
 ## Rules
 1. **Off means original.** With every feature switched off the game plays as without the loader: same random numbers, same saves, same picture. The recorded games prove it.

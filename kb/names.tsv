@@ -6236,6 +6236,7 @@ va	kind	name	module	type	doc
 6dd524	data	g_ini			Global ini file object with its cache.
 6dd560	data	g_std_map_nil_refs		int32_t	Number of users of the nil node.
 6dd564	data	g_std_map_nil			Nil node of the ini map.
+6dd5de	data	g_edit_focus		uint8_t	1 while a field for text has the keyboard.
 6dd728	data	g_routes		routes_t	The pool of the stops of automatic routes.
 6dd730	data	g_chronicle		chronicle_t	The pool of letters and chronicle entries.
 6dd73c	data	g_sched		sched_t	The scheduler with its pool of event records.
