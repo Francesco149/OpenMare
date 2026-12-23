@@ -99,8 +99,7 @@ static HRESULT mirror_draw(void)                        /* what has arrived; not
         if (i == 3) { SetEvent(g_wake); break; }
         const uint32_t compared = card.compared;
         const HRESULT hr = g_mirror ? card_draw(p, n) : S_OK;
-        dp_mirror_drawn();
-        if (FAILED(hr)) return hr;
+        if (FAILED(hr)) { dp_mirror_drawn(); return hr; }
         if (card.different) {
             g_strikes++;
             om_log("mirror: %u pixels differ from the CPU's picture in %d,%d..%d,%d of picture %u: %s", card.bad_pixels, card.bad[0], card.bad[1], card.bad[2], card.bad[3], card.serial, g_strikes < 3 ? "it begins anew" : "it stays off until the next start");
@@ -108,6 +107,7 @@ static HRESULT mirror_draw(void)                        /* what has arrived; not
             card.different = 0;
             dp_mirror_want(g_strikes < 3);
         } else if (compared != card.compared) dp_mirror_trust();
+        dp_mirror_drawn();                              /* last: a new beginning waits for it, and takes the trust back */
     }
     return S_OK;
 }

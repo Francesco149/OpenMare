@@ -187,7 +187,7 @@ static void begin(uint32_t bits, int w, int h)          /* the first frame, or e
     if (!g_epoch || g_sent != g_done || g_slow == 8 || (g_slow && GetTickCount() - g_slow_at < g_pause) || !fresh()) return;
     memset(g_bucket, 0, sizeof g_bucket); memset(g_pic, 0, sizeof g_pic);
     for (int i = 1; i <= PICTURES; i++) g_pic[i].chain = i < PICTURES ? i + 1 : 0;
-    g_spare = 1; g_ring = STORE_END; g_released = 0; g_tick++; g_on = 1;
+    g_spare = 1; g_ring = STORE_END; g_released = 0; g_tick++; g_on = 1; g_trust = 0;
     const uint32_t n = w * h;
     g_room = min(5 * n + (6 << 20), 32u << 20);          /* pixels: 128 MB at most.  Three screens, the secondary surface, the scroll buffer, menus made in textures */
     if (g_room < 4 * n) { g_on = 0; return; }

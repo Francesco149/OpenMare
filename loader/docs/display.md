@@ -15,6 +15,7 @@ in either edition.
 | `pointer` | `system`, `game` | system: the game's pointer as a cursor of Windows, at the screen's rate. game: drawn into the picture, as in 2003 |
 | `confine` | `on`, `off` | borderless only: the pointer stays on the picture's monitor while the game has the focus |
 | `driver` | `d3d11`, `gdi` | gdi: without Direct3D (also the automatic way out when Direct3D 11 fails; the log says so) |
+| `renderer` | `original`, `mirror`, `check` | who draws. original: the renderer library on the CPU. mirror: its calls are drawn again by the graphics card (level 11.0) and that picture is shown; compared with the CPU's about once a second. check: compared in every frame (a test, slow). See "The mirror" |
 | `stats` | `off`, `on` | every 10 s a line in the log: pictures drawn and shown, time per picture on the game's thread, memory |
 | `window` | written by the game | place and size of the window: left, top, width, height, `max` |
 
@@ -27,6 +28,7 @@ in either edition.
 | `present.hlsl`, `shaders.h` | the shader and its bytecode; after a change `tools/shaders.py` |
 | `window.c` | 16 imports of user32 answer the game and the SGL as if the window were a screen of the game's size at 0,0. A window procedure in front of theirs translates the mouse and keeps size, activation and system commands away from them |
 | `pointer.c` | makes the cursor from the texture the game would draw, in the picture's scale; follows changes of picture, hot spot and size |
+| `mirror.c`, `mirror_card.cpp`, `mirror.hlsl` | the mirror: listener and packets on the game's thread, drawing on the present thread, the shader |
 | `film.c` | plays the films one by one through `binkplay.exe`, in a window without a border where the film belongs, over black |
 
 ## Rules worth knowing
@@ -40,6 +42,19 @@ in either edition.
 - **Overlay.** `om_overlay(fn)` (`om.h`): drawn over the picture on the present thread, after it, before `Present`.
 - **The size of the game** (`size.c`): menus stay 800x600; a running game has the player's size, its frame put together from pieces of the original pictures. How and why: [`screen-modes.md`](../../docs/findings/screen-modes.md).
 - Nothing else assumes a size: the picture's comes from the game's `SetDisplayMode`.
+
+## The mirror
+Design and what comes on top of it: [`gpu-renderer.md`](../../docs/plans/gpu-renderer.md). The CPU still draws everything too, so its surfaces hold the truth at every moment and any trouble costs one upload.
+
+- **`mirror.c`** hooks 45 drawing entries, Lock, Unlock, ChangePalette, FreeMemoryTexture, Resize, the constructor, `Blt_RC` and the ripples, at the first picture. It alone decides where on the card a picture (store, 128 MB, least recently
+  used out) or a surface that is drawn into (targets, 5 screens + 24 MB, 128 MB at most) lies; `mirror_card.cpp` only follows. So nothing has to come back, and after a loss both sides begin with an empty card.
+- **Packets**: three of 8 MB, one being filled, two on their way. A frame that needs more goes in parts. The game waits only for the third, 100 ms at most (`check`: 3 s); then the CPU's picture for 1 s, 2 s, 4 s .., after the eighth time until the next start.
+- **Trust.** After every beginning frames are compared until one is right; only then the card's picture is shown and the copy of the CPU's is left out. A difference: a line in the log with the rectangle and the calls there (their
+  callers only with `check`), the CPU's picture in the same frame, a new beginning; the third time it stays off until the next start. Lost device: the same without counting.
+- **Somebody else who changes the back buffer**: through our `ddraw.c` it is seen by itself (a shift inside it by any number of pixels: `dp_mirror_moved`). Who changes arguments or origin of the ripples (`59e8e0`) puts them back only after `mirror.c`'s hook has run.
+- **Tests**: `make -C loader shader-check` makes one `shader_check.exe` for any Windows, no window needed: all 45 entries on random input against the C of `src/p3/manual/sgl_*.c`, then the time of frames like the town's. The recorded games:
+  `RHOST_DISPLAY=:N rhost.py run SCEN --target wine --extra="--attach Z:/DIR/winmm.dll"` with `[dev] mirror = on` in `DIR\openmare\settings.ini`: every frame of the secondary surface is compared, the result is in the log there.
+  `OM_TEST_WRONG=N` in the environment spoils a pixel before each Nth comparison.
 
 ## Tests
 `tools/ml.py start gog --wm --screen 2560x1440 --ini 'display.stats=on'`, then `do` with `grab` (with the pointer), `g W H X Y` (click a pixel of the game), `other` (a second program for Alt+Tab).
