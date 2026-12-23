@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""bunker: rhost HEADLESS under wine on the temporary NixOS box, inside ONE bounded pool (tools/bunker/README.md).
+"""bunker: rhost HEADLESS under wine on the temporary NixOS box, inside ONE bounded pool.
 Ported from openrecet tools/bunker (2026-11-13) into OpenMare's own namespace (/var/lib/om-bunker, om-bunker-pool.service,
 C:\\om-rhost): the siblings' pool on the same box is never touched.
 

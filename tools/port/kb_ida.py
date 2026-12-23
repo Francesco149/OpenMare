@@ -21,11 +21,11 @@ def sgl_protos(names):
     the engine's own import table 0x6bbc28 (180 x {slot*, name[64]}); the DLL's export has the prototype."""
     import struct
     d = os.path.join(os.environ.get("OPENMARE_IDA_LOCAL", os.path.join(os.environ.get("OPENMARE_EPHE", "/mnt/ephemeral/openmare"), "decompiled-ida")))
-    base = "/mnt/ephemeral/openmare/decompiled-ida"
+    base = os.path.join(os.environ.get("OPENMARE_EPHE", "/mnt/ephemeral/openmare"), "decompiled-ida")
 
     def at(*q):                      # the scratch export's file, else the shared one
         return next((x for x in (os.path.join(d, *q), os.path.join(base, *q)) if os.path.exists(x)), "")
-    exe = open("/mnt/ephemeral/gog/Patrician 3/Patrician3.exe", "rb").read()
+    exe = open(os.path.join(os.environ.get("OPENMARE_GAME", "/mnt/ephemeral/gog/Patrician 3"), "Patrician3.exe"), "rb").read()
     secs = [(0x401000, 2527232, 4096), (0x66a000, 163840, 2531328), (0x692000, 237568, 2695168)]
 
     def rd(va, n):

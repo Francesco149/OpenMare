@@ -1,24 +1,20 @@
 #!/usr/bin/env bash
-# tools/setup.sh — one-shot bootstrap for a fresh clone.
+# tools/setup.sh — optional setup of a clone for development. Building the game port does not need it
+# (docs/plans/mass-port.md "Commands").
 #
-#   1. Symlinks the user's GOG install of Patrician 3 into vendor/original/.
-#   2. SHA256s the key binaries for reproducibility / drift detection.
-#   3. Wires git hooks (core.hooksPath → tools/git-hooks): co-author trailer
-#      + pre-commit status-page regen + host test gate.
-#   4. Prints next steps.
+#   1. Symlinks the game folder ($OPENMARE_GAME_DIR: a GOG install of Patrician 3) to vendor/original/,
+#      which the older tools and host tests read.
+#   2. Prints the SHA-256 of the main files.
+#   3. Sets git hooks (tools/git-hooks: status pages, host tests, optional co-author trailer) and merge drivers.
 #
-# Patrician3.exe has no DRM packer (clean MSVC 6 PE — verified 2026-05-23),
-# so there's no Steamless-equivalent unpack step. Ghidra runs directly
-# against vendor/original/Patrician3.exe.
-#
-# Idempotent. Re-running re-validates the symlink and re-checks SHA256s.
+# Safe to run again.
 
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-GAME_DIR="${OPENMARE_GAME_DIR:-/mnt/c/GOG Games/Patrician 3}"
+GAME_DIR="${OPENMARE_GAME_DIR:-${OPENMARE_GAME:-/mnt/ephemeral/gog/Patrician 3}}"
 
 VENDOR="$ROOT/vendor"
 ORIGINAL="$VENDOR/original"
@@ -94,7 +90,7 @@ bold "[4/4] Wiring git hooks (core.hooksPath → tools/git-hooks)"
 git -C "$ROOT" config core.hooksPath tools/git-hooks
 git -C "$ROOT" config merge.derived.driver true   # .gitattributes: derived pages keep ours in a merge, the hook rewrites them
 git -C "$ROOT" config merge.evidence.driver "python3 tools/port/evidence.py merge %A %B"   # port-evidence.tsv: the newer verdict per function and check
-green "  ✓ commit-msg:  enforces the Claude co-author trailer at the current model"
+green "  ✓ commit-msg:  adds the co-author trailer from \$OPENMARE_AI_COAUTHOR (unset: untouched)"
 green "  ✓ pre-commit:  regens the status pages, runs the host suite on C changes"
 
 cat <<EOF
@@ -102,9 +98,7 @@ cat <<EOF
 Inputs:
   vendor/original/  → $GAME_DIR
 
-Next:
-  • ./tools/ghidra-headless.sh         # batch decompile Patrician3.exe
-  • nix develop --command python3 tools/frida_capture.py --help
+Next: docs/plans/mass-port.md "Commands" (export from IDA, generate the C, build).
 
 Reminder: every command needs the dev shell. Either run
   nix develop

@@ -41,7 +41,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 AGENTS = os.environ.get("RD_AGENTS", "/mnt/ephemeral/openmare/drive/agents")
 RUNS = os.environ.get("RD_RUNS", "/mnt/ephemeral/openmare/drive/runs")
-IDA = "/mnt/ephemeral/openmare/decompiled-ida"
+IDA = os.path.join(os.environ.get("OPENMARE_EPHE", "/mnt/ephemeral/openmare"), "decompiled-ida")
 READ_ROOTS = [os.path.join(ROOT, d) for d in ("docs", "tools/drive", "tools/rhost", "src",
                                                "tests/scenarios/README.md", "CLAUDE.md")] + [IDA, RUNS]
 

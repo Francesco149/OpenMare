@@ -15,7 +15,7 @@ if __name__ == "__main__":
 
 EPHE = os.environ.get("OPENMARE_EPHE", "/mnt/ephemeral/openmare")
 D = os.path.join(EPHE, "decompiled-ida")
-GAME = "/mnt/ephemeral/gog/Patrician 3/"
+GAME = os.path.join(os.environ.get("OPENMARE_GAME", "/mnt/ephemeral/gog/Patrician 3"), "")
 
 
 def image(fn):
