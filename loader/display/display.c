@@ -22,6 +22,8 @@ RECT dp_view(int cw, int ch, int w, int h)
     return r;
 }
 
+char dp_card[128], dp_slow_card[128];
+
 static int choice(const char *key, const char *def, const char *const *names)
 {
     const char *v = om_get("display", key, def);
@@ -63,6 +65,8 @@ static int heard(const char *key, const char *v)        /* a new value from the 
     if (!strcmp(key, "fps")) return om_pace_set(v);
     if (!strcmp(key, "size") || !strcmp(key, "interface")) return 1;    /* size.c reads them when the game is entered next */
     if (!strcmp(key, "scroll")) return dp_scroll_set(v);
+    if (!strcmp(key, "renderer") || !strcmp(key, "zoom")) dp_mirror_forgive();
+    if (!strcmp(key, "zoom")) return dp_zoom_set(om_get_int("display", "zoom", 1));
     if (!strcmp(key, "renderer") && !dp.gdi) { dp.renderer = choice("renderer", "auto", renderer); dp_mirror_hook(); dp_present_wake(); return 1; }
     if (!dp.hwnd) return 0;
     if (!strcmp(key, "mode")) { if (choice("mode", "borderless", mode) != dp.mode) dp_toggle(); return 1; }
@@ -106,9 +110,11 @@ void om_display_init(void)
     dp_window_imports(GetModuleHandleW(NULL));
     if (dp.pointer) dp_pointer_init();
     dp_film_init();
+    lstrcpynA(dp_slow_card, om_get("display", "slow-card", ""), sizeof dp_slow_card);
     dp_mirror_init();
     dp_size_init();
     dp_scroll_set(om_get("display", "scroll", "smooth"));
+    if (om_get_int("display", "zoom", 1)) dp_zoom_set(1);
     om_on_frame(watch);
     om_ui_listen("display", heard);
     if (!om_import_set(GetModuleHandleW(NULL), "KERNEL32.dll", "LoadLibraryA", (void *)my_LoadLibraryA)) om_log("display: the game does not import LoadLibraryA?");

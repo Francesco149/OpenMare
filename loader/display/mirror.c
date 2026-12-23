@@ -11,6 +11,7 @@
 #include "display.h"
 #include "mirror.h"
 #include <stdlib.h>
+#include <math.h>
 
 #define U32(a) AT(volatile uint32_t, a)
 #define I32(a) AT(volatile int32_t, a)
@@ -38,18 +39,18 @@ static void broken(const char *why)
     if (g_on && said++ < 5) om_log("mirror: %s, it begins anew", why);
     g_on = 0;
 }
-static DWORD g_slow_at, g_pause; static int g_slow;
+static DWORD g_slow_at, g_pause, g_patience = WAIT_MS; static int g_slow;
 static int fresh(void)                                  /* waits for a packet to fill */
 {
     const DWORD t = GetTickCount(); const uint64_t t0 = ticks();
     if (g_sent - g_done >= 3) S.waits++;
     while (g_sent - g_done >= 3) {
-        if (GetTickCount() - t > (dp.renderer == CHECK ? 3000 : WAIT_MS)) {
+        if (GetTickCount() - t > (dp.renderer == CHECK ? 3000 : g_patience)) {
             /* a card that is too slow: 1 s of the CPU's picture, then 2, 4 ..; after the eighth time within minutes no more */
             if (GetTickCount() - g_slow_at > 120000) g_slow = 0;
             g_slow_at = GetTickCount(); g_pause = 1000u << g_slow++;
             broken("the graphics card did not keep up");
-            if (g_slow == 8) om_log("mirror: too slow here: off until the next start");
+            if (g_slow == 8) om_log("mirror: too slow here: off, and remembered as slow-card"), lstrcpynA(dp_slow_card, dp_card, sizeof dp_slow_card), om_set("display", "slow-card", dp_card);
             g_waited += ticks() - t0;
             return 0;
         }
@@ -201,7 +202,8 @@ static picture *source(uint32_t object, const surf *f, int bpp)
 enum { TARGETS = 24 };
 typedef struct { uint32_t object, pixels, at; uint16_t w, h; uint32_t used; int stale; } target;
 static target g_target[TARGETS]; static int g_targets;  /* by place; [0] is the screen, [1] the scratch target, [2] the CPU's picture to compare with */
-static uint32_t g_room;                                 /* pixels */
+static uint32_t g_room, g_large;                        /* pixels; the part that exists at scale N too.  Behind it: the zoomed town and the ground it is made from */
+enum { WORLD = 16 };                                    /* the "object" that is the town's own target */
 
 /* How many times as large the card draws.  auto: the smallest whole number at which the monitor gets no fewer pixels than it has; 1 = the picture is not enlarged, nobody listens */
 static int g_wish, g_forced;
@@ -234,19 +236,27 @@ static int g_redraw;
 static void redraw(void) { if (g_redraw) g_redraw = 0, ((int (__cdecl *)(int, int, int, int))(uintptr_t)0x4bb130)(0, 0, I32(0x6dcce0), I32(0x6dcce4)); }
 
 /* Buffers for another size take the card a tenth of a second: it makes them first, and meanwhile the CPU's picture is shown */
-static struct { uint32_t room, scale; LONG epoch; } g_asked; static volatile LONG g_ask, g_answer;
-int dp_mirror_asked(uint32_t *targets, uint32_t *scale)
+static struct { uint32_t room, large, scale; LONG epoch; } g_asked; static volatile LONG g_ask, g_answer;
+int dp_mirror_asked(uint32_t *targets, uint32_t *large, uint32_t *scale)
 {
     static LONG last; const LONG n = g_ask;
     if (n == last) return 0;
-    last = n; *targets = g_asked.room; *scale = g_asked.scale;
+    last = n; *targets = g_asked.room; *large = g_asked.large; *scale = g_asked.scale;
     return n;
 }
 void dp_mirror_ready(int number) { g_answer = number; }
-static int prepared(uint32_t room, uint32_t scale)
+static void rooms(int w, int h, int scale)
 {
-    if (g_asked.room != room || g_asked.scale != scale || g_asked.epoch != g_wanted) {
-        g_asked.room = room; g_asked.scale = scale; g_asked.epoch = g_wanted;
+    const uint32_t n = w * h;
+    g_large = min(5 * n + (6 << 20), 32u << 20);         /* pixels: 128 MB at most.  Three screens, the secondary surface, the scroll buffer, menus made in textures */
+    if (scale > 1) g_large = min(g_large, max(5 * n, (1u << 26) / (scale * scale)));     /* of scale N: 256 MB, more only if five screens need it */
+    g_room = g_large;
+    if (dp_zoom.enabled && !card.no_world) g_room += 2u * min(2 * w + 64, 4400) * min(2 * h + 64, 2600);     /* at half the size, or the whole map */
+}
+static int prepared(uint32_t room, uint32_t large, uint32_t scale)
+{
+    if (g_asked.room != room || g_asked.large != large || g_asked.scale != scale || g_asked.epoch != g_wanted) {
+        g_asked.room = room; g_asked.large = large; g_asked.scale = scale; g_asked.epoch = g_wanted;
         InterlockedIncrement(&g_ask); dp_present_wake();
     }
     return g_answer == g_ask;
@@ -256,9 +266,8 @@ static void begin(uint32_t bits, int w, int h, int scale)       /* the first fra
     g_epoch = g_wanted;
     if (!g_epoch || g_sent != g_done || g_slow == 8 || (g_slow && GetTickCount() - g_slow_at < g_pause)) return;
     const uint32_t n = w * h;
-    g_room = min(5 * n + (6 << 20), 32u << 20);          /* pixels: 128 MB at most.  Three screens, the secondary surface, the scroll buffer, menus made in textures */
-    if (scale > 1) g_room = min(g_room, max(5 * n, (1u << 26) / (scale * scale)));       /* of scale N: 256 MB, more only if five screens need it */
-    if (g_room < 4 * n || !prepared(g_room, scale) || !fresh()) return;
+    rooms(w, h, scale);
+    if (g_large < 4 * n || !prepared(g_room, g_large, scale) || !fresh()) return;
     memset(g_bucket, 0, sizeof g_bucket); memset(g_pic, 0, sizeof g_pic);
     for (int i = 1; i <= PICTURES; i++) g_pic[i].chain = i < PICTURES ? i + 1 : 0;
     g_spare = 1; g_ring = STORE_END; g_released = 0; g_tick++; g_on = 1; g_trust = 0;
@@ -266,7 +275,7 @@ static void begin(uint32_t bits, int w, int h, int scale)       /* the first fra
     g_targets = 3;
     for (int i = 0; i < 3; i++) g_target[i] = (target){ .at = i * n, .w = w, .h = h, .pixels = i ? 0 : bits, .stale = !i, .object = i };
     m_begin *b = room(sizeof *b);
-    *b = (m_begin){ .tag = M_BEGIN, .scale = scale, .epoch = g_epoch, .w = w, .h = h, .targets = g_room, .screen = 0, .scratch = n, .reference = 2 * n };
+    *b = (m_begin){ .tag = M_BEGIN, .scale = scale, .epoch = g_epoch, .w = w, .h = h, .targets = g_room, .large = g_large, .screen = 0, .scratch = n, .reference = 2 * n };
 }
 static void unaim(int i) { g_targets--; memmove(g_target + i, g_target + i + 1, (g_targets - i) * sizeof *g_target); }
 static int find(uint32_t object, uint32_t pixels)
@@ -279,18 +288,26 @@ static int find(uint32_t object, uint32_t pixels)
     }
     return -1;
 }
+static uint32_t ground(void) { int *v = AT(int *, 0x6e51ac), *b = v ? (int *)v[332] : NULL; return b ? b[13] : 0; }      /* the town's scroll buffer */
+static int undrawn(uint32_t object) { return dp_zoom.on && !dp_zoom.test && object && (object == U32(SGL(0x5080b38)) || object == ground()); }      /* the CPU leaves it out, see zoom.c */
+static void black(const target *t)
+{
+    m_call *c = room(sizeof *c);
+    if (c) *c = (m_call){ .tag = M_CALL, .entry = E_FILL, .mode = 1, .dst = t->at, .dst_w = t->w, .dst_h = t->h, .w = t->w, .h = t->h, .colour = 0xff000000 };
+}
 static target *aim(uint32_t object, const surf *f)      /* the surface as a target, with its content */
 {
     int i = find(object, f->pixels);
     if (i < 0) {
-        const uint32_t n = f->w * f->h;
+        const uint32_t n = f->w * f->h; const int small = object == WORLD || (undrawn(object) && object == ground());
+        const uint32_t first = small ? g_large : 0, behind = small ? g_room : g_large;
         picture *p = known(object);
         if (p) release(p);
         if (!n || f->pitch != f->w * 4u || n > g_room) return NULL;
         for (;;) {
             for (i = 3; i <= g_targets && g_targets < TARGETS; i++) {
-                const uint32_t end = g_target[i - 1].at + g_target[i - 1].w * g_target[i - 1].h, next = i < g_targets ? g_target[i].at : g_room;
-                if (next - end >= n) { memmove(g_target + i + 1, g_target + i, (g_targets - i) * sizeof *g_target); g_targets++; g_target[i] = (target){ object, f->pixels, end, f->w, f->h, 0, 1 }; goto found; }
+                const uint32_t end = max(first, g_target[i - 1].at + g_target[i - 1].w * g_target[i - 1].h), next = min(behind, i < g_targets ? g_target[i].at : g_room);
+                if (next >= end && next - end >= n) { memmove(g_target + i + 1, g_target + i, (g_targets - i) * sizeof *g_target); g_targets++; g_target[i] = (target){ object, f->pixels, end, f->w, f->h, 0, 1 }; goto found; }
             }
             int old = 3;                                /* the least recently used one goes: its content is in the CPU's surface */
             for (i = 4; i < g_targets; i++) if (g_target[i].used < g_target[old].used) old = i;
@@ -301,6 +318,7 @@ static target *aim(uint32_t object, const surf *f)      /* the surface as a targ
 found:;
     target *t = &g_target[i];
     t->used = g_tick;
+    if (t->stale && (object == WORLD || (undrawn(object) && object == ground()))) t->stale = 0, black(t);
     if (t->stale) t->stale = 0, put_rows(M_TARGET, t->at, t->pixels, t->w * 4, t->w * 4, t->h, 1);
     return t;
 }
@@ -365,11 +383,81 @@ static void copy_call(uint32_t src, int src_w, int from, const target *t, int sx
     m_call *c = room(sizeof *c);
     if (c) *c = (m_call){ .tag = M_CALL, .entry = E_COPY, .dst = t->at, .dst_w = t->w, .dst_h = t->h, .src = src, .src_w = src_w, .from = from, .sx = sx, .sy = sy, .sw = w, .sh = h, .dx = dx, .dy = dy, .w = w, .h = h, .colour = ~0u };
 }
-static void __cdecl on_entry(int e, const uint32_t *sp)
+/* ---- the zoomed town ---- */
+enum { LABELS = 4096 };
+static struct { m_call c; int id; } *g_label; static int g_labels;       /* what is written on the town: drawn over it afterwards, in its usual size */
+static int g_town_w, g_town_h;                          /* of the town's own target; the view itself is a little larger while scroll.c walks over its cells */
+static int32_t g_clip_was[5]; static uint32_t g_size_was;
+static target *world(void)
 {
-    if (!g_on) return;
+    const surf f = { WORLD, 0, g_town_w * 4, g_town_w, g_town_h };
+    const int i = find(WORLD, WORLD);
+    if (i >= 0 && (g_target[i].w != f.w || g_target[i].h != f.h)) unaim(i);
+    return aim(WORLD, &f);
+}
+static int letters_of(uint32_t object) { for (int i = 0; i < FONTS; i++) { const uint32_t o = U32(0x6dcd28 + 168 * i + 0x98); if (o && U32(o + 0x1c) == object) return 1; } return 0; }
+static void labels(const target *to)                    /* what belongs together moves together: its middle goes where the zoom puts it */
+{
+    const int *v = AT(int *, 0x6e51ac); const dp_zoom_state *q = &dp_zoom;
+    for (int i = 0; i < g_labels; i++) {
+        const int id = g_label[i].id;
+        if (!id) continue;
+        int x0 = INT32_MAX, y0 = x0, x1 = INT32_MIN, y1 = x1;
+        for (int j = i; j < g_labels; j++) if (g_label[j].id == id) { const m_call *c = &g_label[j].c; x0 = min(x0, c->dx); y0 = min(y0, c->dy); x1 = max(x1, c->dx + c->w); y1 = max(y1, c->dy + c->h); }
+        const double z = q->test ? 1 : q->z;
+        int dx = (int)floor(q->x + ((x0 + x1) * 0.5 - v[5] - q->cx) * z - (x1 - x0) * 0.5 + 0.5) - x0, dy = (int)floor(q->y + ((y0 + y1) * 0.5 - v[6] - q->cy) * z - (y1 - y0) * 0.5 + 0.5) - y0;
+        if (id < 5 && z != 1) dx = max(q->x - x0, min(dx, q->x + q->w - x1)), dy = max(q->y - y0, min(dy, q->y + q->h - y1));       /* a tooltip stays inside */
+        for (int j = i; j < g_labels; j++) if (g_label[j].id == id) {
+            m_call *o = room(sizeof *o);
+            if (!o) return;
+            *o = g_label[j].c; g_label[j].id = 0;
+            o->dst = to->at; o->dst_w = to->w; o->dst_h = to->h; o->dx += dx; o->dy += dy;
+            o->clip = 1; o->cx = q->x; o->cy = q->y; o->cw = q->w; o->ch = q->h;
+        }
+    }
+    g_labels = 0;
+}
+void dp_mirror_world(int begin)
+{
+    int32_t *clip = (int32_t *)(uintptr_t)SGL(0x506e758), *mode = (int32_t *)(uintptr_t)SGL(0x506e898); uint32_t *size = (uint32_t *)(uintptr_t)(U32(SGL(0x5080b38)) + 0x20); const int *v = AT(int *, 0x6e51ac);
+    if (begin) {
+        memcpy(g_clip_was, clip, 16); g_clip_was[4] = *mode;
+        if (!dp_zoom.test) clip[0] = v[5], clip[1] = v[6], clip[2] = v[5] + v[11], clip[3] = v[6] + v[12], *mode = 1,       /* the rectangle instead of the clipper, which knows the screen only */
+            g_size_was = *size, *size = (v[5] + v[11]) | (v[6] + v[12]) << 16;     /* .. and the surface says it is as large: only its size is looked at, nobody writes to it */
+        dp_zoom.world = 1; g_labels = 0; g_town_w = v[5] + v[11]; g_town_h = v[6] + v[12];
+        if (!g_label) g_label = VirtualAlloc(NULL, LABELS * sizeof *g_label, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+        const target *t = g_on && listening() ? world() : NULL;
+        if (t) black(t);
+        return;
+    }
+    dp_zoom.world = 0;
+    if (g_size_was) *size = g_size_was, g_size_was = 0;
+    memcpy(clip, g_clip_was, 16); *mode = g_clip_was[4];
+    if (!g_on || !listening()) return;
+    const uint32_t screen = U32(SGL(0x5080b38)); const surf f = look(screen);
+    const target *to = aim(screen, &f); const target t = to ? *to : (target){ 0 }, *from = world();
+    if (!to || !from) { broken("no place for the town"); return; }
+    m_world *w = room(sizeof *w);
+    if (!w) return;
+    static int filter = -1;
+    if (filter < 0) filter = om_get_int("dev", "zoom-filter", 0);
+    *w = (m_world){ .tag = M_WORLD, .filter = filter, .dst = t.at, .dst_w = t.w, .dst_h = t.h, .src = from->at, .src_w = from->w, .src_h = from->h, .x = dp_zoom.x, .y = dp_zoom.y, .w = dp_zoom.w, .h = dp_zoom.h,
+                    .x0 = v[5], .y0 = v[6], .x1 = from->w, .y1 = from->h, .cx = v[5] + dp_zoom.cx, .cy = v[6] + dp_zoom.cy, .step = dp_zoom.test ? 1 : 1 / dp_zoom.z };
+    labels(&t);
+}
+static int entry(int e, const uint32_t *sp);
+static int __cdecl on_entry(int e, const uint32_t *sp)  /* 1 = the CPU need not draw this */
+{
+    const uint32_t dst = U32(SGL(0x506e984)), r = SGL(0x508d058); int out = undrawn(dst);
+    if (out && !dp_zoom.world && dst != ground())       /* the interface beside the town it does draw: parts of it are blended over what an earlier turn has left there */
+        out = e < E_FILL && I32(r) >= dp_zoom.x && I32(r + 4) >= dp_zoom.y && I32(r) + I32(r + 16) <= dp_zoom.x + dp_zoom.w && I32(r + 4) + I32(r + 20) <= dp_zoom.y + dp_zoom.h;
+    if (g_on) entry(e, sp);
+    return out;
+}
+static int entry(int e, const uint32_t *sp)
+{
     const uint64_t t0 = ticks();
-    if (!listening()) return;
+    if (!listening()) return 0;
     const uint32_t dst = U32(SGL(0x506e984)), src = U32(SGL(0x506e980)), a = SGL(0x508d000);
     const surf d = look(dst);
     m_call c = { .tag = M_CALL, .entry = e, .mode = AT(uint8_t, a + 0x85), .clip = AT(uint8_t, a + 0x84) != 0, .colour = U32(a + 0x80), .key = U32(a + 0x18),
@@ -387,27 +475,28 @@ static void __cdecl on_entry(int e, const uint32_t *sp)
         c.sw = c.w, c.sh = c.h;
         if (e >= E_STRETCH) c.sw = I32(a + 0x60), c.sh = I32(a + 0x64);
         c.last_column = I32(a + 0x86), c.last_row = I32(a + 0x8a);
-        if (c.w <= 0 || c.h <= 0 || (c.clip && (c.dx >= c.cx + c.cw || c.dy >= c.cy + c.ch || c.dx + c.w <= c.cx || c.dy + c.h <= c.cy))) return;
+        if (c.w <= 0 || c.h <= 0 || (c.clip && (c.dx >= c.cx + c.cw || c.dy >= c.cy + c.ch || c.dx + c.w <= c.cx || c.dy + c.h <= c.cy))) return 0;
     }
     if (dp.renderer == CHECK) c.caller = caller(sp);
+    const int town = dp_zoom.world && dst == U32(SGL(0x5080b38));
     target *t = NULL;
     if (e < E_FILL) {                                   /* the source first: it may have to make room */
         const surf s = look(src); const int palette = U32(a + 0x34) != 0;
         int i = find(src, s.pixels);
         if (i >= 0 && !palette) {
             t = aim(src, &s);
-            if (!t) { broken("a target that cannot be read"); return; }
+            if (!t) { broken("a target that cannot be read"); return 0; }
             c.src = t->at, c.src_w = t->w, c.from = FROM_TARGET;
         } else {
             const picture *p = source(src, &s, palette ? 1 : 4);
-            if (!p) { broken("a picture without a place"); return; }
+            if (!p) { broken("a picture without a place"); return 0; }
             c.src = p->at, c.src_w = p->w, c.mode = p->font;
             if (palette) c.palette = p->at + p->bytes - 1024;
             if (e == E_PAL_MASK || e == E_PAL_MASK_578) {       /* rare, and nobody says when it changes: goes up with each new address and frame */
                 static uint32_t last, last_tick, last_at;
                 const uint32_t mask = U32(a + 0x20), bytes = (s.w * s.h + 3) & ~3u;
                 if (mask != last || last_tick != g_tick) {
-                    if (bytes > RING) { broken("a mask that is too large"); return; }
+                    if (bytes > RING) { broken("a mask that is too large"); return 0; }
                     const int wrap = g_ring + bytes > M_STORE_BYTES;
                     if (wrap) g_ring = STORE_END;
                     put_rows(M_STORE, last_at = g_ring, mask, s.pitch, s.w, s.h, wrap);
@@ -418,12 +507,17 @@ static void __cdecl on_entry(int e, const uint32_t *sp)
         }
     }
     const uint32_t from = t ? t->object : 0;
-    t = aim(dst, &d);
-    if (!t || (from && from != t->object && find(from, look(from).pixels) < 0)) { broken("a surface without a place"); return; }
+    if (town && e != E_LINE && g_label && g_labels < LABELS) {
+        const int id = dp_zoom.label ? dp_zoom.label : e == E_FILL || (e < E_FILL && letters_of(src)) ? dp_zoom_tooltip(c.dx, c.dy, c.w, c.h) : 0;
+        if (id) { g_label[g_labels].id = id; g_label[g_labels++].c = c; return 0; }
+    }
+    t = town ? world() : aim(dst, &d);
+    if (!t || (from && from != t->object && find(from, look(from).pixels) < 0)) { broken("a surface without a place"); return 0; }
     c.dst = t->at, c.dst_w = t->w, c.dst_h = t->h;
     m_call *o = room(sizeof *o);
     if (o) *o = c;
     S.calls++; g_frame_ticks += ticks() - t0;
+    return 0;
 }
 /* Blt_RC goes on to its next rectangle; the one it has just copied to the back buffer is still there */
 static void __cdecl on_show(int x, const uint32_t *sp)
@@ -451,10 +545,11 @@ void dp_mirror_written(const void *bits) { if (g_on && (uint32_t)(uintptr_t)bits
 static int (__thiscall *ripples_was)(int *t, uint32_t pixels, int ox, int oy, const int *clip, int pitch);
 static int __thiscall ripples(int *t, uint32_t pixels, int ox, int oy, const int *clip, int pitch)
 {
+    if (dp_zoom.on && !dp_zoom.test) { g_told = 1; return 0; }                 /* it reads and writes the CPU's surface, which is neither up to date nor large enough */
     const int r = ripples_was(t, pixels, ox, oy, clip, pitch), blocks = t[11];
     if (!g_on || !g_locked || !listening() || look(g_locked).pixels != pixels) return r;
     const uint64_t t0 = ticks();
-    const int i = find(g_locked, pixels);
+    const int i = dp_zoom.world ? find(WORLD, WORLD) : find(g_locked, pixels);
     g_told = 1;
     if (i < 0 || g_target[i].stale || blocks <= 0) { if (i < 0) changed(g_locked); return r; }
     if (blocks > 4096) { g_told = 0; return r; }        /* 1 MB: the whole surface instead */
@@ -498,17 +593,26 @@ static int hook_all(void)
         if (p[0] != 0x60 || p[1] != (f < 3 ? 0xe8 : 0x36)) { om_log("mirror: %x is not what it should be", family[f].first + 18 * i); return 0; }
     }
     for (int f = 0; f < 11; f++) for (int i = 0; i < (f < 5 ? family[f].n : 1); i++, n++) {
-        /* pushfd; pushad; push esp; push arg; cld; call fn; add esp, 8; popad; popfd; jmp [orig] */
+        /* pushfd; pushad; push esp; push arg; cld; call fn; add esp, 8; (entries: test eax, eax; jnz L;) popad; popfd; jmp [orig]; L: popad; popfd; ret */
         uint8_t *c = code + n * 32; void *fn = f < 5 ? (void *)on_entry : (void *)other[f - 5].fn; const int arg = f < 5 ? family[f].e + i : other[f - 5].arg;
         const int32_t rel = (int32_t)((uint8_t *)fn - (c + 14)); void **to = &orig[n];
-        memcpy(c, "\x9c\x60\x54\x68....\xfc\xe8....\x83\xc4\x08\x61\x9d\xff\x25", 21); memcpy(c + 4, &arg, 4); memcpy(c + 10, &rel, 4); memcpy(c + 21, &to, 4);
+        memcpy(c, "\x9c\x60\x54\x68....\xfc\xe8....\x83\xc4\x08", 17); memcpy(c + 4, &arg, 4); memcpy(c + 10, &rel, 4);
+        c += 17;
+        if (f < 5) memcpy(c, "\x85\xc0\x75\x08", 4), c += 4;
+        memcpy(c, "\x61\x9d\xff\x25....\x61\x9d\xc3", 11); memcpy(c + 4, &to, 4);
+        c = code + n * 32;
         if (!om_hook(SGL(f < 5 ? family[f].first + 18 * i : other[f - 5].va), c, to)) return 0;
     }
     return om_hook(SGL(0x5013800), (void *)resize, (void **)&resize_was) && om_hook(0x59e8e0, (void *)ripples, (void **)&ripples_was);
 }
+void dp_mirror_forgive(void) { g_slow = 0; if (*dp_slow_card) *dp_slow_card = 0, om_set("display", "slow-card", ""); }
+int dp_mirror_alive(void) { return g_on; }
+int dp_mirror_trusted(void) { return g_on && g_trust; }
+void dp_mirror_redraw(void) { g_redraw = 1; redraw(); }
 void dp_mirror_init(void)
 {
     g_sharp = om_get_int("dev", "sharp-text", 1);       /* off: the picture of scale N has to be that of scale 1 with every pixel repeated, and `check` compares that too */
+    g_patience = om_get_int("dev", "patience", WAIT_MS);    /* for a "card" that is a program: longer */
     g_forced = max(0, min(om_get_int("dev", "mirror-scale", 0), SCALES));
     om_on_frame(redraw);
 }
@@ -534,7 +638,9 @@ int dp_mirror_frame(const void *bits, int pitch, int w, int h, unsigned serial) 
     if (g_hooks < 0 || GetCurrentThreadId() != om_thread) return 0;
     if (!dp.renderer) g_on = 0;
     if (!dp.renderer) return 0;
-    const int scale = scale_for(w, h), idle = scale == 1 && dp.renderer == AUTO;
+    static int zoomed;                                  /* once the wheel was used the mirror stays: a new beginning takes some pictures */
+    if (dp_zoom.on) zoomed = 1;
+    const int scale = scale_for(w, h), idle = scale == 1 && dp.renderer == AUTO && !dp_zoom.need && !(zoomed && dp_zoom.enabled), blind = dp_zoom.on && !dp_zoom.test;
     if (g_on) {
         if (g_locked) changed(g_locked), g_locked = 0;
         if (g_epoch != g_wanted) g_on = 0;
@@ -545,14 +651,14 @@ int dp_mirror_frame(const void *bits, int pitch, int w, int h, unsigned serial) 
         const DWORD now = GetTickCount();
         const int trusted = g_trust;
         m_frame *f;
-        if (dp.renderer == CHECK || !trusted || now - g_checked >= 1000) {
+        if (!blind && (dp.renderer == CHECK || !trusted || now - g_checked >= 1000)) {
             g_checked = now;
             const uint64_t before = ticks(), waited = g_waited;
             put_rows(M_TARGET, g_target[2].at, b, pitch, w * 4, h, 1);
             g_waited = waited + ticks() - before;
             if ((f = room(sizeof *f))) *f = (m_frame){ .tag = M_CHECK, .large = dp.renderer == CHECK && !g_sharp, .serial = serial, .frame = om_frame };
         }
-        if ((f = room(sizeof *f))) *f = (m_frame){ .tag = M_FRAME, .serial = serial, .frame = om_frame };
+        if (!(trusted && dp_zoom_hide()) && (f = room(sizeof *f))) *f = (m_frame){ .tag = M_FRAME, .serial = serial, .frame = om_frame };
         if (g_on) { send(); g_tick++; ok = trusted; if (!fresh()) g_on = 0; }
         const uint32_t k = card.fonts;
         if (g_on && k >> 8 == (uint32_t)g_epoch && (int)(k & 255) != g_fonts_shown && !g_redraw) g_fonts_shown = k & 255, g_redraw = 1;
@@ -566,6 +672,7 @@ int dp_mirror_frame(const void *bits, int pitch, int w, int h, unsigned serial) 
             if (g_on && said != scale) said = scale, om_log("mirror: it draws %d x %d, %d times the game's", w * scale, h * scale, scale);
         }
     }
+    if (idle && dp_zoom.enabled && g_hooks > 0 && g_wanted && AT(int *, 0x6e51ac) && AT(int *, 0x6e51ac)[12485] > 0) rooms(w, h, 1), prepared(g_room, g_large, 1);      /* so that the first turn of the wheel acts at once */
     if (dp.stats) {
         const uint64_t all = g_frame_ticks + ticks() - t0 - min(g_waited, g_frame_ticks + ticks() - t0);
         g_waited = 0;

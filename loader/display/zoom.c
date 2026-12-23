@@ -1,0 +1,302 @@
+/* zoom.c: the wheel zooms the town.  [display] zoom = on | off.  How it hangs together: loader/docs/display.md "Zoom".
+ *
+ * The view of a town draws whatever size it is told, so a zoom is a view that is 1 / zoom times as large as its place on the screen.  While it is in force
+ *   - the view's calls go to a target of their own on the graphics card (mirror.c), and one step of the shader puts it into its place, enlarged or reduced;
+ *   - everything is drawn anew in every turn (one dirty rectangle over everything), because the interface is blended over what lies below it;
+ *   - the CPU draws nothing of the view.  It could not: its surface has the size of the screen;
+ *   - the code of the view gets the mouse in the view's pixels, the code of the interface gets the size the view has on the screen.
+ * At zoom 1 none of that is in force: the game draws as ever, and one turn that draws everything brings the CPU's surfaces up to date again. */
+#include "display.h"
+#include <math.h>
+
+#define THIS __attribute__((thiscall))
+#define CLIENT_W AT(int, 0x6dcce0)
+#define CLIENT_H AT(int, 0x6dcce4)
+enum { X = 5, Y = 6, W = 11, H = 12, HALF_W = 308, HALF_H = 309, CELL_W = 324, CELL_H = 325, BUFFER = 332, MAP_W = 12485, MAP_H = 12486, TOWN = 12489,
+       ROW = 12688, COL = 12689, WAS_ROW = 12690, WAS_COL = 12691, LEFT = 12692, TOP = 12693 };       /* town_view_t in ints, as in scroll.c */
+enum { GLIDE = 130 };                                   /* ms from one step to the next */
+
+dp_zoom_state dp_zoom = { .z = 1 };
+static int g_enabled, g_hooked, g_test;                 /* test: zoom 1, the view in its own target, the CPU draws as well: the same picture, and `renderer = check` proves it */
+static double g_want = 1;                               /* what the player has chosen; stays when he looks at something else */
+static double g_from, g_ms;                             /* the glide: where it began, how long it has gone on; g_ms < 0: none */
+static double g_px, g_py;                               /* the corner of what is seen, in the view's pixels from the map's origin (as LEFT, TOP) */
+static double g_ax, g_ay; static int g_mx, g_my;        /* this point of the map stays below this pixel of the view's place */
+static int g_bottom;                                    /* the lower edge for town_view_on_mouse */
+
+static int *town(void) { return AT(int *, 0x6e51ac); }
+static int may(const int *v)                            /* a town, seen, and no battle */
+{
+    return v && v[MAP_W] > 0 && v[CELL_W] > 0 && ((const uint8_t *)v)[72] && (uint32_t)v[TOWN] < AT(uint32_t, 0x6de4b0) && AT(uint8_t, 0x6e59cc) == 0xff;
+}
+
+/* ---- size and place of the view ---- */
+static double least(const int *v)                       /* never more than the map, nor than the card has room for */
+{
+    const double w = v[CELL_W] * (v[MAP_W] - 2) - v[HALF_W], h = (v[CELL_H] + 1) * (v[MAP_H] / 2 - 2) - v[HALF_H];
+    double z = max((dp_zoom.on ? dp_zoom.w : v[W]) / w, (dp_zoom.on ? dp_zoom.h : v[H]) / h);
+    return max(z, 0.5);
+}
+static void anew(int *v)                                /* the ground too */
+{
+    v[WAS_COL] = v[COL]; v[WAS_ROW] = v[ROW]; ((uint8_t *)v)[0xc5f4] = 0;
+    int **buffer = (int **)v[BUFFER];
+    ((void (THIS *)(void *))(uintptr_t)(*buffer)[13])(buffer);
+}
+static void size(int *v, int w, int h)
+{
+    if (h % 11 == 1) h++;                               /* a height with holes along the lower edge: size.c */
+    if (v[W] == w && v[H] == h) return;
+    int **buffer = (int **)v[BUFFER];
+    v[W] = w; v[H] = h;
+    ((void (THIS *)(void *, int, int, int, int))(uintptr_t)(*buffer)[3])(buffer, w, h, v[X], v[Y]);
+    anew(v);
+    int *mini = AT(int *, 0x6e51c0);                    /* its frame looks at the cell only */
+    if (mini) mini[44]++, ((int (THIS *)(int *))(uintptr_t)0x59d400)(mini);
+}
+static void fit(int *v, double z)                       /* the view large enough for this zoom */
+{
+    size(v, dp_zoom.test ? dp_zoom.w : (int)ceil(dp_zoom.w / z) + 1, dp_zoom.test ? dp_zoom.h : (int)ceil(dp_zoom.h / z) + 1);
+}
+static void look(int *v)                                /* the view to g_px, g_py, as near as the map allows */
+{
+    dp_scroll_place(v, g_px, g_py);
+    const double w = max(v[W] - dp_zoom.w / dp_zoom.z, 0), h = max(v[H] - dp_zoom.h / dp_zoom.z, 0);
+    dp_zoom.cx = max(0, min(g_px - v[LEFT], w)); dp_zoom.cy = max(0, min(g_py - v[TOP], h));
+    g_px = v[LEFT] + dp_zoom.cx; g_py = v[TOP] + dp_zoom.cy;
+}
+void dp_zoom_moved(int *v, double x, double y)          /* scroll.c: the view stands there now, with the fraction */
+{
+    const double w = max(v[W] - dp_zoom.w / dp_zoom.z, 0), h = max(v[H] - dp_zoom.h / dp_zoom.z, 0);
+    dp_zoom.cx = max(0, min(x - v[LEFT], w)); dp_zoom.cy = max(0, min(y - v[TOP], h));
+    g_px = v[LEFT] + dp_zoom.cx; g_py = v[TOP] + dp_zoom.cy;
+}
+
+/* ---- from turn to turn ---- */
+static void glide(void)                                 /* the point of the map below g_mx, g_my stays there */
+{
+    g_from = dp_zoom.z; g_ms = 0;
+    g_ax = g_px + g_mx / dp_zoom.z; g_ay = g_py + g_my / dp_zoom.z;
+}
+static void enter(int *v)
+{
+    dp_zoom.x = v[X]; dp_zoom.y = v[Y]; dp_zoom.w = v[W]; dp_zoom.h = v[H];
+    dp_zoom.z = 1; dp_zoom.cx = dp_zoom.cy = 0; dp_zoom.test = g_test && g_want == 1;
+    g_px = v[LEFT]; g_py = v[TOP];
+    dp_zoom.on = 1;
+    anew(v);
+}
+static void leave(int *v, int gone)                     /* gone: the picture jumps, so the middle of the map has to stay */
+{
+    if (!dp_zoom.on) return;
+    dp_zoom.on = dp_zoom.test = 0;
+    if (v && v[MAP_W] > 0 && v[X] == dp_zoom.x && v[Y] == dp_zoom.y) {
+        const double z = dp_zoom.z;
+        if (gone) g_px += (dp_zoom.w / z - dp_zoom.w) / 2, g_py += (dp_zoom.h / z - dp_zoom.h) / 2;
+        size(v, dp_zoom.w, dp_zoom.h);
+        dp_scroll_place(v, floor(g_px + 0.5), floor(g_py + 0.5));
+        anew(v);
+    }
+    dp_zoom.z = 1; dp_zoom.cx = dp_zoom.cy = 0; g_ms = -1;
+    dp_mirror_redraw();
+}
+static int g_seen;                                      /* the last turn has shown the town zoomed: no glide on the way back from a window or the sea map */
+static void turn(void)
+{
+    int *v = town();
+    static DWORD asked;
+    const int can = g_enabled && may(v) && om_town_smooth;
+    g_bottom = CLIENT_H;
+    dp_zoom.need = can && (g_want != 1 || g_test);
+    if (dp_zoom.on && (!can || !dp_mirror_alive())) {
+        static int lost;                                /* it comes back by itself once the card is trusted again; not without end */
+        if (can) om_log("zoom: the graphics card's picture is gone: at 1 until it is back");
+        if (can && dp_zoom.z != 1 && ++lost >= 3) g_want = 1, lost = 0;
+        leave(v, 1);
+        g_seen = can;
+        return;
+    }
+    if (!dp_zoom.on) {
+        if (!dp_zoom.need) { asked = 0; g_seen = can; return; }
+        if (!asked) asked = GetTickCount() | 1;
+        if (!dp_mirror_trusted()) {
+            if ((int)(GetTickCount() - asked) > 5000) om_log("zoom: the graphics card does not take part"), g_want = 1, asked = 0;
+            return;
+        }
+        asked = 0;
+        const int jump = !g_seen;
+        enter(v);
+        if (g_want < least(v)) g_want = least(v);
+        if (jump) {                                     /* the same middle as it had at zoom 1 */
+            dp_zoom.z = g_want; g_ms = -1;
+            g_px += (dp_zoom.w - dp_zoom.w / g_want) / 2; g_py += (dp_zoom.h - dp_zoom.h / g_want) / 2;
+            fit(v, g_want); look(v);
+        } else glide();
+        g_seen = 1;
+    }
+    if (g_ms >= 0) {
+        g_ms += min(om_turn_ms(), 50);
+        const double u = min(g_ms / GLIDE, 1), s = 1 - (1 - u) * (1 - u) * (1 - u);
+        dp_zoom.z = u < 1 ? g_from * pow(g_want / g_from, s) : g_want;
+        g_px = g_ax - g_mx / dp_zoom.z; g_py = g_ay - g_my / dp_zoom.z;
+        if (u >= 1) g_ms = -1;
+        if (u >= 1 && g_want == 1 && !g_test) { leave(v, 0); return; }
+        if (g_want < dp_zoom.z || u >= 1) fit(v, g_want);            /* at once as large as it will be, smaller only at the end */
+        look(v);
+    }
+    g_bottom = v[Y] + v[H];
+    dp_mirror_redraw();
+}
+int dp_zoom_gliding(void) { return dp_zoom.on && g_ms >= 0; }
+int dp_zoom_hide(void)                                  /* the town has just come into view and is not zoomed yet: this one picture is not shown */
+{
+    static int n;
+    if (!dp_zoom.need && !(g_enabled && g_want != 1 && !g_seen && may(town()) && dp_mirror_trusted())) return n = 0;
+    return dp_zoom.on || g_seen || n++ >= 8 ? 0 : 1;
+}
+
+/* ---- the player ---- */
+static int over(POINT p, const int *v)                  /* the mouse is above the town, and nothing else wants it */
+{
+    const int w = dp_zoom.on ? dp_zoom.w : v[W], h = dp_zoom.on ? dp_zoom.h : v[H];
+    return !AT(int, 0x6cc3bc) && p.x >= v[X] && p.y >= v[Y] && p.x < v[X] + w && p.y < v[Y] + h;       /* 6cc3bc: open parchment windows */
+}
+static void step(int way, POINT p)
+{
+    static const double steps[] = { 0.5, 0.65, 0.8, 1, 1.25, 1.5, 2, 2.5, 3 };
+    int *v = town(); const double lo = least(v); double to = g_want;
+    if (way > 0) { for (int i = 0; i < 9; i++) if (steps[i] > g_want * 1.01) { to = steps[i]; break; } }
+    else if (way < 0) { to = lo; for (int i = 8; i >= 0; i--) if (steps[i] < g_want * 0.99) { to = max(steps[i], lo); break; } }
+    else to = 1;
+    if (to == g_want) return;
+    g_want = to;
+    g_mx = p.x - v[X]; g_my = p.y - v[Y];
+    g_seen = 1;
+    if (dp_zoom.on) glide();
+}
+int dp_zoom_wheel(POINT p, int delta)                   /* 1 = it was for the zoom */
+{
+    static int sum;
+    int *v = town();
+    if (!g_enabled || !om_town_smooth || !dp.renderer || !may(v) || !over(p, v)) return sum = 0;
+    if (GetKeyState(VK_MBUTTON) < 0) return 1;          /* the map is being dragged */
+    if (sum * delta < 0) sum = 0;
+    sum += delta;
+    for (; sum >= 120; sum -= 120) step(1, p);
+    for (; sum <= -120; sum += 120) step(-1, p);
+    return 1;
+}
+int dp_zoom_key(int key)                                /* Ctrl+0: back to 1 */
+{
+    int *v = town();
+    if (!g_enabled || (key != '0' && key != VK_NUMPAD0) || GetKeyState(VK_CONTROL) >= 0 || !may(v)) return 0;
+    step(0, (POINT){ v[X] + (dp_zoom.on ? dp_zoom.w : v[W]) / 2, v[Y] + (dp_zoom.on ? dp_zoom.h : v[H]) / 2 });
+    return 1;
+}
+
+/* ---- the mouse in the view's pixels ---- */
+void dp_zoom_point(int *x, int *y)
+{
+    if (!dp_zoom.on) return;
+    const int dx = *x - dp_zoom.x, dy = *y - dp_zoom.y; const int *v = town();
+    if (dx >= 0) *x = dx < dp_zoom.w ? v[X] + min((int)floor(dp_zoom.cx + (dx + 0.5) / dp_zoom.z), v[W] - 1) : v[X] + v[W] + dx - dp_zoom.w;
+    if (dy > 0) *y = v[Y] + max(1, min((int)floor(dp_zoom.cy + (dy + 0.5) / dp_zoom.z), v[H] - 1));
+}
+static void (THIS *real_mouse)(int *, int *, int);
+static void THIS my_mouse(int *v, int *at, int what)
+{
+    int p[2] = { at[0], at[1] };
+    if (v == town()) dp_zoom_point(&p[0], &p[1]);
+    real_mouse(v, p, what);
+}
+
+/* ---- the size, for who asks from outside of the town's own code (0x540000 .. 0x5a0000): what the view has on the screen ---- */
+#define OUTSIDE(v) (dp_zoom.on && (v) == town() && (uint32_t)(uintptr_t)__builtin_return_address(0) - 0x540000 >= 0x60000)
+static int *THIS my_get_size(int *v, int *to) { const int o = OUTSIDE(v); to[0] = o ? dp_zoom.w : v[W]; to[1] = o ? dp_zoom.h : v[H]; to[2] = v[13]; return to; }
+static int THIS my_get_w(int *v) { return OUTSIDE(v) ? dp_zoom.w : v[W]; }
+static int THIS my_get_h(int *v) { return OUTSIDE(v) ? dp_zoom.h : v[H]; }
+static char (THIS *real_set_size)(int *, int, int, int);
+static char THIS my_set_size(int *v, int w, int h, int d)       /* the game: another screen, a battle */
+{
+    if (dp_zoom.on && v == town()) leave(v, 1);
+    return real_set_size(v, w, h, d);
+}
+
+/* ---- drawing ---- */
+static char (THIS *real_draw)(int *, int, int, int, int);
+static char THIS my_draw(int *v, int a, int b, int c, int d)
+{
+    if (!dp_zoom.on || v != town()) return real_draw(v, a, b, c, d);
+    dp_mirror_world(1);                                 /* from here on: clip to the view's own size, into its own target */
+    const char r = real_draw(v, a, b, c, d);
+    dp_mirror_world(0);
+    return r;
+}
+/* What is written on the town keeps its size: icons and names of ships, and the tooltips (known by their rectangles) */
+static int (THIS *real_overlays)(void *); static int (THIS *real_name)(void *);
+static int g_labels;
+static int THIS my_overlays(void *s) { dp_zoom.label = 5 + (++g_labels & 0xffff); const int r = real_overlays(s); dp_zoom.label = 0; return r; }
+static int THIS my_name(void *s) { dp_zoom.label = 5 + (++g_labels & 0xffff); const int r = real_name(s); dp_zoom.label = 0; return r; }
+int dp_zoom_tooltip(int x, int y, int w, int h)         /* which of the four this lies in, 1..4 */
+{
+    const int *v = town();
+    for (int i = 0; i < 4; i++) {
+        const int *t = v + 264 + 9 * i, l = t[-1] - v[LEFT], o = t[0] - v[TOP];
+        if (*(const uint16_t *)(t + 6) && x >= l - 1 && y >= o - 1 && x + w <= l + t[1] + 1 && y + h <= o + t[2] + 1) return i + 1;
+    }
+    return 0;
+}
+
+static int (THIS *real_begin)(int *);                    /* the ground is drawn into its buffer, clipped by what is new there and by the rectangle, which is the view's at the moment */
+static int THIS my_begin(int *b)
+{
+    const int r = real_begin(b);
+    if (r && dp_zoom.world && !dp_zoom.test) ((void (__cdecl *)(int, int, int, int))(uintptr_t)0x4bb800)(0, 0, b[3], b[4]);       /* put back by the game: scroll_buffer_end_draw */
+    return r;
+}
+
+static int hooks(void)
+{
+    static const uint8_t cmp[6] = { 0x8b, 0x15, 0xe4, 0xcc, 0x6d, 0x00 };      /* 587ada: mov edx, [client_h]: the view may be higher now */
+    static const struct { uint32_t slot, was; void *fn; } slot[] = { { 0x40, 0x402470, my_get_size }, { 0x44, 0x4bdac0, my_get_w }, { 0x48, 0x4bdae0, my_get_h } };
+    const uint32_t bottom = (uint32_t)(uintptr_t)&g_bottom;
+    uint8_t now[6]; memcpy(now, cmp, 6); memcpy(now + 2, &bottom, 4);
+    g_bottom = CLIENT_H;
+    if (!om_patch(0x587ada, cmp, now, 6)) return 0;
+    for (int i = 0; i < 3; i++) { const uint32_t fn = (uint32_t)(uintptr_t)slot[i].fn; if (!om_patch(0x677998 + slot[i].slot, &slot[i].was, &fn, 4)) return 0; }
+    return om_hook(0x587aa0, (void *)my_mouse, (void **)&real_mouse) && om_hook(0x598700, (void *)my_set_size, (void **)&real_set_size) && om_hook(0x588880, (void *)my_draw, (void **)&real_draw) &&
+           om_hook(0x56c370, (void *)my_overlays, (void **)&real_overlays) && om_hook(0x56c010, (void *)my_name, (void **)&real_name) && om_hook(0x5864a0, (void *)my_begin, (void **)&real_begin);
+}
+int dp_zoom_set(int on)                                 /* any time between two frames; 1 = done */
+{
+    if (on && dp.gdi) return 0;
+    if (on && !g_hooked) {
+        om_hooks_begin();
+        g_hooked = hooks() ? 1 : -1;
+        om_hooks_end();
+        if (g_hooked < 0) om_log("zoom: the game is not the one it knows: off");
+        else om_on_frame(turn);
+    }
+    if (!on) g_want = 1;                                /* turn() brings it back */
+    g_enabled = dp_zoom.enabled = on && g_hooked > 0;
+    g_test = g_enabled && om_get_int("dev", "zoom-test", 0);
+    return 1;
+}
+static int town_zoom(double *z, int set);
+__declspec(dllexport) int OpenMareZoom(int percent)      /* for tests, from the dev server: the middle stays; 0 only asks */
+{
+    double z = percent / 100.0;
+    return town_zoom(&z, percent != 0) ? (int)(z * 100 + 0.5) : 0;
+}
+static int town_zoom(double *z, int set)
+{
+    int *v = town();
+    if (!g_enabled || !may(v)) return 0;
+    if (set) {
+        g_want = max(least(v), min(*z, 3)); g_seen = 1;
+        g_mx = (dp_zoom.on ? dp_zoom.w : v[W]) / 2; g_my = (dp_zoom.on ? dp_zoom.h : v[H]) / 2;
+        if (dp_zoom.on) glide();
+    }
+    *z = dp_zoom.z;
+    return 1;
+}

@@ -46,6 +46,7 @@ void dp_present_picture(const void *bits, int pitch, int w, int h)
     static unsigned serial;
     if (dp.stats) QueryPerformanceCounter(&a);
     if (dp_mirror_frame(bits, pitch, w, h, ++serial)) goto done;
+    if ((dp_zoom.on && !dp_zoom.test) || dp_zoom_hide()) goto done;           /* the CPU has not drawn this one, or it would only flash up */
     if (f->room < n) {
         if (f->bits) VirtualFree(f->bits, 0, MEM_RELEASE);
         f->bits = (uint8_t *)VirtualAlloc(NULL, n, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
@@ -89,6 +90,11 @@ static void mirror_open(void)
 {
     if (!dp.renderer || g_strikes >= 3) return;
     if (dp.renderer == AUTO && g_soft) { om_log("mirror: no graphics card here, only a program that plays one: the picture of the CPU is shown"); g_strikes = 3; return; }
+    if (dp.renderer == AUTO && *dp_slow_card && !lstrcmpA(dp_slow_card, dp_card)) {
+        static int said;
+        if (!said++) om_log("mirror: %s was too slow for it (slow-card in settings.ini): the picture of the CPU is shown", dp_card);
+        return;
+    }
     const char *no = card_open(g_dev, g_ctx);
     if (no) { om_log("mirror: %s: the picture of the CPU is shown", no); card_close(); g_strikes = 3; return; }
     g_mirror = g_warming = 1;
@@ -98,8 +104,8 @@ static HRESULT mirror_draw(void)                        /* what has arrived; not
 {
     const uint8_t *p; uint32_t n;
     if (g_dev && !dp.renderer != !g_mirror) { if (dp.renderer) mirror_open(); else mirror_close(); }         /* the player has switched it */
-    static int asked; uint32_t room, scale; const int limit = card.limit;
-    if (g_mirror && !g_warming) if (const int k = dp_mirror_asked(&room, &scale)) card_prepare(room, scale), asked = k;
+    static int asked; uint32_t room, large, scale; const int limit = card.limit;
+    if (g_mirror && !g_warming) if (const int k = dp_mirror_asked(&room, &large, &scale)) card_prepare(room, large, scale), asked = k;
     if (asked && g_mirror && card_ready()) dp_mirror_ready(asked), asked = 0;
     if (g_warming && card_ready()) g_warming = 0, dp_mirror_want(1);
     if (card.limit != limit) om_log("mirror: no room on the graphics card for %d times the size", card.limit + 1);
@@ -150,6 +156,7 @@ static const char *open(void)                           /* NULL = done, else wha
     if (ad) ad->GetParent(IID_IDXGIFactory1, (void **)&f1);
     if (!f1) { drop(ad); drop(dx); return "no factory"; }
     DXGI_ADAPTER_DESC d; ad->GetDesc(&d);
+    WideCharToMultiByte(CP_ACP, 0, d.Description, -1, dp_card, sizeof dp_card - 1, NULL, NULL);
     if (d.VendorId == 0x1414 && d.DeviceId == 0x8c) g_soft = 1;                          /* "Microsoft Basic Render Driver" */
     f1->QueryInterface(IID_IDXGIFactory2, (void **)&f2);
     BOOL tear = FALSE;

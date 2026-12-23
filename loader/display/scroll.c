@@ -103,9 +103,11 @@ static char THIS mouse_to_cell(int *v, int x, int y, int *cell) { return ((char 
 /* ---- what hangs on the mouse while the ground moves below it ---- */
 static void ghost(int *v)
 {
+    int mx = MOUSE_X, my = MOUSE_Y;
     if (!GHOST(v)) return;
-    if (MOUSE_Y > v[Y] && MOUSE_Y < CLIENT_H && MOUSE_X >= 0 && MOUSE_X < v[W])
-        mouse_to_cell(v, v[CELL_W] - v[HALF_W] - v[X] + MOUSE_X, v[CELL_H] - v[HALF_H] - v[Y] + MOUSE_Y, v + GHOST_COL);
+    dp_zoom_point(&mx, &my);
+    if (my > v[Y] && MOUSE_Y < CLIENT_H && mx >= 0 && mx < v[W])
+        mouse_to_cell(v, v[CELL_W] - v[HALF_W] - v[X] + mx, v[CELL_H] - v[HALF_H] - v[Y] + my, v + GHOST_COL);
     cell_to_screen(v, v + GHOST_COL, v + GHOST_X);
     if (!GHOST_TILE(v)) return;
     int may = (uint8_t)((char (THIS *)(void *, int, int, int))(uintptr_t)0x47b8c0)(AT(void *, 0x6cc95c), v[TOWN], v[COL] + v[GHOST_COL], v[ROW] + v[GHOST_ROW]);
@@ -127,25 +129,35 @@ static void THIS my_tick(int *v)
     if (g_on && (uint32_t)v[DUE] > TOTAL) v[DUE] = TOTAL;                       /* the original asks keys and edges every 25 ms */
     real_tick(v);
 }
+void dp_scroll_place(int *v, double x, double y) { put(v, (int)floor(x), (int)floor(y)); g_at.x = x; g_at.y = y; g_at.vx = g_at.vy = 0; }
 static double toward(double v, int to, double by) { return v < to ? min(to, v + by) : max(to, v - by); }
 static member real_sounds;                              /* the first thing in the tick after the keys: it and the next compare the place with the last turn's */
 static int THIS my_sounds(int *v)
 {
     if (!g_on) return real_sounds(v);
-    double ms = min(om_turn_ms(), 100), vx = g_at.vx, vy = g_at.vy, k = ms / max(v[DELAY], 1);
+    double ms = min(om_turn_ms(), 100), vx = g_at.vx, vy = g_at.vy, k = ms / max(v[DELAY], 1) / dp_zoom.z;     /* on the screen the ground glides at the same speed at every zoom */
     g_at.vx = toward(vx, !!(g_want & 2) - !!(g_want & 8), ms / SOFT); g_at.vy = toward(vy, !!(g_want & 4) - !!(g_want & 1), ms / SOFT);
-    if ((int)floor(g_at.x) != v[LEFT]) g_at.x = v[LEFT];
-    if ((int)floor(g_at.y) != v[TOP]) g_at.y = v[TOP];
-    g_at.x += (vx + g_at.vx) * v[CELL_W] * k;           /* the original: two cells every DELAY ms */
-    g_at.y += (vy + g_at.vy) * (v[CELL_H] + 1) * k;
-    int x = (int)floor(g_at.x), y = (int)floor(g_at.y), moved = put(v, x, y);
-    if (x != v[LEFT]) g_at.vx = 0;
-    if (y != v[TOP]) g_at.vy = 0;
+    const double slack = dp_zoom.on ? 3 : 1;            /* zoomed, the view is up to so many pixels larger than what is seen of it */
+    const int still = dp_zoom_gliding() || (dp_zoom.on && !vx && !vy && !g_at.vx && !g_at.vy && g_at.x - v[LEFT] >= 0 && g_at.x - v[LEFT] < slack && g_at.y - v[TOP] >= 0 && g_at.y - v[TOP] < slack);
+    int moved = 0;
+    if (!still) {
+        if (g_at.x < v[LEFT] || g_at.x >= v[LEFT] + slack) g_at.x = v[LEFT];
+        if (g_at.y < v[TOP] || g_at.y >= v[TOP] + slack) g_at.y = v[TOP];
+        g_at.x += (vx + g_at.vx) * v[CELL_W] * k;           /* the original: two cells every DELAY ms */
+        g_at.y += (vy + g_at.vy) * (v[CELL_H] + 1) * k;
+        int x = (int)floor(g_at.x), y = (int)floor(g_at.y);
+        moved = put(v, x, y);
+        if (x != v[LEFT]) g_at.vx = 0;
+        if (y != v[TOP]) g_at.vy = 0;
+        if (dp_zoom.on) dp_zoom_moved(v, g_at.x, g_at.y);
+    }
     static int left, top;
     if (moved || left != v[LEFT] || top != v[TOP]) {
         left = v[LEFT]; top = v[TOP];
         ghost(v);
-        if (FRAMING(v)) ((int (THIS *)(int *, int, int))(uintptr_t)0x598ae0)(v, MOUSE_X, MOUSE_Y);
+        int mx = MOUSE_X, my = MOUSE_Y;
+        dp_zoom_point(&mx, &my);
+        if (FRAMING(v)) ((int (THIS *)(int *, int, int))(uintptr_t)0x598ae0)(v, mx, my);
     }
     return real_sounds(v);
 }
@@ -158,6 +170,7 @@ static int THIS my_shift(int *v)
     static int *of, left, top;
     if (!g_on) { of = NULL; return real_shift(v); }
     if (of != v || (!SHIFTED(v) && v[WAS_ROW] == v[ROW] && v[WAS_COL] == v[COL])) left = v[LEFT], top = v[TOP];     /* all is drawn anew: nothing to move */
+    if (dp_zoom.on) SHIFTED(v) = 0;                     /* the screen is drawn anew in every turn, and the CPU's has nothing to move */
     int row = v[ROW], col = v[COL], was_row = v[WAS_ROW], was_col = v[WAS_COL], w = v[CELL_W], h = v[HALF_H];
     v[CELL_W] = v[HALF_H] = 1; v[ROW] = v[TOP]; v[COL] = v[LEFT]; v[WAS_ROW] = top; v[WAS_COL] = left;
     g_inside++;
@@ -174,6 +187,11 @@ int om_town_place(int *x, int *y, int set)
     int *v = AT(int *, 0x6e51ac);
     if (!v || v[MAP_W] <= 0 || v[CELL_W] <= 0) return 0;
     int x0 = cell_x(v, 0), y0 = cell_y(v, 0), cw = v[CELL_W], ch = v[CELL_H] + 1;
+    if (dp_zoom.on) {
+        if (set) dp_scroll_place(v, x0 + *x / dp_zoom.z, y0 + *y / dp_zoom.z), dp_zoom_moved(v, g_at.x, g_at.y);
+        *x = (int)floor((v[LEFT] + dp_zoom.cx - x0) * dp_zoom.z + 0.5); *y = (int)floor((v[TOP] + dp_zoom.cy - y0) * dp_zoom.z + 0.5);
+        return 1;
+    }
     if (set && g_on) { put(v, *x + x0, *y + y0); g_at.vx = g_at.vy = 0; }
     else if (set) ((char (THIS *)(int *, int, int))(uintptr_t)0x590ae0)(v, (int)floor((double)*x / cw + 0.5), 2 * (int)floor((double)*y / ch + 0.5));
     *x = cell_x(v, v[COL]) - x0 + rest_x(v); *y = cell_y(v, v[ROW]) - y0 + rest_y(v);

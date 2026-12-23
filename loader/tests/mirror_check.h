@@ -122,7 +122,7 @@ static int compare_calls(int scale)
     if (!large) large = (uint32_t *)VirtualAlloc(NULL, TW * TH * SCALES * SCALES * 4, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
     int bad = 0; uint64_t pixels = 0, wrong_all = 0; uint32_t calls = 0;
     m_begin *b = (m_begin *)pk_add(sizeof *b);
-    b->tag = M_BEGIN; b->scale = scale; b->w = W; b->h = H; b->targets = 5 * AREA; b->scratch = AREA; b->reference = 2 * AREA;
+    b->tag = M_BEGIN; b->scale = scale; b->w = W; b->h = H; b->targets = b->large = 5 * AREA; b->scratch = AREA; b->reference = 2 * AREA;
     for (auto &p : other) p = colour();
     pk_data(M_TARGET, 0, other, sizeof other, 1);
     for (int e = 0; e <= E_COUNT; e++) {                /* each alone, then all mixed */
@@ -181,7 +181,7 @@ static void time_frames(int w, int h, int full, int frames, int scale)
 {
     const uint32_t n = w * h; uint32_t one;
     m_begin *b = (m_begin *)pk_add(sizeof *b);
-    b->tag = M_BEGIN; b->scale = scale; b->w = w; b->h = h; b->targets = 5 * n; b->scratch = n; b->reference = 2 * n;
+    b->tag = M_BEGIN; b->scale = scale; b->w = w; b->h = h; b->targets = b->large = 5 * n; b->scratch = n; b->reference = 2 * n;
     pictures(); town_frame(w, h, full, 1); pk_send(); read_targets(0, &one, 1);
     if (FAILED(pk_hr) || card.limit) { printf("  %d x %d times %d: no room on this card\n", w, h, scale); card.limit = 0; pk_hr = S_OK; return; }
     const double t0 = now_ms(); double here = 0;
