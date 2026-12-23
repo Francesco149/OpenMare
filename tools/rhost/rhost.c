@@ -742,7 +742,8 @@ static void engine_hooks_install(void)
     rh_log("hooks: present, srand at their entries\n");
 }
 /* --turn-ms N: the limiter's 20 ms become N, so the same time takes more turns.  --sim-rng: the world's ticks draw from a random stream of their own, so that
- * more turns (more draws by the pictures) leave them alone.  --attach DLL: the mod loader inside this run (docs/findings/frame-rate.md) */
+ * more turns (more draws by the pictures) leave them alone.  --attach DLL: the mod loader inside this run (docs/findings/frame-rate.md); without it,
+ * <rundir>\loader\winmm.dll is attached when it is there (rhost.py --attach stages it: the command line stays the same) */
 static uint32_t g_sim_rand = 0x1234567;
 static int (__attribute__((thiscall)) *g_advance)(void *, uint32_t, uint32_t);
 static int __attribute__((thiscall)) sim_advance(void *w, uint32_t a, uint32_t b)
@@ -863,6 +864,19 @@ static void watch_str(char *wb, size_t n)
     for (int i = 0; i < O.n_watch; i++) wo += snprintf(wb + wo, n - wo, " %x=%d", O.watch[i], (int)G32(O.watch[i]));
 }
 
+/* --fb-log: fb.txt, a line per frame: its number, the hash of the picture, the one without the rectangles of --fb-mask (two runs that differ only there
+ * show it) and the picture's size */
+static void fb_log_frame(void)
+{
+    static FILE *f;
+    uint64_t all, masked;
+    if (!f) { char p[MAX_PATH]; snprintf(p, sizeof p, "%s\\fb.txt", O.rundir); f = fopen(p, "w"); }
+    uint32_t size;
+    if (f && rh_fb_hash_masked(&all, &masked, O.fb_mask, O.n_fb_mask, &size))
+        fprintf(f, "%u %016llx %016llx %ux%u\n", g_frame, (unsigned long long)all, (unsigned long long)masked, size >> 16, size & 0xffff);
+    if (f) fflush(f);
+}
+
 /* runs at the call of sgl_SwapBuffer (the frame's back buffer is complete): frame g_frame ends */
 static void __cdecl pre_present(void)
 {
@@ -883,6 +897,7 @@ static void __cdecl pre_present(void)
     }
     rh_ddraw_census_frame();
     if (O.fb_hash) { uint64_t fh; if (rh_fb_hash(&fh)) { g_fb_chain = (g_fb_chain ^ fh) * 0x100000001b3ull; g_fb_n++; } }
+    if (O.fb_log) fb_log_frame();
     if (O.hash_every && g_frame % O.hash_every == 0) {
         rh_hash_t h; rh_state_hash(&h);
         char fb[48] = "";
@@ -920,8 +935,14 @@ static void __cdecl pre_present(void)
  * Between two body calls of level d nothing of retail's is live but the frames of the level-d driver and above: a
  * savestate (rh_snap.c) saves [gesp, top) + the context stack, and restores only at the same level / stack. The
  * per-frame work stays in the present hook (pre_present). (openrecet's tick coroutine, made re-entrant for P3.) */
-static void attach_loader(void)
+static void attach_loader(void)                             /* once */
 {
+    static char staged[MAX_PATH];
+    if (!O.attach) {
+        snprintf(staged, sizeof staged, "%s\\loader\\winmm.dll", O.rundir);
+        if (GetFileAttributesA(staged) == INVALID_FILE_ATTRIBUTES) return;
+        O.attach = staged;
+    }
     HMODULE m = LoadLibraryA(O.attach);
     void (*go)(void) = m ? (void (*)(void))GetProcAddress(m, (LPCSTR)1000) : NULL;
     if (!go) rh_fatal("--attach %s: error %lu", O.attach, GetLastError());
@@ -1054,9 +1075,15 @@ static void host_stack_init(void)
     rh_snap_register("reg.keys", g_rkeys, sizeof g_rkeys); rh_snap_register("reg.nkeys", &g_nrkeys, sizeof g_nrkeys);
     rh_snap_register("regmsg", g_regmsg, sizeof g_regmsg); rh_snap_register("regmsg.n", &g_nregmsg, sizeof g_nregmsg);
     static const uint8_t body[5] = { 0xA0, 0x46, 0xA8, 0x6D, 0x00 };                    /* mov al,[0x6da846] */
-    if (!g_loop_body) { engine_entry(VA_LOOP_BODY, body, 5, "main_loop_body"); g_loop_body = (uint32_t)(uintptr_t)make_trampoline(VA_LOOP_BODY, 5); }
+    /* The loader goes BEFORE our hook: it hooks retail's body (or the port's, behind a jmp for that long) as it does in the game, and the host's turns
+     * call its hook.  Behind ours it would run only when a level of the loop is entered, a few times in a game */
+    if (g_loop_body) rh_entry_jmp(VA_LOOP_BODY, (void *)(uintptr_t)g_loop_body, 5);
+    else engine_entry(VA_LOOP_BODY, body, 5, "main_loop_body");
+    attach_loader();
+    uint8_t *at = (uint8_t *)VA_LOOP_BODY;
+    if (*at == 0xE9) g_loop_body = VA_LOOP_BODY + 5 + G32(VA_LOOP_BODY + 1);
+    else g_loop_body = (uint32_t)(uintptr_t)make_trampoline(VA_LOOP_BODY, 5);
     rh_entry_jmp(VA_LOOP_BODY, (void *)hook_loop_entry, 5);
-    if (O.attach) { attach_loader(); O.attach = NULL; }     /* after ours: its hooks go in front */
 }
 
 static void finish(const char *why)
@@ -1151,6 +1178,12 @@ static void parse(int argc, char **argv)
         else if (!strcmp(a, "--shot-every")) O.shot_every = strtoul(ARG(), 0, 0);
         else if (!strcmp(a, "--shot-range")) parse_ranges(ARG());
         else if (!strcmp(a, "--fb-hash")) O.fb_hash = 1;
+        else if (!strcmp(a, "--fb-log")) O.fb_log = 1;
+        else if (!strcmp(a, "--fb-mask")) {
+            RECT *r = O.n_fb_mask < 8 ? &O.fb_mask[O.n_fb_mask++] : NULL; int w, h;
+            if (!r || sscanf(ARG(), "%ld,%ld,%d,%d", &r->left, &r->top, &w, &h) != 4) rh_fatal("--fb-mask X,Y,W,H (8 at most)");
+            r->right = r->left + w; r->bottom = r->top + h;
+        }
         else if (!strcmp(a, "--hash-every")) O.hash_every = strtoul(ARG(), 0, 0);
         else if (!strcmp(a, "--shadow-from")) O.shadow_from = strtoul(ARG(), 0, 0);
         else if (!strcmp(a, "--shadow-dev")) O.shadow_dev = 1;

@@ -683,8 +683,9 @@ def remember_end_save(trace, blob, frame, name):
 
 def capture_end_saves(a, runs, bdir, res):
     """every pure retail replay that ran its whole trace stores the disk state it ended with (_saves + the endsaves
-    cache, so `record --from` needs no extra replay) → {run: blob}. Hybrid (replace:) and --frames-cut runs don't."""
-    if "replace" in (getattr(a, "hook", None) or "") + (getattr(a, "port", None) or "") or getattr(a, "frames", None):
+    cache, so `record --from` needs no extra replay) → {run: blob}. Hybrid (replace:), --attach, other-pace and --frames-cut runs don't."""
+    if "replace" in (getattr(a, "hook", None) or "") + (getattr(a, "port", None) or "") or getattr(a, "frames", None) or getattr(a, "attach", None) \
+            or re.search(r"--(attach|turn-ms|sim-rng)\b", getattr(a, "extra", None) or ""):
         return {}
     got = {}
     for name, trace, save, *over in runs:
@@ -899,6 +900,20 @@ def insn_bin(t="p3"):
     return out
 
 
+def stage_loader(a, rdir):
+    """--attach: the mod loader's winmm.dll (a file of this machine) and --attach-dir as its `openmare` folder → <rundir>\\loader, which rhost.exe
+    attaches by itself.  A folder per run: its log, its settings and what its mods write are its own"""
+    if not getattr(a, "attach", None):
+        if getattr(a, "attach_dir", None):
+            raise SystemExit("--attach-dir needs --attach DLL")
+        return
+    d = os.path.join(rdir, "loader")
+    os.makedirs(d)
+    shutil.copy(a.attach, os.path.join(d, "winmm.dll"))
+    if a.attach_dir:
+        shutil.copytree(a.attach_dir, os.path.join(d, "openmare"))
+
+
 def make_batch(a, runs, tag):
     """runs: list of (run_name, trace_path|None, save|None)"""
     batch = f"{datetime.datetime.now():%Y%m%d-%H%M%S}-{tag}-{os.getpid()}"         # the pid: two batches of one second, from two checkouts, shared one remote folder
@@ -919,6 +934,7 @@ def make_batch(a, runs, tag):
             shutil.copy(VOLATILE, os.path.join(rdir, "volatile.txt"))
         if save:
             stage_save(save, rdir)
+        stage_loader(a, rdir)
         run_win = f"{WROOT}\\runs\\{batch}\\{name}"
         trace_win = None
         if trace:
@@ -1363,6 +1379,7 @@ def lane_refs(a, runs, fresh=False, dumps=False):
         print(f"[pure retail in lane {ln}: {len(todo)} reference run(s)]", flush=True)
         ap = argparse.Namespace(**vars(a))
         ap.port = ap.hook = ap.frames = ap.extra = None
+        ap.attach = ap.attach_dir = None                    # .. and no loader
         ap.shot_at = ap.shot_every = ap.shot_range = None   # a reference needs no pictures
         ap.fb_hash = True
         ap.dump_at = "end" if dumps else None
@@ -1485,7 +1502,7 @@ def cmd_corpus(a):
     for n in names:
         r = res.get(n, {})
         exp_p = os.path.join(SCEN, n, "expected.json")
-        got = {k: r.get(k) for k in ("status", "frame", "rng", "state_sem", "fb")}
+        got = {k: r.get(k) for k in ("status", "frame", "rng", "state_sem", "fb")}       # (what expected.json holds)
         if (a.bless or (a.bless_missing and not os.path.exists(exp_p))) and (got["status"] != "ok" or not got["frame"]):
             # never bless a run that did not finish (a stalled device at frame 0 once blessed 5 scenarios)
             rows.append(f"{n}\tNOT blessed: status={got['status']} frame={got['frame']}")
@@ -1521,7 +1538,7 @@ def cmd_corpus(a):
                 if same and os.path.exists(d):
                     os.remove(d)
                 continue
-            diff = {k: (exp.get(k), got.get(k)) for k in exp if exp.get(k) != got.get(k)}
+            diff = {k: (exp.get(k), r.get(k)) for k in exp if exp.get(k) != r.get(k)}     # (a lane's reference has state_cmp too)
             rows.append(f"{n}\t{'PASS' if not diff else 'FAIL ' + json.dumps(diff)}")
             bad += bool(diff)
     if odd:                  # (one that plays differently allocates differently for that reason)
@@ -2033,6 +2050,8 @@ def main():
         p.add_argument("--show", action="store_true", help="a visible window (default: hidden off-screen)")
         p.add_argument("-j", "--jobs", type=int, default=6)
         p.add_argument("--extra", help="raw rhost.exe args, e.g. --extra=--log-files")
+        p.add_argument("--attach", metavar="DLL", help="the mod loader's winmm.dll (a local file) inside every run")
+        p.add_argument("--attach-dir", metavar="DIR", help="--attach: its `openmare` folder (settings.ini, mods\\NAME)")
         p.add_argument("--target", choices=("win", "wine", "bunker"), default=os.environ.get("RHOST_TARGET", "win"),
                        help="win: the Windows box (default); wine: headless under wine on this host; bunker: headless on bunker")
         p.add_argument("--headless", action="store_true", help="retail on rhost's fake D3D9 (rh_dev9.c); always on for wine / bunker")
