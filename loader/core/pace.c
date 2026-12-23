@@ -7,7 +7,7 @@
  *   - things that happen once per turn whatever the time is: only in turns that begin a slice, which are 50 a second;
  *   - "one chance in a hundred per turn": the dice are thrown in those turns only;
  *   - pixels per turn, rounded down: the rest is carried to the next turn.
- * And one thing moves between its steps: ships in a sea battle, whose rules run 25 times a second. */
+ * And two things move in smaller steps than the original's: ships in a sea battle, whose rules run 25 times a second, and the town when it scrolls. */
 #include "om.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -183,9 +183,9 @@ static void THIS my_sea(uint8_t *o)
     int d = *div;
     if (g_hz == 50 || !ms || ms > 100 || d <= 0) { real_sea(o); return; }
     cx += ms * 2400.0 / d; cy += ms * 1800.0 / d;
-    double px = floor(cx), py = floor(cy);
+    double px = fmax(floor(cx), 0), py = fmax(floor(cy), 0);
     double lo = fmax(px / 2400, py / 1800), hi = fmin((px + 1) / 2400, (py + 1) / 1800);
-    double u = lo < hi ? (lo + hi) / 2 : (px + 0.5) / 2400;     /* both cannot always be had; the difference stays in cx, cy */
+    double u = lo < hi ? (lo + hi) / 2 : cy > cx ? (py + 0.5) / 1800 : (px + 0.5) / 2400;     /* both cannot always be had; the difference stays in cx, cy */
     cx -= floor(u * 2400); cy -= floor(u * 1800);
     uint32_t fed = NOW - (uint32_t)(u * 1000000);
     *last = fed; *div = 1000000;
@@ -219,6 +219,35 @@ static int THIS my_unit(uint8_t *u)
     return r;
 }
 
+/* ---- the town scrolls by whole tiles, 68 x 42 pixels every 25 ms, as two steps of a tile each in one turn (town_view_tick@0x58b7f0 counts one too many).  The second
+ *      is made 12 ms later: 80 small steps a second instead of 40 big ones, over the same way ---- */
+static uint32_t (THIS *real_step)(int32_t *, int);
+static void (THIS *real_town)(int32_t *);
+static struct { int in, n, did[4]; int8_t dir[4]; int32_t col, row; uint32_t due; } g_later;
+static uint32_t THIS my_step(int32_t *o, int dir)
+{
+    int8_t d = (int8_t)dir;
+    if (g_later.in) {
+        int i = (uint8_t)d >> 6;
+        if (g_later.did[i]++ == 1 && g_later.n < 4) { g_later.dir[g_later.n++] = d; return 0; }     /* the same way again in this turn */
+    }
+    return real_step(o, dir);
+}
+static void THIS my_town(int32_t *o)
+{
+    int32_t *row = o + 12688, *col = o + 12689;
+    if (g_later.n && (g_hz == 50 || TOTAL >= g_later.due || (uint32_t)o[313] <= TOTAL)) {           /* due, or the next pair comes now */
+        int n = g_later.n; g_later.n = 0;
+        if (*row == g_later.row && *col == g_later.col) for (int i = 0; i < n; i++) real_step(o, g_later.dir[i]);   /* else something else has moved the view */
+    }
+    memset(g_later.did, 0, sizeof g_later.did);
+    int had = g_later.n;
+    g_later.in = g_hz != 50 && !had;
+    real_town(o);
+    g_later.in = 0;
+    if (g_later.n > had) { g_later.row = *row; g_later.col = *col; g_later.due = TOTAL + 12; }
+}
+
 void om_pace_init(void)
 {
     const char *v = om_get("display", "fps", "auto");
@@ -232,6 +261,7 @@ void om_pace_init(void)
         H1(0x4bd180, limiter), H1(0x557340, creature_anim), H1(0x592000, tiles), H1(0x568ea0, flag), H1(0x57feb0, sign), H1(0x46b530, interior),
         H1(0x44b630, waves), H1(0x44b970, clouds), H1(0x459380, storms), H1(0x4c78b0, button), H1(0x4af600, anim_button), H1(0x4b9dd0, scrollbar),
         H1(0x581890, surf), H1(0x639c03, rand), H1(0x44dce0, sea), H1(0x62018b, unit),
+        H1(0x58e440, step), H1(0x58b7f0, town),
     };
     int n = 0;
     for (unsigned i = 0; i < sizeof H / sizeof *H; i++) n += om_hook(H[i].va, H[i].fn, H[i].real);
