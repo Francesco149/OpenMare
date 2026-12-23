@@ -2,7 +2,9 @@
 
 Design of 2026-12-23. Facts and numbers: [`findings/sgl-census.md`](../findings/sgl-census.md). Prototype: `loader/display/mirror/` (test programs, not part of `winmm.dll`). Why the original renderer stays: `loader/README.md`.
 
-**Verdict: feasible, and pixel equality is reached.** PROOFLINE
+**Verdict: feasible, and pixel equality is reached.** 481 short recordings from 14 games (town with scrolling and ripples, battle, siege, storm, winter, sea map, windows,
+statistics, menus, loading) were drawn again by Direct3D 11 and compared with the SGL's surfaces and with the screen: 1,443 frames, 3.5 billion pixels, all 32 bits, **0 differ**. Compared are 15 of the 45 entries, among them all that the census
+counts often; the rare rest (blend by a mask, stretched blend, add of 32 bits) uses the same formulas and was not seen in a listed recording.
 The one part a shader cannot repeat is the ripples (read from the surface being written); at scale 1 they are uploaded. Not measured: time on a real graphics card (everything ran on software Direct3D under wine).
 
 ## How the prototype draws
@@ -13,6 +15,9 @@ A **compute shader** (feature level 11.0) walks, for each pixel, through the lis
 - All pictures and palettes lie in one buffer, all targets in another: nothing is bound per call. 8-bit pictures stay 8 bits.
 - A call is 96 bytes; with the tile lists 0.15 to 0.25 MB a frame. Lines become one rectangle per run, uploads a copy.
 
+To run it: `nix develop --command make -C loader/display/mirror`, then `rhost.py run SCEN --target wine --extra="--attach Z:/DIR/record.dll"` with a `record.ini` (`auto 20`) beside the DLL, then `wine replay.exe stream_N.bin`
+(needs a display; Xvfb and software OpenGL do). The recordings hold pictures of the game: they stay out of git.
+
 ## Parts
 **Where to hook.** `ddraw_Dll.dll`, base from `GetModuleHandle` (both editions have this code at the same offsets):
 
@@ -20,14 +25,15 @@ A **compute shader** (feature level 11.0) walks, for each pixel, through the lis
 |---|---|
 | 45 entries of ASSEG: `508d410 + 18 i` (21), `50931ff + 18 i` (19), `5097c4a + 18 i` (3), `50921fb`, `5091154` | every pixel drawn, text too; all arguments are globals from `508d018` on, the kind of blend is already decided |
 | `506e980`, `506e984` | source and destination object |
-| `sgl_LockTexture@501d630` (flag bit 1 = writes), `sgl_UnlockTexture@501d650`, `sgl_ChangePalette@501d610`, frees `501d070` `501d040`, `Resize@5013800` | contents that change |
+| `sgl_LockTexture@501d630` (flag bit 1 = writes), `sgl_UnlockTexture@501d650`, `sgl_ChangePalette@501d610`, `sgl_FreeMemoryTexture@501d070`, `Resize@5013800`, constructor of all surfaces `5012e60` | contents that change |
 | `50019f0` in `Blt_RC`; `Blt` of our own `ddraw.c` | dirty rectangles to the back buffer; the shift when the town scrolls |
 | `town_view_draw@588880`, `ui_nav_map_draw@44ab70`, entry and exit | the world in the stream of calls |
 
 **Stream.** The game's thread appends calls to a frame packet and copies a picture into it at first use or after a change (then it may be freed). At `end_of_frame` the packet goes to the present thread; two in flight, the game waits
 for the third. Consecutive calls that differ in the clip rectangle only are one blit: merged for scale 2 and more.
 
-**Pictures.** Key: address of the pixels, size, and a version that each notice above raises. CHECKLINE
+**Pictures.** Key: address of the pixels, size, and a version that each notice above raises. Proven sufficient: every source hashed in every frame of three long games (town, sea map, siege), 0 changes without a notice, once the constructor counts as one
+(without it, thousands: a new surface at the address of a freed one).
 Budget 128 MB on the card, least recently used out; nothing kept in the process besides the packets (2 GB limit).
 
 **Targets.** One per SGL surface that is drawn into: secondary, scroll buffer, menus made in textures, and the back buffer (it is not a copy of the secondary: census). Self-copies go through a scratch target.

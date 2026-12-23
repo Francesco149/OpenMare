@@ -29,7 +29,7 @@ winmm.dll ── the game imports it, and Windows looks in the game's folder fir
 
 **Why the original renderer stays.** It is exact, fast enough at 1080p, and everything that reads pixels back (the water, screenshots) keeps working. A GPU renderer is a second
 listener on the same stream of blits: at scale 1 its picture must equal the CPU's, which is a test for every frame of the 123 recorded games; at scale 2 and more it can draw better pictures
-of the same sprites. Until it exists, and wherever it fails, the CPU picture is there.
+of the same sprites (plan: [`gpu-renderer.md`](../docs/plans/gpu-renderer.md), test programs: `display/mirror/`). Until it exists, and wherever it fails, the CPU picture is there.
 
 **One build of the game.** Both editions are the same program ([`editions.md`](../docs/findings/editions.md)), so every address in here is one of `kb/`, written as a number. On an unknown build the loader
 stays out of the way and says so in the log.

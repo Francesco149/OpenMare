@@ -1,7 +1,7 @@
 /* record.c: a listener on the SGL's drawing entries. Census of a whole game (census.tsv) and the stream of chosen frames (stream_A.bin, for replay.cpp).
  *
  *   rhost --attach record.dll        reads record.ini beside itself:  window A B  (frames; several lines)   auto N  (up to N times: two frames
- *                                  after a call from a new place, or after the town has scrolled)   full  (the game draws everything in every frame)
+ *                                  after a call from a new place, or after the town has scrolled)   rare  (auto: only the first frames of each entry)   full  (the game draws everything in every frame)
  *                                  check  (hashes every source once a frame: which change without a call that says so?)
  *
  * A test program, not part of winmm.dll. The addresses are those of GOG's ddraw_Dll.dll at its own base (0x5000000), where rhost puts it. */
@@ -18,7 +18,7 @@
 #define SECONDARY U32(0x5080b38)
 static char g_dir[MAX_PATH];
 static struct { uint32_t a, b; } g_win[16];
-static int g_check, g_full, g_phase; static uint64_t g_order[4];     /* calls before, inside and behind the draw function of the town or the sea map */
+static int g_rare, g_check, g_full, g_phase; static uint64_t g_order[4];     /* calls before, inside and behind the draw function of the town or the sea map */
 static int g_nwin, g_auto, g_new, g_more;
 static uint32_t g_frame, g_scene;
 static FILE *g_out;
@@ -174,8 +174,9 @@ static void __cdecl on_entry(int e, const uint32_t *sp)
     g_last = o;
     F.calls++; g_order[g_phase]++;
     if (!g_phase && area && F.nearly < 256) F.early[F.nearly].caller = o.caller, F.early[F.nearly++].on_world = x0 < I32(0x6dab4c) - 284 && y1 > 42;
-    cell *c = at(&g_pairs, e, o.caller, 0, 0);
-    if (!c->n[0]++) g_new = 1;
+    cell *c = at(&g_pairs, e, g_rare ? 0 : o.caller, 0, 0);
+    if (g_rare ? area && c->n[0]++ < 200 && c->n[1] != g_frame && g_auto > 0 && c->n[2]++ < 3 : !c->n[0]++) g_new = 1;
+    c->n[1] = g_frame;
     c = at(&g_now, e, o.caller, surf_class(dst), 0);
     c->n[0]++; c->n[1] += area; c->n[2] += !again;
     if (e == E_FILL || e == E_LINE) at(&g_state, e, o.mode, o.colour >> 24, o.caller)->n[0]++;
@@ -384,7 +385,7 @@ void Start(void)
 {
     char p[MAX_PATH + 32], line[128]; snprintf(p, sizeof p, "%s\\record.ini", g_dir);
     FILE *f = fopen(p, "r");
-    while (f && fgets(line, sizeof line, f)) if (sscanf(line, "auto %d", &g_auto) == 1) continue; else if (!strncmp(line, "full", 4)) g_full = 1; else if (!strncmp(line, "check", 5)) g_check = 1; else if (g_nwin < 16 && sscanf(line, "window %u %u", &g_win[g_nwin].a, &g_win[g_nwin].b) == 2) g_nwin++;
+    while (f && fgets(line, sizeof line, f)) if (sscanf(line, "auto %d", &g_auto) == 1) continue; else if (!strncmp(line, "full", 4)) g_full = 1; else if (!strncmp(line, "rare", 4)) g_rare = 1; else if (!strncmp(line, "check", 5)) g_check = 1; else if (g_nwin < 16 && sscanf(line, "window %u %u", &g_win[g_nwin].a, &g_win[g_nwin].b) == 2) g_nwin++;
     if (f) fclose(f);
     MH_Initialize();
     g_code = VirtualAlloc(NULL, 128 * 32, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);

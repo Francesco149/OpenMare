@@ -57,7 +57,7 @@ Then:
 1. Put the parts together; the corpus with the loader inside (`OpenMareAttach` called by rhost): unchanged.
 2. A real run on Windows, GOG and Steam, on copies: needs the owner (a window on his screen; Steam running).
 3. Comfort, ranked in `reference/mods-and-wishes.md`: real pause and speed keys, wheel zoom and WASD, one overview of offices and routes, letter filters, autosave slots, the hidden statistics pages; then the fixes by quirk number.
-4. The GPU renderer: a census of the blits in the recorded games, a mirror that equals the CPU's picture at scale 1, then larger pictures and zoom.
+4. The GPU renderer: a mirror that equals the CPU's picture at scale 1, then larger pictures and zoom. Census, design, prototype and order of work: [`gpu-renderer.md`](gpu-renderer.md).
 5. Release: zip built by a workflow, README section for players, page on the site; hours of play on clean copies of both editions; the owner's go.
 Document on the way: names and records in `kb/`, findings in `docs/findings/`, one page per loader part in `loader/docs/`.
 

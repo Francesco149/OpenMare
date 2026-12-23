@@ -237,7 +237,7 @@ int main(int argc, char **argv)
             if (frames && !screen.empty()) compare("screen", frame, SCREEN, screen.data());
             frame = ((s_frame *)p)->frame; frames++; frame_ops.clear();
         } else if (head[0] == T_PIXELS) {
-            const s_pixels s = *(s_pixels *)p; if (targets.count(s.id)) { flush(); targets.erase(s.id); }
+            const s_pixels s = *(s_pixels *)p; if (targets.count(s.id)) { flush(); targets.erase(s.id); if (s.id == secondary) secondary = 0; }
             const uint32_t at = keep(p + sizeof s, s.w * s.h * s.bpp);
             pictures[s.id] = { at, s.w, s.h, s.bpp };
         } else if (head[0] == T_PALETTE) palettes[*(uint32_t *)p] = keep(p + 4, 1024);
@@ -261,8 +261,10 @@ int main(int argc, char **argv)
             if (s.w * s.h > targets[secondary].w * targets[secondary].h) secondary = s.id;
             compare(s.id == secondary ? "secondary" : "other", frame, s.id, want);
             if (s.id == secondary) second.assign(want, want + s.w * s.h);
-        } else if (head[0] == T_SHOW && secondary) {
+        } else if (head[0] == T_SHOW && secondary && targets.count(secondary)) {
             const s_shift &s = *(s_shift *)p; const Target m = targets[secondary];
+            if (second.size() != m.w * m.h || s.dx + s.w > int(m.w) || s.dy + s.h > int(m.h)) continue;        // the screen mode is changing
+            if (screen.size() != m.w * m.h) { flush(); screen.clear(); targets.erase(SCREEN); targets.erase(SCRATCH); }
             if (screen.empty()) { screen.assign(m.w * m.h, 0); target(SCREEN, m.w, m.h); target(SCRATCH, m.w, m.h); }
             for (int y = 0; y < s.h; y++) memcpy(&screen[(s.dy + y) * m.w + s.dx], &second[(s.sy + y) * m.w + s.sx], s.w * 4);
             copy(secondary, SCREEN, s.sx, s.sy, s.dx, s.dy, s.w, s.h);
