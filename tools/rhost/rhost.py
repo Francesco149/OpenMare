@@ -850,11 +850,11 @@ def keeps_txt(path):
                 f.write(f"{int(c[0], 16) + MODULES[t][2]:08x} {sum({'ecx': 1, 'edx': 2}[r] for r in c[1].split(','))}\n")
 
 
-def code_from(entries):
-    """the instructions of the exe reached from these addresses without a call"""
+def code_from(entries, t="p3"):
+    """the instructions of a module reached from these addresses (where it was linked) without a call"""
     sys.path.insert(0, os.path.join(ROOT, "tools", "port"))
     import retuse
-    code, seen, todo = retuse.Code(retuse.Image(os.path.join(retuse.spsolve.GAME, retuse.spsolve.FILE["p3"]))), set(), list(entries)
+    code, seen, todo = retuse.Code(retuse.Image(os.path.join(retuse.spsolve.GAME, retuse.spsolve.FILE[t]))), set(), list(entries)
     while todo:
         va = todo.pop()
         while va not in seen:
@@ -873,7 +873,8 @@ def code_from(entries):
 def insn_bin(t="p3"):
     """one bit per byte of the module's .text: an instruction starts there (from the IDA listing; cached beside the run batches)"""
     asm, out = os.path.join(IDA_DIR, t, "all_ida.asm"), os.path.join(LOCAL_RUNS, f"insn-{t}.bin")
-    more = os.path.join(ROOT, "kb", "not_in_ida.tsv") if t == "p3" else asm
+    more = os.path.join(ROOT, "src", t, "port_rows.inc")
+    more = more if os.path.exists(more) else asm
     if os.path.exists(out) and os.path.getmtime(out) >= max(os.path.getmtime(asm), os.path.getmtime(more), os.path.getmtime(__file__)):
         return out
     lo, n, delta = MODULES[t]
@@ -884,10 +885,13 @@ def insn_bin(t="p3"):
             o = int(m.group(1), 16) - lo
             if 0 <= o < n and m.group(2) not in ("db", "dw", "dd", "dq", "align"):
                 bits[o >> 3] |= 1 << (o & 7)
-    if more != asm:                         # the functions the listing leaves as bytes (deleting destructors): without them neither they nor what they call are shadowed
-        with open(more) as f:
-            for va in code_from([int(l.split("\t")[0], 16) for l in f.read().splitlines()[1:]]):
-                bits[va - lo >> 3] |= 1 << (va - lo & 7)
+    if more != asm:                         # ported functions the listing leaves as bytes (deleting destructors, message handlers): without them neither they
+        with open(more) as f:               # nor what they call are shadowed
+            entries = [int(m[1], 16) - delta for m in re.finditer(r"^PORT_ROW(?:_C)?\((0x[0-9a-f]+),", f.read(), re.M)]
+        for va in code_from([v for v in entries if lo <= v < lo + n and not bits[v - lo >> 3] >> (v - lo & 7) & 1], t):
+            if not lo <= va < lo + n:
+                continue
+            bits[va - lo >> 3] |= 1 << (va - lo & 7)
     os.makedirs(LOCAL_RUNS, exist_ok=True)
     open(out + ".tmp", "wb").write(bits)
     os.replace(out + ".tmp", out)

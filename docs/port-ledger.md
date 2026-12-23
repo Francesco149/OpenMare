@@ -10,10 +10,10 @@
 | held back: retail's code runs | 8 | 1,448 | 0.1 % |
 | no syntax tree from the decompiler | 0 | 0 | 0.0 % |
 | reached by the corpus (retail coverage) | 4515 | 1,870,305 | 83.1 % |
-| compared with retail in shadow | 4617 | 1,833,395 | 81.5 % |
-| … clean | 4617 | 1,833,395 | 81.5 % |
+| compared with retail in shadow | 4629 | 1,836,081 | 81.6 % |
+| … clean | 4629 | 1,836,081 | 81.6 % |
 | … diverged | 0 | 0 | 0.0 % |
-| reached in shadow, never compared | 48 | 40,072 | 1.8 % |
+| reached in shadow, never compared | 55 | 40,454 | 1.8 % |
 | clean under replace | 3759 | 857,492 | 38.1 % |
 | passes in the emulator (lockstep) | 5725 | 920,278 | 40.9 % |
 | mismatches in the emulator | 42 | 28,365 | 1.3 % |
@@ -29,8 +29,8 @@ A verdict counts only for the C that exists now. Left out because the C changed 
 | other code (not in the numbers above) | functions | code bytes | emitted | compared in shadow | … clean | clean under replace |
 |---|---:|---:|---:|---:|---:|---:|
 | static MFC / STL / CRT tail of the exe (from 0x638a16) | 1500 | 139,277 | | | | |
-| ddraw_Dll.dll (SGL renderer) | 2912 | 344,952 | 1275 | 367 | 367 | 373 |
-| Archiver.dll | 895 | 79,608 | 228 | 112 | 112 | 102 |
+| ddraw_Dll.dll (SGL renderer) | 2912 | 344,952 | 1275 | 382 | 382 | 373 |
+| Archiver.dll | 895 | 79,608 | 228 | 123 | 123 | 102 |
 | AIM.dll | 466 | 89,190 | 247 | 68 | 68 | 61 |
 | Vto.dll | 723 | 68,072 | 14 | 6 | 6 | 11 |
 
@@ -88,7 +88,7 @@ Counts of functions; KB = code bytes / 1000.
 | ui_view | 5 | 89 | 89 | 0 | 51 | 51 | 51 | 0 | 46 | 79 | 76 | 76 | 34 |
 | gfx_texture_cache | 7 | 53 | 53 | 0 | 22 | 23 | 23 | 0 | 16 | 44 | 31 | 31 | 0 |
 | ui_screen | 15 | 101 | 101 | 0 | 53 | 51 | 51 | 0 | 49 | 95 | 80 | 80 | 26 |
-| ui_screen_list | 4 | 49 | 49 | 0 | 28 | 18 | 18 | 0 | 27 | 46 | 37 | 37 | 0 |
+| ui_screen_list | 4 | 49 | 49 | 0 | 28 | 24 | 24 | 0 | 27 | 46 | 37 | 37 | 0 |
 | sgl_import | 7 | 228 | 228 | 0 | 65 | 59 | 59 | 0 | 64 | 222 | 195 | 195 | 5 |
 | engine_boot | 8 | 93 | 91 | 2 | 42 | 38 | 38 | 0 | 40 | 83 | 75 | 75 | 8 |
 | app_window | 12 | 81 | 81 | 0 | 35 | 33 | 33 | 0 | 38 | 73 | 53 | 53 | 0 |
@@ -139,15 +139,15 @@ Counts of functions; KB = code bytes / 1000.
 | creature_base | 13 | 78 | 78 | 0 | 59 | 61 | 61 | 0 | 55 | 71 | 60 | 60 | 13 |
 | creature_walker | 26 | 59 | 59 | 0 | 40 | 40 | 40 | 0 | 38 | 51 | 49 | 49 | 7 |
 | creatures_a | 47 | 328 | 328 | 0 | 208 | 223 | 223 | 0 | 200 | 306 | 305 | 305 | 93 |
-| creatures_j | 29 | 213 | 213 | 0 | 114 | 126 | 126 | 0 | 126 | 199 | 194 | 194 | 64 |
+| creatures_j | 29 | 213 | 213 | 0 | 114 | 128 | 128 | 0 | 126 | 199 | 194 | 194 | 64 |
 | creatures_s | 38 | 197 | 197 | 0 | 126 | 138 | 138 | 0 | 127 | 188 | 184 | 184 | 69 |
 | sprite_buildings_b | 17 | 241 | 241 | 0 | 156 | 189 | 189 | 0 | 174 | 224 | 212 | 212 | 72 |
-| gfx_frame_sets | 7 | 63 | 63 | 0 | 46 | 47 | 47 | 0 | 41 | 58 | 47 | 47 | 0 |
-| ui_town_view | 42 | 78 | 78 | 0 | 60 | 57 | 57 | 0 | 49 | 62 | 74 | 74 | 10 |
+| gfx_frame_sets | 7 | 63 | 63 | 0 | 46 | 48 | 48 | 0 | 41 | 58 | 47 | 47 | 0 |
+| ui_town_view | 42 | 78 | 78 | 0 | 60 | 59 | 59 | 0 | 49 | 62 | 74 | 74 | 10 |
 | ui_town_view_draw | 43 | 90 | 90 | 0 | 68 | 69 | 69 | 0 | 58 | 75 | 81 | 81 | 5 |
 | ui_town_map | 5 | 36 | 36 | 0 | 26 | 27 | 27 | 0 | 25 | 32 | 35 | 35 | 8 |
 | water_ripple | 9 | 26 | 26 | 0 | 11 | 11 | 11 | 0 | 7 | 16 | 18 | 18 | 0 |
-| ui_menus_a | 24 | 115 | 115 | 0 | 98 | 104 | 104 | 0 | 78 | 88 | 115 | 115 | 48 |
+| ui_menus_a | 24 | 115 | 115 | 0 | 98 | 105 | 105 | 0 | 78 | 88 | 115 | 115 | 48 |
 | ui_menus_b | 21 | 100 | 100 | 0 | 83 | 88 | 88 | 0 | 69 | 80 | 98 | 98 | 30 |
 | ui_menus_c | 20 | 80 | 80 | 0 | 70 | 74 | 74 | 0 | 57 | 62 | 80 | 80 | 30 |
 | ui_arsenal | 9 | 31 | 31 | 0 | 26 | 28 | 28 | 0 | 15 | 18 | 30 | 30 | 19 |

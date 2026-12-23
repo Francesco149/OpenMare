@@ -540,7 +540,7 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 424790	ui_game_screen_post_tick	93	clean	145	8			b305c15aa161	2026-12-22 22:59	clean	98	b305c15aa161	2026-12-22 19:30	pass	b305c15aa161	2026-12-22 17:27
 4247a0	ui_game_screen_on_key_down	86	clean	13	3			e5a3301464c2	2026-12-22 22:59	clean	90	d3d636a4b578	2026-12-22 19:30	pass	d3d636a4b578	2026-12-22 17:27
 424d00	sub_424D00													pass	d493bd01d967	2026-12-22 17:27
-424d50	ui_game_screen_create_windows	93	never	0	31			95fb9e34924b	2026-12-23 01:02	clean	98	05b4d3629185	2026-12-22 19:30	unsupported	05b4d3629185	2026-12-22 17:27
+424d50	ui_game_screen_create_windows	93	never	0	31			95fb9e34924b	2026-12-23 01:25	clean	98	05b4d3629185	2026-12-22 19:30	unsupported	05b4d3629185	2026-12-22 17:27
 427960	ui_game_screen_destroy_windows	5	clean	1	1			1e09b38ca083	2026-12-22 22:59	clean	7	1e09b38ca083	2026-12-22 19:30	unsupported	1e09b38ca083	2026-12-22 17:27
 428590	ui_game_screen_draw_at_origin	93	clean	145	8			b6d309bb653b	2026-12-22 22:59	clean	98	b6d309bb653b	2026-12-22 19:30	pass	b6d309bb653b	2026-12-22 17:27
 4285c0	ui_game_screen_draw	93	clean	69	4			72399ca34155	2026-12-22 22:59	clean	98	22d56188eff4	2026-12-22 19:30	pass	22d56188eff4	2026-12-22 17:27
@@ -578,12 +578,12 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 42c080	ui_game_screen_tick_music	93	clean	70	4			36e41766d05e	2026-12-22 22:59	clean	98	36e41766d05e	2026-12-22 19:30	pass	36e41766d05e	2026-12-22 17:27
 42c770	ui_game_screen_switch_music	56	clean	7	1			e61f1d32cec2	2026-12-22 22:59	clean	59	e61f1d32cec2	2026-12-22 19:30	mismatch	e61f1d32cec2	2026-12-22 17:27
 42cd90	ui_game_screen_play_town_music	46	clean	3	1			f41973eaf5e1	2026-12-22 22:59	clean	47	f41973eaf5e1	2026-12-22 19:30	pass	f41973eaf5e1	2026-12-22 17:27
-42ce50	ui_game_screen_run_game_over	1	never	0	1			9d61add360af	2026-12-22 23:07	clean	1	ff36bffb1538	2026-12-22 19:30	pass	ff36bffb1538	2026-12-22 17:27
+42ce50	ui_game_screen_run_game_over	1	never	0	1			9d61add360af	2026-12-23 01:25	clean	1	ff36bffb1538	2026-12-22 19:30	pass	ff36bffb1538	2026-12-22 17:27
 42d230	ui_game_screen_add_chat_message	93	clean	1	4			10bcdeef60f9	2026-12-22 22:59	clean	98	17b752802582	2026-12-22 19:30	pass	17b752802582	2026-12-22 17:27
 42d310	ui_game_screen_tick	93	clean	69	4			791f8a90b477	2026-12-22 22:59	clean	98	2aebf4f993ac	2026-12-22 19:30	pass	2aebf4f993ac	2026-12-22 17:27
 42d6d0	ui_game_screen_open_ship_trade	71	clean	13	2			19b87307a3a5	2026-12-22 22:59	clean	75	19b87307a3a5	2026-12-22 19:30	pass	19b87307a3a5	2026-12-22 17:27
 42d750	f_42d750	58	clean	10	2			3d2abd31e760	2026-12-22 22:59	clean	63	3d2abd31e760	2026-12-22 19:30	pass	3d2abd31e760	2026-12-22 17:27
-42da50	f_42da50	93	never	0	31			05432117777f	2026-12-23 01:02	clean	98	997be08d271d	2026-12-22 19:30	pass	997be08d271d	2026-12-22 17:27
+42da50	f_42da50	93	never	0	31			05432117777f	2026-12-23 01:25	clean	98	997be08d271d	2026-12-22 19:30	pass	997be08d271d	2026-12-22 17:27
 42dad0	f_42dad0	0												pass	34dfe2ba5e00	2026-12-22 17:27
 42db00	static_init_ui_game_screen	94	clean	9	9			f6f0ebb88837	2026-12-22 22:59	clean	99	f6f0ebb88837	2026-12-22 19:30	pass	f6f0ebb88837	2026-12-22 17:27
 42db20	ui_game_screen_class_name	0												pass	ffe5ad0ce2a2	2026-12-22 17:27
@@ -614,7 +614,7 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 42eb30	ui_title_dtor	0												pass	336515536c2d	2026-12-22 17:27
 42ebb0	ui_title_reset	0												pass	4e0386b920eb	2026-12-22 17:27
 42ecc0	ui_title_load	94	clean	31	31			12c1a01bd4fc	2026-12-22 23:30	clean	99	b89a04e2c3d0	2026-12-22 19:30	unsupported	b89a04e2c3d0	2026-12-22 17:27
-42f1f0	ui_title_prepare	94	never	0	31			104c93b1df21	2026-12-23 01:02	clean	99	05d570ce2117	2026-12-22 19:30	pass	05d570ce2117	2026-12-22 17:27
+42f1f0	ui_title_prepare	94	never	0	31			104c93b1df21	2026-12-23 01:25	clean	99	05d570ce2117	2026-12-22 19:30	pass	05d570ce2117	2026-12-22 17:27
 42f280	ui_title_draw	94	clean	61	4			155356076001	2026-12-22 22:59	clean	99	155356076001	2026-12-22 19:30	pass	155356076001	2026-12-22 17:27
 42f4f0	ui_title_on_frame	94	clean	61	4			1ba428693975	2026-12-22 22:59	clean	99	1ba428693975	2026-12-22 19:30	pass	1ba428693975	2026-12-22 17:27
 42f980	ui_title_on_key_down	0												pass	909da8f19341	2026-12-22 17:27
@@ -656,24 +656,24 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 431520	ui_load_dtor	0												pass	e00263041612	2026-12-22 17:27
 4316e0	ui_load_reset	0												pass	9430eaf27ab3	2026-12-22 17:27
 431790	ui_load_load	94	clean	1	31			4f8c1b6dfae1	2026-12-22 23:37	clean	99	3d03a310e4cf	2026-12-22 19:30			
-431cc0	ui_load_open	81	never	0	28			5e8f08aae7d0	2026-12-23 01:02	clean	86	5e8f08aae7d0	2026-12-22 19:30	pass	5e8f08aae7d0	2026-12-22 17:27
-431ee0	ui_load_refresh	81	never	0	28			68e37e44ef0e	2026-12-23 01:02	clean	86	68e37e44ef0e	2026-12-22 19:30	pass	68e37e44ef0e	2026-12-22 17:27
+431cc0	ui_load_open	81	never	0	28			5e8f08aae7d0	2026-12-23 01:25	clean	86	5e8f08aae7d0	2026-12-22 19:30	pass	5e8f08aae7d0	2026-12-22 17:27
+431ee0	ui_load_refresh	81	never	0	28			68e37e44ef0e	2026-12-23 01:25	clean	86	68e37e44ef0e	2026-12-22 19:30	pass	68e37e44ef0e	2026-12-22 17:27
 432100	ui_load_draw	81	clean	41	3			5d0bd88f8ad9	2026-12-22 22:59	clean	86	c8ca501650f4	2026-12-22 19:30	pass	c8ca501650f4	2026-12-22 17:27
 4324a0	ui_load_on_frame	81	clean	41	3			6d80603de0c0	2026-12-22 22:59	clean	86	177a40fc66a8	2026-12-22 19:30	pass	177a40fc66a8	2026-12-22 17:27
 432f50	ui_load_on_key_down	74	clean	26	3			cef4947ab03e	2026-12-22 22:59	clean	77	7f5031ad57c5	2026-12-22 19:30	pass	7f5031ad57c5	2026-12-22 17:27
 433030	ui_load_on_mouse	81	clean	26	3			c0b8a290cadc	2026-12-22 22:59	clean	86	9b2c3c84e019	2026-12-22 19:30	pass	9b2c3c84e019	2026-12-22 17:27
 433510	f_433510	0												pass	17cd5ce4da05	2026-12-22 17:27
-4335b0	ui_load_start_game	78	never	0	26			0442cb3f1490	2026-12-23 01:02	clean	83	f779a0f4c2dc	2026-12-22 19:30	pass	f779a0f4c2dc	2026-12-22 17:27
+4335b0	ui_load_start_game	78	never	0	26			0442cb3f1490	2026-12-23 01:25	clean	83	f779a0f4c2dc	2026-12-22 19:30	pass	f779a0f4c2dc	2026-12-22 17:27
 433a80	ui_load_confirm	75	clean	4	3			f8f5bbec7987	2026-12-22 22:59	clean	78	7b03dca4ef31	2026-12-22 19:30	pass	7b03dca4ef31	2026-12-22 17:27
 433cc0	f_433cc0	0								clean	1	216ea219a6c1	2026-12-22 19:30	pass	216ea219a6c1	2026-12-22 17:27
 433f30	ui_load_draw_details	73	clean	3	1			20538e8071b3	2026-12-22 22:59	clean	78	24b821d11bb6	2026-12-22 19:30	pass	24b821d11bb6	2026-12-22 17:27
 434310	f_434310	94	clean	1	31			f50b24888e1e	2026-12-22 23:37	clean	99	f50b24888e1e	2026-12-22 19:30	pass	f50b24888e1e	2026-12-22 17:27
-4343e0	ui_load_scan_saves	81	never	0	28			b959026bd7df	2026-12-23 01:02	clean	86	5b5bbaf94022	2026-12-22 19:30	pass	5b5bbaf94022	2026-12-22 17:27
+4343e0	ui_load_scan_saves	81	never	0	28			b959026bd7df	2026-12-23 01:25	clean	86	5b5bbaf94022	2026-12-22 19:30	pass	5b5bbaf94022	2026-12-22 17:27
 434840	sub_434840													pass	b36138943e01	2026-12-22 17:27
 434890	sub_434890													pass	fa300dcf0716	2026-12-22 17:27
 4348c0	ui_load_get_path	75	clean	4	3			3f04393a4a58	2026-12-22 22:59	clean	78	3f04393a4a58	2026-12-22 19:30	pass	3f04393a4a58	2026-12-22 17:27
 434920	ui_load_get_dir	75	clean	4	3			edcc83f431d5	2026-12-22 22:59	clean	78	edcc83f431d5	2026-12-22 19:30	pass	edcc83f431d5	2026-12-22 17:27
-4349a0	ui_show_loading_picture	24	never	0	7			66eb9337d50f	2026-12-23 01:02	clean	27	66eb9337d50f	2026-12-22 19:30	pass	66eb9337d50f	2026-12-22 17:27
+4349a0	ui_show_loading_picture	24	never	0	7			66eb9337d50f	2026-12-23 01:25	clean	27	66eb9337d50f	2026-12-22 19:30	pass	66eb9337d50f	2026-12-22 17:27
 434a60	static_init_ui_load_screen	94	clean	9	9			4fc104d215e4	2026-12-22 22:59	clean	99	4fc104d215e4	2026-12-22 19:30	pass	4fc104d215e4	2026-12-22 17:27
 434a80	ui_load_delete													pass	6fa51c093da6	2026-12-22 17:27
 434aa0	f_434aa0	0												pass	a05d6301b114	2026-12-22 17:27
@@ -828,7 +828,7 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 441ac0	sound_mgr_free	0												pass	a21f6827ccce	2026-12-22 17:27
 441cd0	sound_mgr_load_titles	94	clean	31	31			ea3fe2c220eb	2026-12-22 23:30	clean	99	b25643f9f7a9	2026-12-22 19:30	pass	b25643f9f7a9	2026-12-22 17:27
 441e10	sound_mgr_open_device	94	clean	31	31			5ac5ab387c63	2026-12-22 23:30	clean	99	68bfc38953d0	2026-12-22 19:30	pass	68bfc38953d0	2026-12-22 17:27
-442090	sound_mgr_fade_thread	93	never	0	31			328adf5c5ce3	2026-12-23 01:02	clean	98	328adf5c5ce3	2026-12-22 19:30	pass	328adf5c5ce3	2026-12-22 17:27
+442090	sound_mgr_fade_thread	93	never	0	31			328adf5c5ce3	2026-12-23 01:25	clean	98	328adf5c5ce3	2026-12-22 19:30	pass	328adf5c5ce3	2026-12-22 17:27
 442130	sound_mgr_count_playing	5	clean	1	1			53cdda334fa8	2026-12-22 17:26	clean	3	53cdda334fa8	2026-12-22 19:30	pass	53cdda334fa8	2026-12-22 17:27
 442180	sound_mgr_close_finished_music	94	clean	22	9			f96709b75e7a	2026-12-22 22:59	clean	99	f96709b75e7a	2026-12-22 19:30	pass	f96709b75e7a	2026-12-22 17:27
 442210	sub_442210													pass	71a116d753bc	2026-12-22 17:27
@@ -839,7 +839,7 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 4425d0	sound_mgr_stop_intro	63	clean	2	1			86cbbe22c896	2026-12-22 22:59	clean	66	86cbbe22c896	2026-12-22 19:30	pass	86cbbe22c896	2026-12-22 17:27
 442690	sound_mgr_poll_event_stream	63	clean	38	3			37b5cba7b9bc	2026-12-22 22:59	clean	66	37b5cba7b9bc	2026-12-22 19:30	pass	37b5cba7b9bc	2026-12-22 17:27
 4426c0	sound_mgr_play_music	94	clean	7	4			0dd4f44875be	2026-12-22 22:59	clean	99	02bb5735a8e0	2026-12-22 19:30	pass	02bb5735a8e0	2026-12-22 17:27
-4429d0	sound_mgr_start_fade	93	never	0	31			7e8b87780d51	2026-12-23 01:02	clean	98	7e8b87780d51	2026-12-22 19:30	pass	7e8b87780d51	2026-12-22 17:27
+4429d0	sound_mgr_start_fade	93	never	0	31			7e8b87780d51	2026-12-23 01:25	clean	98	7e8b87780d51	2026-12-22 19:30	pass	7e8b87780d51	2026-12-22 17:27
 442a10	sound_mgr_queue_music	74	clean	13	1			31357ce33d99	2026-12-22 22:59	clean	78	66f3745f5bdc	2026-12-22 19:30	pass	66f3745f5bdc	2026-12-22 17:27
 442c20	sound_mgr_get_music_left	93	clean	13	4			1eb5b6efcbcd	2026-12-22 22:59	clean	98	1eb5b6efcbcd	2026-12-22 19:30	pass	1eb5b6efcbcd	2026-12-22 17:27
 442c60	sound_mgr_get_title_length	74	clean	13	1			28aecb2daa53	2026-12-22 22:59	clean	78	bb8c2084f200	2026-12-22 19:30	pass	bb8c2084f200	2026-12-22 17:27
@@ -989,8 +989,8 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 45cc40	ui_options_dtor	0												pass	07d9bcf075ac	2026-12-22 17:27
 45cd80	ui_options_reset	0												pass	69bda7ae26c4	2026-12-22 17:27
 45ce70	ui_options_load	94	clean	1	31			5897e228644b	2026-12-22 23:37	clean	99	697d9770911a	2026-12-22 19:30	mismatch	697d9770911a	2026-12-22 17:27
-45df10	ui_options_apply_details	78	never	0	27			d4125ec4a0b5	2026-12-23 01:02	clean	81	5c79dca0b1a1	2026-12-22 19:30	pass	5c79dca0b1a1	2026-12-22 17:27
-45e3d0	ui_options_change_resolution	78	never	0	27			90b0146317da	2026-12-23 01:02	clean	81	e1b558a485c3	2026-12-22 19:30	unsupported	e1b558a485c3	2026-12-22 17:27
+45df10	ui_options_apply_details	78	never	0	27			d4125ec4a0b5	2026-12-23 01:25	clean	81	5c79dca0b1a1	2026-12-22 19:30	pass	5c79dca0b1a1	2026-12-22 17:27
+45e3d0	ui_options_change_resolution	78	never	0	27			90b0146317da	2026-12-23 01:25	clean	81	e1b558a485c3	2026-12-22 19:30	unsupported	e1b558a485c3	2026-12-22 17:27
 45e920	ui_options_draw	78	clean	39	3			16205b31f874	2026-12-22 22:59	clean	81	e85b0a0696c7	2026-12-22 19:30	pass	e85b0a0696c7	2026-12-22 17:27
 45f1d0	ui_options_on_frame	78	clean	38	3			d551e6fb60ee	2026-12-22 22:59	clean	81	a739ce8333e0	2026-12-22 19:30	pass	a739ce8333e0	2026-12-22 17:27
 460250	ui_options_restore	4	clean	1	1			1902cf53a33f	2026-12-22 23:07	clean	5	1902cf53a33f	2026-12-22 19:30	pass	1902cf53a33f	2026-12-22 17:27
@@ -1073,9 +1073,9 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 463170	app_main_exit_static	0												pass	3e15aea29785	2026-12-22 17:27
 463180	app_ctor	94	clean	4	4			b22281f193da	2026-12-22 22:59	clean	99	c4793ce81c4b	2026-12-22 19:30	pass	c4793ce81c4b	2026-12-22 17:27
 4631e0	app_ctor_2	0												pass	04500b9b564c	2026-12-22 17:27
-463240	app_init_instance	94	never	0	31			1a86301efabb	2026-12-23 01:02	clean	99	69d23e1973f7	2026-12-22 19:30	pass	69d23e1973f7	2026-12-22 17:27
+463240	app_init_instance	94	never	0	31			1a86301efabb	2026-12-23 01:25	clean	99	69d23e1973f7	2026-12-22 19:30	pass	69d23e1973f7	2026-12-22 17:27
 463c60	app_shutdown	0												pass	2adadbf820b8	2026-12-22 17:27
-463d20	app_run	94	never	0	31			60225745541e	2026-12-23 01:02	clean	99	ed8f92a65a9c	2026-12-22 19:30	pass	ed8f92a65a9c	2026-12-22 17:27
+463d20	app_run	94	never	0	31			60225745541e	2026-12-23 01:25	clean	99	ed8f92a65a9c	2026-12-22 19:30	pass	ed8f92a65a9c	2026-12-22 17:27
 464250	app_load_fonts	0												pass	f250c6386431	2026-12-22 17:27
 464340	sub_464340													pass	08eccf1a6e73	2026-12-22 17:27
 464360	static_init_app_main	94	clean	9	9			2364790283c4	2026-12-22 22:59	clean	99	2364790283c4	2026-12-22 19:30	pass	2364790283c4	2026-12-22 17:27
@@ -1087,12 +1087,12 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 464530	std_string_grow	94	clean	78	4			a9e559c3bcf9	2026-12-22 22:59	clean	99	01037f3d046d	2026-12-22 19:30	pass	01037f3d046d	2026-12-22 17:27
 464630	app_find_cd_file	94	clean	1	31			a7b962c17263	2026-12-22 23:37	clean	99	a7b962c17263	2026-12-22 19:30	pass	a7b962c17263	2026-12-22 17:27
 4646c0	f_4646c0	0												pass	ac21753fed37	2026-12-22 17:27
-4646d0	mfc_thread_class_ctor	94	never	0	31			ca0bb1633697	2026-12-23 01:02	clean	99	ca0bb1633697	2026-12-22 19:30	pass	ca0bb1633697	2026-12-22 17:27
-464700	app_main_init_static_2	94	never	0	31			d0afcb93ed94	2026-12-23 01:02	clean	99	d0afcb93ed94	2026-12-22 19:30	pass	d0afcb93ed94	2026-12-22 17:27
+4646d0	mfc_thread_class_ctor	94	never	0	31			ca0bb1633697	2026-12-23 01:25	clean	99	ca0bb1633697	2026-12-22 19:30	pass	ca0bb1633697	2026-12-22 17:27
+464700	app_main_init_static_2	94	never	0	31			d0afcb93ed94	2026-12-23 01:25	clean	99	d0afcb93ed94	2026-12-22 19:30	pass	d0afcb93ed94	2026-12-22 17:27
 464720	app_main_exit_static_2	0												pass	c58a5ed12f2d	2026-12-22 17:27
-464730	app_find_cd_drive	94	never	0	31			14dd745f21f9	2026-12-23 01:02	clean	99	6290c27b94f7	2026-12-22 19:30	pass	6290c27b94f7	2026-12-22 17:27
+464730	app_find_cd_drive	94	never	0	31			14dd745f21f9	2026-12-23 01:25	clean	99	6290c27b94f7	2026-12-22 19:30	pass	6290c27b94f7	2026-12-22 17:27
 464800	app_check_cd	94	clean	31	31			8e5cfb91fbc1	2026-12-22 23:30	clean	99	5dd657653c6a	2026-12-22 19:30	pass	5dd657653c6a	2026-12-22 17:27
-464980	app_thread_init_instance	94	never	0	31			480b03d87260	2026-12-23 01:02	clean	99	480b03d87260	2026-12-22 19:30	pass	480b03d87260	2026-12-22 17:27
+464980	app_thread_init_instance	94	never	0	31			480b03d87260	2026-12-23 01:25	clean	99	480b03d87260	2026-12-22 19:30	pass	480b03d87260	2026-12-22 17:27
 4649f0	app_fatal_error	0												pass	9044a452eeb8	2026-12-22 17:27
 464a60	f_464a60	0												pass	b43e62d2506e	2026-12-22 17:27
 464a80	f_464a80	0												pass	9ade4e97552c	2026-12-22 17:27
@@ -1141,7 +1141,7 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 469700	ui_event_window_flush_queue	4	clean	12	1			11e3b1501947	2026-12-22 23:30	clean	7	725defd5226a	2026-12-22 19:30	pass	725defd5226a	2026-12-22 17:27
 469af0	ui_event_window_start	63	clean	1	23			b6202128d1ef	2026-12-22 23:30	clean	66	2557c1a350e3	2026-12-22 19:30	mismatch	2557c1a350e3	2026-12-22 17:27
 46abf0	f_46abf0	0												pass	519c2b1ecfb6	2026-12-22 17:27
-46ac50	f_46ac50	63	never	0	23			46b9b00e7908	2026-12-23 01:02	clean	66	46b9b00e7908	2026-12-22 19:30	pass	46b9b00e7908	2026-12-22 17:27
+46ac50	f_46ac50	63	never	0	23			46b9b00e7908	2026-12-23 01:25	clean	66	46b9b00e7908	2026-12-22 19:30	pass	46b9b00e7908	2026-12-22 17:27
 46ad00	ui_event_window_tick	63	clean	13	1			b4d0fe2c9fc1	2026-12-22 22:59	clean	66	b4d0fe2c9fc1	2026-12-22 19:30	pass	b4d0fe2c9fc1	2026-12-22 17:27
 46aea0	ui_event_window_invalidate_area	0												pass	738a46fe708c	2026-12-22 17:27
 46af00	f_46af00	2	clean	1	1			14a7b9d121ca	2026-12-22 23:30	clean	3	14a7b9d121ca	2026-12-22 19:30	pass	14a7b9d121ca	2026-12-22 17:27
@@ -1492,12 +1492,12 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 496e80	ui_new_game_dtor	0												pass	231c78d6c2c1	2026-12-22 17:27
 497080	sub_497080													pass	2aea5877aaad	2026-12-22 17:27
 497130	ui_new_game_load	94	clean	1	31			76396e02a565	2026-12-22 23:37	clean	99	0ca0c15c1f62	2026-12-22 19:30	pass	0ca0c15c1f62	2026-12-22 17:27
-497ee0	ui_new_game_set_defaults	17	never	0	5			a5c1a2f14060	2026-12-23 01:02	clean	19	07c3c54a29ff	2026-12-22 19:30	pass	07c3c54a29ff	2026-12-22 17:27
+497ee0	ui_new_game_set_defaults	17	never	0	5			a5c1a2f14060	2026-12-23 01:25	clean	19	07c3c54a29ff	2026-12-22 19:30	pass	07c3c54a29ff	2026-12-22 17:27
 498060	ui_new_game_draw	17	clean	24	2			d87a788e94d0	2026-12-22 22:59	clean	19	65ced25fad5c	2026-12-22 19:30	pass	65ced25fad5c	2026-12-22 17:27
 498760	ui_new_game_on_frame	17	clean	24	2			d8f8a26bc23a	2026-12-22 22:59	clean	19	d24e502e8353	2026-12-22 19:30	mismatch	d24e502e8353	2026-12-22 17:27
 499a40	ui_new_game_on_key_down	0								clean	1	75f294d8b641	2026-12-22 19:30	pass	75f294d8b641	2026-12-22 17:27
 499af0	f_499af0	17	clean	2	6			e42ecb9794f3	2026-12-22 22:59	clean	19	e42ecb9794f3	2026-12-22 19:30	pass	e42ecb9794f3	2026-12-22 17:27
-499be0	ui_new_game_save_config	17	never	0	5			89309b27d338	2026-12-23 01:02	clean	19	66a02f3b74e8	2026-12-22 19:30	pass	66a02f3b74e8	2026-12-22 17:27
+499be0	ui_new_game_save_config	17	never	0	5			89309b27d338	2026-12-23 01:25	clean	19	66a02f3b74e8	2026-12-22 19:30	pass	66a02f3b74e8	2026-12-22 17:27
 499ed0	difficulty_get_text	1	clean	3	1			701bc3d39a51	2026-12-22 23:30	clean	2	701bc3d39a51	2026-12-22 19:30	pass	701bc3d39a51	2026-12-22 17:27
 49a0f0	mission_get_text	0												pass	0302aab25054	2026-12-22 17:27
 49a2d0	ui_new_game_update_texts	17	clean	2	2			03f2cf61aab2	2026-12-22 22:59	clean	19	03f2cf61aab2	2026-12-22 19:30	pass	03f2cf61aab2	2026-12-22 17:27
@@ -2021,8 +2021,8 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 4b6e40	ui_screen_clear_backbuffer	0												pass	b2728f56673a	2026-12-22 17:27
 4b6e80	ui_screen_tick	94	clean	73	4			da95ff8c7596	2026-12-22 22:59	clean	99	da95ff8c7596	2026-12-22 19:30	pass	da95ff8c7596	2026-12-22 17:27
 4b7020	ui_screen_post_tick	94	clean	67	4			b00a87bd4124	2026-12-22 22:59	clean	99	b00a87bd4124	2026-12-22 19:30	pass	b00a87bd4124	2026-12-22 17:27
-4b7090	ui_screen_run_modal	7	never	0	2			4f21648ca4b2	2026-12-23 01:02	clean	10	4f21648ca4b2	2026-12-22 19:30	pass	4f21648ca4b2	2026-12-22 17:27
-4b70c0	ui_screen_message_loop	94	never	0	31			0aa57fcee848	2026-12-23 01:02	clean	99	0aa57fcee848	2026-12-22 19:30	pass	0aa57fcee848	2026-12-22 17:27
+4b7090	ui_screen_run_modal	7	never	0	2			4f21648ca4b2	2026-12-23 01:25	clean	10	4f21648ca4b2	2026-12-22 19:30	pass	4f21648ca4b2	2026-12-22 17:27
+4b70c0	ui_screen_message_loop	94	never	0	31			0aa57fcee848	2026-12-23 01:25	clean	99	0aa57fcee848	2026-12-22 19:30	pass	0aa57fcee848	2026-12-22 17:27
 4b70d0	pump_messages	0												pass	184ef8f597ec	2026-12-22 17:27
 4b7130	ui_screen_index_of	2	clean	20	1			33df750f7de5	2026-12-22 23:07	clean	2	33df750f7de5	2026-12-22 19:30	pass	33df750f7de5	2026-12-22 17:27
 4b71a0	ui_screen_last_index_of	0												pass	4900ff3fb180	2026-12-22 17:27
@@ -2089,18 +2089,18 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 4b8ee0	ui_screen_list_begin_frame	0												pass	cc8c26094e3e	2026-12-22 17:27
 4b8fa0	sub_4B8FA0													pass	a1d3b18e8b2d	2026-12-22 17:27
 4b8fe0	sub_4B8FE0													pass	40d26a230e24	2026-12-22 17:27
-4b8ff0	end_of_frame	94	never	0	31			a0c94e9c6800	2026-12-23 01:02	clean	99	a0c94e9c6800	2026-12-22 19:30	pass	a0c94e9c6800	2026-12-22 17:27
-4b90e0	ui_screen_list_push	94	never	0	31			35454b664e44	2026-12-23 01:02	clean	99	35454b664e44	2026-12-22 19:30	pass	35454b664e44	2026-12-22 17:27
+4b8ff0	end_of_frame	94	never	0	31			a0c94e9c6800	2026-12-23 01:25	clean	99	a0c94e9c6800	2026-12-22 19:30	pass	a0c94e9c6800	2026-12-22 17:27
+4b90e0	ui_screen_list_push	94	never	0	31			35454b664e44	2026-12-23 01:25	clean	99	35454b664e44	2026-12-22 19:30	pass	35454b664e44	2026-12-22 17:27
 4b9150	ui_screen_list_remove	93	clean	38	4			7a5a48616952	2026-12-22 22:59	clean	98	7a5a48616952	2026-12-22 19:30	pass	7a5a48616952	2026-12-22 17:27
 4b9240	f_4b9240	0												pass	b048eee5d76b	2026-12-22 17:27
 4b92b0	sub_4B92B0													pass	946bd6c2853e	2026-12-22 17:27
 4b92c0	ui_screen_list_request_hover_update	94	clean	74	4			59934fa686b2	2026-12-22 22:59	clean	99	59934fa686b2	2026-12-22 19:30	pass	59934fa686b2	2026-12-22 17:27
-4b92e0	ui_screen_list_on_key_down	89								clean	94	57957405d986	2026-12-22 19:30	pass	57957405d986	2026-12-22 17:27
-4b9300	ui_screen_list_on_key_up	89								clean	94	3ece0ceb2f67	2026-12-22 19:30	pass	3ece0ceb2f67	2026-12-22 17:27
-4b9320	ui_screen_list_on_left_down	93								clean	98	575a0b541181	2026-12-22 19:30	pass	575a0b541181	2026-12-22 17:27
-4b9350	ui_screen_list_on_left_up	93								clean	98	309f11ab2a41	2026-12-22 19:30	pass	309f11ab2a41	2026-12-22 17:27
-4b9380	ui_screen_list_on_right_down	79								clean	82	ebf13e2505ac	2026-12-22 19:30	pass	ebf13e2505ac	2026-12-22 17:27
-4b93b0	ui_screen_list_on_right_up	79								clean	82	64a1d929372d	2026-12-22 19:30	pass	64a1d929372d	2026-12-22 17:27
+4b92e0	ui_screen_list_on_key_down	89	clean	97	10			57957405d986	2026-12-23 01:25	clean	94	57957405d986	2026-12-22 19:30	pass	57957405d986	2026-12-22 17:27
+4b9300	ui_screen_list_on_key_up	89	clean	97	10			3ece0ceb2f67	2026-12-23 01:25	clean	94	3ece0ceb2f67	2026-12-22 19:30	pass	3ece0ceb2f67	2026-12-22 17:27
+4b9320	ui_screen_list_on_left_down	93	clean	123	10			575a0b541181	2026-12-23 01:25	clean	98	575a0b541181	2026-12-22 19:30	pass	575a0b541181	2026-12-22 17:27
+4b9350	ui_screen_list_on_left_up	93	clean	116	10			309f11ab2a41	2026-12-23 01:25	clean	98	309f11ab2a41	2026-12-22 19:30	pass	309f11ab2a41	2026-12-22 17:27
+4b9380	ui_screen_list_on_right_down	79	clean	50	7			ebf13e2505ac	2026-12-23 01:25	clean	82	ebf13e2505ac	2026-12-22 19:30	pass	ebf13e2505ac	2026-12-22 17:27
+4b93b0	ui_screen_list_on_right_up	79	clean	50	7			64a1d929372d	2026-12-23 01:25	clean	82	64a1d929372d	2026-12-22 19:30	pass	64a1d929372d	2026-12-22 17:27
 4b93e0	ui_screen_list_on_mouse_move	93	clean	85	8			1d354d71df4e	2026-12-22 22:59	clean	98	1d354d71df4e	2026-12-22 19:30	pass	1d354d71df4e	2026-12-22 17:27
 4b9410	ui_screen_list_on_mouse_wheel	1								clean	1	d3c61c3fc7f4	2026-12-22 19:30	pass	d3c61c3fc7f4	2026-12-22 17:27
 4b9430	ui_screen_list_get_cursor_pos	69	clean	7	4			ea62cf9c8b4e	2026-12-22 22:59	clean	76	ea62cf9c8b4e	2026-12-22 19:30	pass	ea62cf9c8b4e	2026-12-22 17:27
@@ -2163,9 +2163,9 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 4babc0	ui_sgl_scrollbar_delete													pass	da17bf84d4d5	2026-12-22 17:27
 4babe0	ui_sgl_scrollbar_hit_part	0												pass	2721c39d1d78	2026-12-22 17:27
 4bacd0	ui_sgl_scrollbar_hit_part_xy	0												pass	24ec7da24ebd	2026-12-22 17:27
-4bad00	sgl_load	94	never	0	31			88a017fef68a	2026-12-23 01:02	clean	99	88a017fef68a	2026-12-22 19:30	pass	88a017fef68a	2026-12-22 17:27
+4bad00	sgl_load	94	never	0	31			88a017fef68a	2026-12-23 01:25	clean	99	88a017fef68a	2026-12-22 19:30	pass	88a017fef68a	2026-12-22 17:27
 4bade0	sgl_resolve_imports	0												pass	ec5adac23215	2026-12-22 17:27
-4bae80	sgl_unload	94	never	0	31			e0efcc2b5fbd	2026-12-23 01:02	clean	99	e0efcc2b5fbd	2026-12-22 19:30	pass	e0efcc2b5fbd	2026-12-22 17:27
+4bae80	sgl_unload	94	never	0	31			e0efcc2b5fbd	2026-12-23 01:25	clean	99	e0efcc2b5fbd	2026-12-22 19:30	pass	e0efcc2b5fbd	2026-12-22 17:27
 4baec0	sgl_draw_odin_mesh	0												pass	f9a0e3c44e89	2026-12-22 17:27
 4baed0	sgl_get_local_texture_list	0												pass	2f63449e7823	2026-12-22 17:27
 4baee0	sgl_free_odin_mesh	0												pass	64fe91c73fca	2026-12-22 17:27
@@ -2260,9 +2260,9 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 4bb540	sgl_get_texture	0												pass	3fce8a438d5c	2026-12-22 17:27
 4bb550	sgl_grab_screen	0												pass	42ac80e68dba	2026-12-22 17:27
 4bb560	sgl_save_texture	0												pass	4606237d8a0c	2026-12-22 17:27
-4bb570	sgl_init_hardware	94	never	0	31			bca9809ec2d3	2026-12-23 01:02	clean	99	bca9809ec2d3	2026-12-22 19:30	pass	bca9809ec2d3	2026-12-22 17:27
+4bb570	sgl_init_hardware	94	never	0	31			bca9809ec2d3	2026-12-23 01:25	clean	99	bca9809ec2d3	2026-12-22 19:30	pass	bca9809ec2d3	2026-12-22 17:27
 4bb580	sgl_init_hardware_vid	0												pass	3e76023e944a	2026-12-22 17:27
-4bb590	sgl_init_screen	94	never	0	31			6bd37e5a2873	2026-12-23 01:02	clean	99	6bd37e5a2873	2026-12-22 19:30	pass	6bd37e5a2873	2026-12-22 17:27
+4bb590	sgl_init_screen	94	never	0	31			6bd37e5a2873	2026-12-23 01:25	clean	99	6bd37e5a2873	2026-12-22 19:30	pass	6bd37e5a2873	2026-12-22 17:27
 4bb5a0	sgl_destroy_active_screen	0												pass	e1d878eaaaea	2026-12-22 17:27
 4bb5b0	sgl_init_sorttable	0												pass	789040e0d761	2026-12-22 17:27
 4bb5c0	sgl_load_memory_texture	94	clean	152	9			1619261a902d	2026-12-22 22:59	clean	99	1619261a902d	2026-12-22 19:30	pass	1619261a902d	2026-12-22 17:27
@@ -2376,11 +2376,11 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 4bbe40	show_last_error	0												pass	eac7a0a9b4f1	2026-12-22 17:27
 4bbef0	sub_4BBEF0													pass	4b81a6c4fd40	2026-12-22 17:27
 4bbf50	sub_4BBF50													pass	6d909c93b323	2026-12-22 17:27
-4bc010	sgl_load_settings	94	never	0	31			44600f882ecc	2026-12-23 01:02	clean	99	23761190a1e4	2026-12-22 19:30	pass	23761190a1e4	2026-12-22 17:27
-4bc680	sgl_boot_hardware	94	never	0	31			207fe1a13abf	2026-12-23 01:02	clean	99	207fe1a13abf	2026-12-22 19:30	pass	207fe1a13abf	2026-12-22 17:27
+4bc010	sgl_load_settings	94	never	0	31			44600f882ecc	2026-12-23 01:25	clean	99	23761190a1e4	2026-12-22 19:30	pass	23761190a1e4	2026-12-22 17:27
+4bc680	sgl_boot_hardware	94	never	0	31			207fe1a13abf	2026-12-23 01:25	clean	99	207fe1a13abf	2026-12-22 19:30	pass	207fe1a13abf	2026-12-22 17:27
 4bc770	sgl_shutdown_hardware	0												pass	d5e3837d4743	2026-12-22 17:27
 4bc7f0	sub_4BC7F0													pass	fca8a89f1367	2026-12-22 17:27
-4bc880	archive_open	94	never	0	31			380d557445d2	2026-12-23 01:02	clean	99	380d557445d2	2026-12-22 19:30	pass	380d557445d2	2026-12-22 17:27
+4bc880	archive_open	94	never	0	31			380d557445d2	2026-12-23 01:25	clean	99	380d557445d2	2026-12-22 19:30	pass	380d557445d2	2026-12-22 17:27
 4bc930	archive_close	0												pass	cf4bc1d41e08	2026-12-22 17:27
 4bc970	archive_get	94	clean	1	31			cf8168f9a673	2026-12-22 23:37	clean	99	cf8168f9a673	2026-12-22 19:30	pass	cf8168f9a673	2026-12-22 17:27
 4bc980	sub_4BC980													pass	ed93b8e3b2b8	2026-12-22 17:27
@@ -2395,7 +2395,7 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 4bcbe0	sub_4BCBE0													pass	b978903a2b37	2026-12-22 17:27
 4bcc20	load_scaled_zobject	0												pass	0f5c473d71dc	2026-12-22 17:27
 4bcc90	sub_4BCC90													pass	a21ae8434615	2026-12-22 17:27
-4bccc0	set_display_mode	94	never	0	31			1eece5cc03b1	2026-12-23 01:02	clean	99	1eece5cc03b1	2026-12-22 19:30	pass	1eece5cc03b1	2026-12-22 17:27
+4bccc0	set_display_mode	94	never	0	31			1eece5cc03b1	2026-12-23 01:25	clean	99	1eece5cc03b1	2026-12-22 19:30	pass	1eece5cc03b1	2026-12-22 17:27
 4bcf10	texture_to_blob	0												pass	534b3f48fd93	2026-12-22 17:27
 4bcff0	texture_from_blob	0												pass	65cba603e660	2026-12-22 17:27
 4bd040	texture_fill_from_blob	0												pass	27849da9876f	2026-12-22 17:27
@@ -2494,17 +2494,17 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 4c09a0	app_main_window_ctor_2	0												pass	c2054e8e3072	2026-12-22 17:27
 4c09b0	f_4c09b0	94	clean	115	9			3c39a8a19501	2026-12-22 22:59	clean	99	3c39a8a19501	2026-12-22 19:30	pass	3c39a8a19501	2026-12-22 17:27
 4c09c0	app_pump_messages	0												pass	6a11c2fc0b8d	2026-12-22 17:27
-4c0a20	app_main_window_create	94	never	0	31			2c64533e1c07	2026-12-23 01:02	clean	99	2c64533e1c07	2026-12-22 19:30	pass	2c64533e1c07	2026-12-22 17:27
+4c0a20	app_main_window_create	94	never	0	31			2c64533e1c07	2026-12-23 01:25	clean	99	2c64533e1c07	2026-12-22 19:30	pass	2c64533e1c07	2026-12-22 17:27
 4c0b50	sub_4C0B50													pass	b19daa66b3a5	2026-12-22 17:27
 4c0b80	sub_4C0B80									clean	2	b073d0746f4d	2026-12-22 19:30	pass	b073d0746f4d	2026-12-22 17:27
-4c0ba0	sub_4C0BA0									clean	94	5a1829cc2bdc	2026-12-22 19:30	pass	5a1829cc2bdc	2026-12-22 17:27
-4c0be0	sub_4C0BE0									clean	94	85a134b11fce	2026-12-22 19:30	pass	85a134b11fce	2026-12-22 17:27
-4c0c20	sub_4C0C20									clean	98	e5abc4cde682	2026-12-22 19:30	pass	e5abc4cde682	2026-12-22 17:27
-4c0c60	sub_4C0C60									clean	98	de3c626efe1e	2026-12-22 19:30	pass	de3c626efe1e	2026-12-22 17:27
-4c0ca0	sub_4C0CA0									clean	82	52463f15b3e5	2026-12-22 19:30	pass	52463f15b3e5	2026-12-22 17:27
-4c0ce0	sub_4C0CE0									clean	82	6ab0862a89c0	2026-12-22 19:30	pass	6ab0862a89c0	2026-12-22 17:27
+4c0ba0	sub_4C0BA0		never	0	10			5a1829cc2bdc	2026-12-23 01:25	clean	94	5a1829cc2bdc	2026-12-22 19:30	pass	5a1829cc2bdc	2026-12-22 17:27
+4c0be0	sub_4C0BE0		never	0	10			85a134b11fce	2026-12-23 01:25	clean	94	85a134b11fce	2026-12-22 19:30	pass	85a134b11fce	2026-12-22 17:27
+4c0c20	sub_4C0C20		never	0	10			e5abc4cde682	2026-12-23 01:25	clean	98	e5abc4cde682	2026-12-22 19:30	pass	e5abc4cde682	2026-12-22 17:27
+4c0c60	sub_4C0C60		never	0	10			de3c626efe1e	2026-12-23 01:25	clean	98	de3c626efe1e	2026-12-22 19:30	pass	de3c626efe1e	2026-12-22 17:27
+4c0ca0	sub_4C0CA0		never	0	7			52463f15b3e5	2026-12-23 01:25	clean	82	52463f15b3e5	2026-12-22 19:30	pass	52463f15b3e5	2026-12-22 17:27
+4c0ce0	sub_4C0CE0		never	0	7			6ab0862a89c0	2026-12-23 01:25	clean	82	6ab0862a89c0	2026-12-22 19:30	pass	6ab0862a89c0	2026-12-22 17:27
 4c0d20	f_4c0d20	0												pass	8309beac3232	2026-12-22 17:27
-4c0d30	app_main_window_on_mouse_move	93	never	0	31			563fe9edd030	2026-12-23 01:02	clean	98	563fe9edd030	2026-12-22 19:30	pass	563fe9edd030	2026-12-22 17:27
+4c0d30	app_main_window_on_mouse_move	93	never	0	31			563fe9edd030	2026-12-23 01:25	clean	98	563fe9edd030	2026-12-22 19:30	pass	563fe9edd030	2026-12-22 17:27
 4c0e00	f_4c0e00	94	clean	34	9			31e17ea9fe44	2026-12-22 22:59	clean	99	31e17ea9fe44	2026-12-22 19:30	pass	31e17ea9fe44	2026-12-22 17:27
 4c0e10	f_4c0e10	0												pass	01c1a24c78c4	2026-12-22 17:27
 4c0e20	f_4c0e20	0												pass	673398144061	2026-12-22 17:27
@@ -2516,7 +2516,7 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 4c0e80	sub_4C0E80													pass	e82576eed065	2026-12-22 17:27
 4c0ec0	sub_4C0EC0													pass	1a175300ea8f	2026-12-22 17:27
 4c0ed0	sub_4C0ED0													pass	4a8f7947ba18	2026-12-22 17:27
-4c0ee0	sub_4C0EE0									clean	99	dba8edd3f796	2026-12-22 19:30	pass	dba8edd3f796	2026-12-22 17:27
+4c0ee0	sub_4C0EE0		never	0	10			dba8edd3f796	2026-12-23 01:25	clean	99	dba8edd3f796	2026-12-22 19:30	pass	dba8edd3f796	2026-12-22 17:27
 4c0f20	sub_4C0F20													pass	01de20307844	2026-12-22 17:27
 4c0f50	key_to_char	75	clean	9	3			de0f359b42b0	2026-12-22 22:59	clean	78	de0f359b42b0	2026-12-22 19:30	pass	de0f359b42b0	2026-12-22 17:27
 4c0fa0	sub_4C0FA0									clean	1	013fdfd5b3a0	2026-12-22 19:30	pass	013fdfd5b3a0	2026-12-22 17:27
@@ -4181,7 +4181,7 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 544730	net_state_load_statistics	0												pass	86c10cd6b161	2026-12-22 17:27
 544810	net_queue_init_string	94	clean	9	9			059632bb0013	2026-12-22 22:59	clean	99	059632bb0013	2026-12-22 19:30	pass	059632bb0013	2026-12-22 17:27
 544830	campaign_desc_init	17	clean	2	2			b5e4c708d279	2026-12-22 22:59	clean	19	ac983116a897	2026-12-22 19:30	pass	ac983116a897	2026-12-22 17:27
-5448a0	campaign_desc_load	17	never	0	5			00dfb75bb1dc	2026-12-23 01:02	clean	19	9acef93d22f2	2026-12-22 19:30	pass	9acef93d22f2	2026-12-22 17:27
+5448a0	campaign_desc_load	17	never	0	5			00dfb75bb1dc	2026-12-23 01:25	clean	19	9acef93d22f2	2026-12-22 19:30	pass	9acef93d22f2	2026-12-22 17:27
 544b80	campaign_desc_save	0												pass	c1e1f895983b	2026-12-22 17:27
 544de0	campaign_desc_text	17	clean	77	6			4b708b05c514	2026-12-22 22:59	clean	19	4b708b05c514	2026-12-22 19:30	pass	4b708b05c514	2026-12-22 17:27
 544e00	campaign_desc_next	17	clean	2	2			05d1cf29ca32	2026-12-22 22:59	clean	19	05d1cf29ca32	2026-12-22 19:30	pass	05d1cf29ca32	2026-12-22 17:27
@@ -4208,7 +4208,7 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 5465b0	session_load_autosave_interval	93	clean	5	4			a31149182d4e	2026-12-22 22:59	clean	98	a31149182d4e	2026-12-22 19:30	pass	a31149182d4e	2026-12-22 17:27
 546620	session_pace_world	93	clean	70	4			4c9201c848d7	2026-12-22 22:59	clean	98	4c9201c848d7	2026-12-22 19:30	pass	4c9201c848d7	2026-12-22 17:27
 546870	session_drain_ops	93	clean	70	4			cca30397cc87	2026-12-22 22:59	clean	98	a79d6036ceb6	2026-12-22 19:30	pass	a79d6036ceb6	2026-12-22 17:27
-5472f0	save_game_write	77	never	0	26			f78780a4c3e8	2026-12-23 01:02	clean	80	0ee7211676ac	2026-12-22 19:30	pass	0ee7211676ac	2026-12-22 17:27
+5472f0	save_game_write	77	never	0	26			f78780a4c3e8	2026-12-23 01:25	clean	80	0ee7211676ac	2026-12-22 19:30	pass	0ee7211676ac	2026-12-22 17:27
 5476e0	save_game_load	78	clean	2	2			aff19a097cb4	2026-12-22 22:59	clean	83	37d3ca43eacf	2026-12-22 19:30	pass	37d3ca43eacf	2026-12-22 17:27
 547be0	save_game_read_header	78	clean	2	2			011a476b67fb	2026-12-22 22:59	clean	83	83f717048b53	2026-12-22 19:30	pass	83f717048b53	2026-12-22 17:27
 547f10	new_game_start	16	clean	2	2			b6738a82b51b	2026-12-22 22:59	clean	18	e36f74a2a88f	2026-12-22 19:30	pass	e36f74a2a88f	2026-12-22 17:27
@@ -4222,7 +4222,7 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 549130	session_submit_leave	5	clean	1	1			e8c6733d2fa4	2026-12-22 22:59	clean	7	e8c6733d2fa4	2026-12-22 19:30	pass	e8c6733d2fa4	2026-12-22 17:27
 549190	session_log_player_left	0												pass	0b5a543a335d	2026-12-22 17:27
 5492d0	order_queue_step	1	clean	1	1			56e4bcc83659	2026-12-22 23:30	clean	2	56e4bcc83659	2026-12-22 19:30	pass	56e4bcc83659	2026-12-22 17:27
-549940	campaign_desc_create	17	never	0	5			1f7b5d410f3a	2026-12-23 01:02	clean	19	efdb59225642	2026-12-22 19:30	pass	efdb59225642	2026-12-22 17:27
+549940	campaign_desc_create	17	never	0	5			1f7b5d410f3a	2026-12-23 01:25	clean	19	efdb59225642	2026-12-22 19:30	pass	efdb59225642	2026-12-22 17:27
 5499f0	save_last_won	1	never	0	1			7f4f092911a6	2026-12-22 23:53	clean	1	baac262e513a	2026-12-22 19:30	pass	baac262e513a	2026-12-22 17:27
 549ba0	session_set_autosave_interval	94	clean	1	31			7a07777e0bad	2026-12-22 23:37	clean	99	7a07777e0bad	2026-12-22 19:30	pass	7a07777e0bad	2026-12-22 17:27
 549c00	jpt_549BA9													unsupported	42eedc032056	2026-12-22 09:43
@@ -5331,7 +5331,7 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 575930	creature_battering_ram_delete_at_1c													pass	9ccb2c6e1382	2026-12-22 17:27
 575940	creature_battering_ram_delete_at_20													pass	c231c1fed897	2026-12-22 17:27
 575950	creature_rain_ctor	10	clean	12	1			23993914f935	2026-12-22 23:07	clean	13	23993914f935	2026-12-22 19:30	pass	23993914f935	2026-12-22 17:27
-575980	creature_rain_dtor	9								clean	12	37f6632b5efc	2026-12-22 19:30	pass	37f6632b5efc	2026-12-22 17:27
+575980	creature_rain_dtor	9	clean	12	1			37f6632b5efc	2026-12-23 01:25	clean	12	37f6632b5efc	2026-12-22 19:30	pass	37f6632b5efc	2026-12-22 17:27
 5759a0	f_5759a0	0												pass	fbb5935aaede	2026-12-22 17:27
 5759b0	creature_rain_draw	10	clean	23	1			1e061642810c	2026-12-22 14:01	clean	13	1e061642810c	2026-12-22 19:30	pass	1e061642810c	2026-12-22 17:27
 575a80	creature_rain_spawn	10	clean	14	1			ebe46b792219	2026-12-22 23:07	clean	13	ebe46b792219	2026-12-22 19:30	pass	ebe46b792219	2026-12-22 17:27
@@ -5347,7 +5347,7 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 575f20	creature_rain_load	0												pass	af238afdeb1d	2026-12-22 17:27
 575f30	creature_rain_load_class_data	0												pass	39db8be8409e	2026-12-22 17:27
 575f40	f_575f40	88	clean	75	8			4916f80ee75e	2026-12-22 22:59	clean	93	4916f80ee75e	2026-12-22 19:30	pass	4916f80ee75e	2026-12-22 17:27
-575f50	creature_rain_delete									clean	12	0e0bc90fb697	2026-12-22 19:30	pass	0e0bc90fb697	2026-12-22 17:27
+575f50	creature_rain_delete		clean	12	1			0e0bc90fb697	2026-12-23 01:25	clean	12	0e0bc90fb697	2026-12-22 19:30	pass	0e0bc90fb697	2026-12-22 17:27
 575f70	creature_rain_delete_at_8													pass	f78095b22fda	2026-12-22 17:27
 575f80	creature_rain_delete_at_1c													pass	70994c50460b	2026-12-22 17:27
 575f90	creature_snowflake_templates_init	94	clean	9	9			d97c1a31ca14	2026-12-22 22:59	clean	99	d97c1a31ca14	2026-12-22 19:30	pass	d97c1a31ca14	2026-12-22 17:27
@@ -5805,7 +5805,7 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 585640	frame_set_array_append	93	clean	4	4			c1dc874856bc	2026-12-22 22:59	clean	98	494802b938e8	2026-12-22 19:30	pass	494802b938e8	2026-12-22 17:27
 585710	frame_set_array_free	5	clean	12	1			cabe5e63b10a	2026-12-22 23:07	clean	7	cabe5e63b10a	2026-12-22 19:30	pass	cabe5e63b10a	2026-12-22 17:27
 585770	frame_set_invalidate_in_sprite	93	clean	138	8			b1643e0a1a77	2026-12-22 22:59	clean	98	b1643e0a1a77	2026-12-22 19:30	pass	b1643e0a1a77	2026-12-22 17:27
-585800	f_585800									clean	5	af3486f253ce	2026-12-22 19:30			
+585800	f_585800		clean	13	1			af3486f253ce	2026-12-23 01:25	clean	5	af3486f253ce	2026-12-22 19:30			
 585858	sub_585858													unsupported	ddc32fb64e62	2026-12-22 09:43
 585900	sprite_overlays_step	93	clean	320	14			70fbc8c7708d	2026-12-23 01:14	clean	98	70fbc8c7708d	2026-12-22 19:30	pass	70fbc8c7708d	2026-12-22 17:27
 585970	sprite_overlays_draw	93	clean	98	4			98cc1823043e	2026-12-22 22:59	clean	98	98cc1823043e	2026-12-22 19:30	pass	98cc1823043e	2026-12-22 17:27
@@ -5866,7 +5866,7 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 587400	town_view_dtor	5	clean	2	2			fa603deae538	2026-12-23 01:02	clean	7	606a27824c82	2026-12-22 19:30	pass	606a27824c82	2026-12-22 17:27
 587530	town_view_reset	93	clean	3	4			9362ed580c4c	2026-12-22 22:59	clean	98	3b0261bbd2c9	2026-12-22 19:30	pass	3b0261bbd2c9	2026-12-22 17:27
 587aa0	town_view_on_mouse	93	clean	34	4			8548f901fe31	2026-12-22 22:59	clean	98	8548f901fe31	2026-12-22 19:30	pass	8548f901fe31	2026-12-22 17:27
-587ed0	town_view_load	93	never	0	31			db2e7c1afac3	2026-12-23 01:02	clean	98	261790b6db74	2026-12-22 19:30	pass	261790b6db74	2026-12-22 17:27
+587ed0	town_view_load	93	never	0	31			db2e7c1afac3	2026-12-23 01:25	clean	98	261790b6db74	2026-12-22 19:30	pass	261790b6db74	2026-12-22 17:27
 588850	town_view_draw_at_origin	0												pass	b36ccae3316f	2026-12-22 17:27
 588880	town_view_draw	93	clean	68	4			848bec0499b4	2026-12-22 22:59	clean	98	2e42dbac5cff	2026-12-22 19:30	pass	2e42dbac5cff	2026-12-22 17:27
 588ff0	town_view_add_clip	93	clean	145	8			77d73981013d	2026-12-22 22:59	clean	98	77d73981013d	2026-12-22 19:30	pass	77d73981013d	2026-12-22 17:27
@@ -5874,7 +5874,7 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 589130	town_view_close_popups	93	clean	16	4			5c1235f8e6be	2026-12-22 22:59	clean	98	5c1235f8e6be	2026-12-22 19:30	pass	5c1235f8e6be	2026-12-22 17:27
 5891c0	town_view_set_build_progress	74	clean	1	2			a84f0917456e	2026-12-22 22:59	clean	78	a84f0917456e	2026-12-22 19:30	pass	a84f0917456e	2026-12-22 17:27
 5892d0	town_view_layout_buttons	0												pass	290653f2619f	2026-12-22 17:27
-589360	town_view_load_tiles	93	never	0	31			5be33505c68b	2026-12-23 01:02	clean	98	c72aafc6d0f4	2026-12-22 19:30	pass	c72aafc6d0f4	2026-12-22 17:27
+589360	town_view_load_tiles	93	never	0	31			5be33505c68b	2026-12-23 01:25	clean	98	c72aafc6d0f4	2026-12-22 19:30	pass	c72aafc6d0f4	2026-12-22 17:27
 589de0	town_view_alloc_map	5	clean	1	1			0aa4c5255c10	2026-12-22 23:07	clean	1	0aa4c5255c10	2026-12-22 19:30	pass	0aa4c5255c10	2026-12-22 17:27
 589ed0	town_view_enter_battle	5	clean	1	1			836f4ffd0788	2026-12-22 23:07	clean	1	836f4ffd0788	2026-12-22 19:30	pass	836f4ffd0788	2026-12-22 17:27
 58a240	town_view_select_own_ships	6	clean	1	1			e6b35216bcd5	2026-12-22 23:07	clean	1	e6b35216bcd5	2026-12-22 19:30	pass	e6b35216bcd5	2026-12-22 17:27
@@ -5919,8 +5919,8 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 58f440	color_get_blend	30	clean	16	4			a63f30e2e369	2026-12-22 23:07	clean	34	a63f30e2e369	2026-12-22 19:30	pass	a63f30e2e369	2026-12-22 17:27
 58f4e0	town_view_update_weather	93	clean	68	4			00c9f599ed45	2026-12-22 22:59	clean	98	a82020379fd5	2026-12-22 19:30	mismatch	a82020379fd5	2026-12-22 17:27
 58fdf0	town_view_draw_ground_buffered	0												pass	fe2d8caa9eda	2026-12-22 17:27
-58fea0	town_view_draw_ground	18								clean	20	6ebb366718d4	2026-12-22 19:30	pass	6ebb366718d4	2026-12-22 17:27
-58ff40	f_58ff40									clean	98	1d734125deae	2026-12-22 19:30			
+58fea0	town_view_draw_ground	18	clean	47	3			6ebb366718d4	2026-12-23 01:25	clean	20	6ebb366718d4	2026-12-22 19:30	pass	6ebb366718d4	2026-12-22 17:27
+58ff40	f_58ff40		clean	180	10			1d734125deae	2026-12-23 01:25	clean	98	1d734125deae	2026-12-22 19:30			
 5905d0	sub_5905D0													pass	f12c2ac2afc3	2026-12-22 17:27
 590600	town_view_on_key_down	48	clean	5	2			48949711f7bb	2026-12-22 22:59	clean	50	48949711f7bb	2026-12-22 19:30	pass	48949711f7bb	2026-12-22 17:27
 590610	town_view_spawn_creature	93	clean	20	4			d2c2068ea69d	2026-12-22 22:59	clean	98	d2c2068ea69d	2026-12-22 19:30	pass	d2c2068ea69d	2026-12-22 17:27
@@ -6095,7 +6095,7 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 59fdb0	ui_menu_bath_reset	9	clean	1	1			68cd6e5267c2	2026-12-22 22:59	clean	10	68cd6e5267c2	2026-12-22 19:30	pass	68cd6e5267c2	2026-12-22 17:27
 59fdc0	ui_menu_bath_draw	93	clean	254	14			70b3c9315f74	2026-12-23 01:14	clean	98	70b3c9315f74	2026-12-22 19:30	pass	70b3c9315f74	2026-12-22 17:27
 59ff30	ui_menu_bath_load	93	clean	5	4			8e8beaec7b5a	2026-12-22 22:59	clean	98	449204d3eee5	2026-12-22 19:30	pass	449204d3eee5	2026-12-22 17:27
-59fff0	ui_menu_bath_render_slide_image									clean	10	a9cc6107b9a4	2026-12-22 19:30			
+59fff0	ui_menu_bath_render_slide_image		clean	9	1			2cf3b229f4f0	2026-12-23 01:25	clean	10	a9cc6107b9a4	2026-12-22 19:30			
 5a003b	f_5a003b	0														
 5a0090	sub_5A0090													unsupported	fdc2d845a27e	2026-12-22 09:43
 5a0140	ui_menu_bath_place_buttons	9	clean	1	1			0b74997d8a4a	2026-12-22 22:59	clean	10	c1da058bf791	2026-12-22 19:30	pass	c1da058bf791	2026-12-22 17:27
@@ -7461,7 +7461,7 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 63dd10	f_63dd10	0														
 63dd59	f_63dd59	0														
 63e028	f_63e028	93								clean	3	b9efbde4345b	2026-12-22 17:51			
-63e093	f_63e093	93	never	0	31			ae247df03bf7	2026-12-23 01:02	clean	98	c72c116e7c5d	2026-12-22 19:30			
+63e093	f_63e093	93	never	0	31			ae247df03bf7	2026-12-23 01:25	clean	98	c72c116e7c5d	2026-12-22 19:30			
 63e12f	f_63e12f	93								clean	3	c7699497f078	2026-12-22 17:51			
 63e161	f_63e161	94								clean	4	8f3059e510fd	2026-12-22 17:51			
 63e18c	f_63e18c	94								clean	4	d15870644dcd	2026-12-22 17:51			
@@ -8709,22 +8709,22 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 50019f0	sgl__f_50019f0		clean	91	4			1797ee75f56a	2026-12-22 22:59	clean	99	1797ee75f56a	2026-12-22 19:30			
 5001a90	sgl__f_5001a90		clean	116	4			445a22dbb324	2026-12-22 22:59	clean	99	445a22dbb324	2026-12-22 19:30			
 5001dd0	sgl__f_5001dd0		clean	104	4			5b2fc1815981	2026-12-22 22:59	clean	99	5b2fc1815981	2026-12-22 19:30			
-5002530	sgl__f_5002530									clean	99	07d3a6cad460	2026-12-22 19:30			
-5002550	sgl__f_5002550									clean	99	69670c944a7b	2026-12-22 19:30			
+5002530	sgl__f_5002530		clean	10	10			07d3a6cad460	2026-12-23 01:25	clean	99	07d3a6cad460	2026-12-22 19:30			
+5002550	sgl__f_5002550		clean	10	10			69670c944a7b	2026-12-23 01:25	clean	99	69670c944a7b	2026-12-22 19:30			
 5002560	sgl__f_5002560		clean	8	4			0cba98b87e13	2026-12-22 22:59	clean	99	0cba98b87e13	2026-12-22 19:30			
 5002710	sgl__f_5002710		clean	43	4			51029ab8d7b3	2026-12-22 22:59	clean	99	51029ab8d7b3	2026-12-22 19:30			
 5002960	sgl__f_5002960		clean	18	18			0f6910320e11	2026-12-22 23:07	clean	99	0f6910320e11	2026-12-22 19:30			
 5002a40	sgl__f_5002a40		clean	12	4			341e61ed6087	2026-12-22 22:59	clean	99	341e61ed6087	2026-12-22 19:30			
 5002c40	sgl__f_5002c40		clean	14	4			c8b33d2c1395	2026-12-22 22:59	clean	99	c8b33d2c1395	2026-12-22 19:30			
-5002cd0	sgl__f_5002cd0		never	0	31			9c7d8016923d	2026-12-23 01:02	clean	99	9c7d8016923d	2026-12-22 19:30			
-5002cf0	sgl__f_5002cf0		never	0	31			c49d125ffd39	2026-12-23 01:02	clean	99	c49d125ffd39	2026-12-22 19:30			
-5002d00	sgl__f_5002d00		never	0	31			b407fc76aed1	2026-12-23 01:02	clean	99	b407fc76aed1	2026-12-22 19:30			
-5002d20	sgl__f_5002d20		never	0	31			8b21e2462bc4	2026-12-23 01:02	clean	99	8b21e2462bc4	2026-12-22 19:30			
+5002cd0	sgl__f_5002cd0		never	0	31			9c7d8016923d	2026-12-23 01:25	clean	99	9c7d8016923d	2026-12-22 19:30			
+5002cf0	sgl__f_5002cf0		never	0	31			c49d125ffd39	2026-12-23 01:25	clean	99	c49d125ffd39	2026-12-22 19:30			
+5002d00	sgl__f_5002d00		never	0	31			b407fc76aed1	2026-12-23 01:25	clean	99	b407fc76aed1	2026-12-22 19:30			
+5002d20	sgl__f_5002d20		never	0	31			8b21e2462bc4	2026-12-23 01:25	clean	99	8b21e2462bc4	2026-12-22 19:30			
 5002d30	sgl__sgl_CleanUp		clean	4	4			da5c6dced963	2026-12-22 22:59	clean	99	da5c6dced963	2026-12-22 19:30			
 5002d40	sgl__sgl_ShotDown		clean	4	4			1b47eb934b5e	2026-12-22 22:59	clean	99	1b47eb934b5e	2026-12-22 19:30			
 5002d80	sgl__sgl_SetArchive		clean	81	4			6308ef4d4bed	2026-12-22 22:59	clean	99	6308ef4d4bed	2026-12-22 19:30			
 5002e40	sgl__f_5002e40		clean	4	4			1f016f2b1d9c	2026-12-22 22:59	clean	99	1f016f2b1d9c	2026-12-22 19:30			
-5002eb0	sgl__f_5002eb0		never	0	31			63d2f7f3bb95	2026-12-23 01:02	clean	99	63d2f7f3bb95	2026-12-22 19:30			
+5002eb0	sgl__f_5002eb0		never	0	31			63d2f7f3bb95	2026-12-23 01:25	clean	99	63d2f7f3bb95	2026-12-22 19:30			
 5002f40	sgl__Callback		clean	62	31			443a536ba433	2026-12-22 23:30	clean	99	443a536ba433	2026-12-22 19:30			
 5003070	sgl__f_5003070		clean	496	31			ee02fe1ec3dd	2026-12-22 23:30	clean	99	ee02fe1ec3dd	2026-12-22 19:30			
 5003280	sgl__f_5003280		clean	14	4			5c3d5b660d09	2026-12-22 22:59	clean	99	5c3d5b660d09	2026-12-22 19:30			
@@ -8837,10 +8837,10 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 5012660	sgl__f_5012660		clean	75	4			b6892a100cb4	2026-12-22 22:59	clean	99	b6892a100cb4	2026-12-22 19:30			
 5012670	sgl__f_5012670		clean	77	4			94862b2620bd	2026-12-22 22:59	clean	99	94862b2620bd	2026-12-22 19:30			
 5012680	sgl__f_5012680		clean	77	4			f96d0ef44fbc	2026-12-22 22:59	clean	99	f96d0ef44fbc	2026-12-22 19:30			
-50126e0	sgl__f_50126e0									clean	98	5cb704514c1d	2026-12-22 19:30			
+50126e0	sgl__f_50126e0		clean	143	10			5cb704514c1d	2026-12-23 01:25	clean	98	5cb704514c1d	2026-12-22 19:30			
 50129f0	sgl__f_50129f0		clean	87	4			e9e840eb23ad	2026-12-22 22:59	clean	99	e9e840eb23ad	2026-12-22 19:30			
 5012a10	sgl__nullsub_36		clean	77	4			11b1baa59e4d	2026-12-22 22:59	clean	99	11b1baa59e4d	2026-12-22 19:30			
-5012aa0	sgl__f_5012aa0									clean	98	387dc6b95615	2026-12-22 19:30			
+5012aa0	sgl__f_5012aa0		clean	143	10			387dc6b95615	2026-12-23 01:25	clean	98	387dc6b95615	2026-12-22 19:30			
 5012e60	sgl__f_5012e60		clean	75	4			2d41a6c65602	2026-12-22 22:59	clean	99	2d41a6c65602	2026-12-22 19:30			
 5012ee0	sgl__f_5012ee0		clean	12	4			a25868c80461	2026-12-22 22:59	clean	99	a25868c80461	2026-12-22 19:30			
 5012ff0	sgl__f_5012ff0		clean	18	18			ca47520b242f	2026-12-22 23:07	clean	99	ca47520b242f	2026-12-22 19:30			
@@ -8865,7 +8865,7 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 50152c0	sgl__f_50152c0		clean	53	4			b320ca01c1e7	2026-12-22 22:59	clean	98	b320ca01c1e7	2026-12-22 19:30			
 5015330	sgl__f_5015330		clean	83	4			ebe24ad8bd6f	2026-12-22 22:59	clean	98	ebe24ad8bd6f	2026-12-22 19:30			
 5015440	sgl__f_5015440		clean	71	4			1561247a3a0a	2026-12-22 22:59	clean	99	1561247a3a0a	2026-12-22 19:30			
-50158d0	sgl__f_50158d0									clean	98	b848f8d99f96	2026-12-22 19:30			
+50158d0	sgl__f_50158d0		clean	143	10			b848f8d99f96	2026-12-23 01:25	clean	98	b848f8d99f96	2026-12-22 19:30			
 50159b0	sgl__f_50159b0		clean	8	4			9b4fd13cbbf9	2026-12-22 22:59	clean	99	7d48b87572db	2026-12-22 19:30			
 5015aa0	sgl__f_5015aa0		clean	4	4			7c2db26f4049	2026-12-22 22:59	clean	99	7c2db26f4049	2026-12-22 19:30			
 5015d80	sgl__f_5015d80		clean	93	31			e39d640e4775	2026-12-22 23:30	clean	99	f4cbcf82cc27	2026-12-22 19:30			
@@ -8882,21 +8882,21 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 5016470	sgl__nullsub_64		clean	1	1			e52eccb0f6df	2026-12-22 22:59	clean	6	e52eccb0f6df	2026-12-22 19:30			
 50165a0	sgl__lib_50165a0		clean	4	4			ea2a905469a5	2026-12-22 22:59	clean	99	ea2a905469a5	2026-12-22 19:30			
 50165c0	sgl__f_50165c0		clean	36	18			c69827429ee4	2026-12-22 23:07	clean	99	c69827429ee4	2026-12-22 19:30			
-50165e0	sgl__f_50165e0									clean	99	f5a410bbc140	2026-12-22 19:30			
+50165e0	sgl__f_50165e0		clean	10	10			f5a410bbc140	2026-12-23 01:25	clean	99	f5a410bbc140	2026-12-22 19:30			
 50165f0	sgl__f_50165f0		clean	82	4			a8a72c92b60b	2026-12-22 22:59	clean	99	a8a72c92b60b	2026-12-22 19:30			
 5016600	sgl__nullsub_83		clean	82	4			47650fbabd92	2026-12-22 22:59	clean	99	47650fbabd92	2026-12-22 19:30			
-5016610	sgl__f_5016610									clean	99	6a020d44f42e	2026-12-22 19:30			
+5016610	sgl__f_5016610		clean	10	10			6a020d44f42e	2026-12-23 01:25	clean	99	6a020d44f42e	2026-12-22 19:30			
 5016630	sgl__f_5016630		clean	36	18			fa7764aa6fda	2026-12-22 23:07	clean	99	fa7764aa6fda	2026-12-22 19:30			
-5016650	sgl__f_5016650									clean	99	f2d189851ff3	2026-12-22 19:30			
+5016650	sgl__f_5016650		clean	10	10			f2d189851ff3	2026-12-23 01:25	clean	99	f2d189851ff3	2026-12-22 19:30			
 5016670	sgl__nullsub_84		clean	4	4			9da357c76b50	2026-12-22 22:59	clean	99	9da357c76b50	2026-12-22 19:30			
-5016770	sgl__f_5016770									clean	99	5324aa35f042	2026-12-22 19:30			
+5016770	sgl__f_5016770		clean	10	10			5324aa35f042	2026-12-23 01:25	clean	99	5324aa35f042	2026-12-22 19:30			
 5016790	sgl__f_5016790		clean	8	4			cbdd1f9cacec	2026-12-22 22:59	clean	99	cbdd1f9cacec	2026-12-22 19:30			
-50167b0	sgl__f_50167b0									clean	99	213cb5348b9a	2026-12-22 19:30			
+50167b0	sgl__f_50167b0		clean	10	10			213cb5348b9a	2026-12-23 01:25	clean	99	213cb5348b9a	2026-12-22 19:30			
 50167c0	sgl__f_50167c0		clean	8	4			2c942129d8b0	2026-12-22 22:59	clean	99	6ebf64e8b98b	2026-12-22 19:30			
 5016860	sgl__f_5016860		clean	8	4			bd4a3031494a	2026-12-22 22:59	clean	99	bd4a3031494a	2026-12-22 19:30			
 50168b0	sgl__f_50168b0		clean	4	4			543b72c97ec0	2026-12-22 22:59	clean	99	543b72c97ec0	2026-12-22 19:30			
 50168f0	sgl__f_50168f0		clean	32	4			2c7e3e94173b	2026-12-22 22:59	clean	99	2c7e3e94173b	2026-12-22 19:30			
-5016930	sgl__f_5016930									clean	99	05288a6ca7d0	2026-12-22 19:30			
+5016930	sgl__f_5016930		clean	10	10			05288a6ca7d0	2026-12-23 01:25	clean	99	05288a6ca7d0	2026-12-22 19:30			
 5017a10	sgl__f_5017a10		clean	62	31			a1521fec6838	2026-12-22 23:30	clean	99	a1521fec6838	2026-12-22 19:30			
 5017a30	sgl__f_5017a30		clean	31	31			fe18bc467176	2026-12-22 23:30	clean	99	fe18bc467176	2026-12-22 19:30			
 5017a40	sgl__f_5017a40		clean	62	31			d468c9cad738	2026-12-22 23:30	clean	99	d6a1c75ef4a5	2026-12-22 19:30			
@@ -8946,19 +8946,19 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 5019b40	sgl__f_5019b40		clean	8	4			11fccef0979f	2026-12-22 22:59	clean	99	11fccef0979f	2026-12-22 19:30			
 5019b60	sgl__f_5019b60		clean	4	4			7ec073fb6e2f	2026-12-22 22:59	clean	99	7ec073fb6e2f	2026-12-22 19:30			
 5019bb0	sgl__f_5019bb0		clean	4	4			f4de244a7ed7	2026-12-22 22:59	clean	99	f4de244a7ed7	2026-12-22 19:30			
-5019d50	sgl__sgl_InitHardware		never	0	31			b8f48da0447a	2026-12-23 01:02	clean	99	b8f48da0447a	2026-12-22 19:30			
-5019df0	sgl__sgl_InitScreen		never	0	31			f7e31120baef	2026-12-23 01:02	clean	99	f7e31120baef	2026-12-22 19:30			
+5019d50	sgl__sgl_InitHardware		never	0	31			b8f48da0447a	2026-12-23 01:25	clean	99	b8f48da0447a	2026-12-22 19:30			
+5019df0	sgl__sgl_InitScreen		never	0	31			f7e31120baef	2026-12-23 01:25	clean	99	f7e31120baef	2026-12-22 19:30			
 5019f30	sgl__sgl_DestroyActiveScreen		clean	8	4			825041173b15	2026-12-22 22:59	clean	99	825041173b15	2026-12-22 19:30			
 5019f90	sgl__sgl_SwitchScreenMode		clean	5	4			f72108d8d50f	2026-12-22 22:59	clean	98	f72108d8d50f	2026-12-22 19:30			
 501a1a0	sgl__unknown_libname_12		clean	62	31			f7203f98ff17	2026-12-22 23:30	clean	99	f7203f98ff17	2026-12-22 19:30			
 501a1b0	sgl__sgl_SwapBuffer		clean	73	4			7f1a5423159b	2026-12-22 22:59	clean	99	7f1a5423159b	2026-12-22 19:30			
 501bf30	sgl__f_501bf30		clean	8	4			787ab052d2a3	2026-12-22 22:59	clean	99	787ab052d2a3	2026-12-22 19:30			
-501bf50	sgl__f_501bf50									clean	99	fc18a81ee76a	2026-12-22 19:30			
+501bf50	sgl__f_501bf50		clean	10	10			fc18a81ee76a	2026-12-23 01:25	clean	99	fc18a81ee76a	2026-12-22 19:30			
 501bf60	sgl__f_501bf60		clean	31	4			5a11427df1f7	2026-12-22 22:59	clean	99	5a11427df1f7	2026-12-22 19:30			
 501bfb0	sgl__f_501bfb0		clean	81	4			6dc1d0e78bdb	2026-12-22 22:59	clean	99	6dc1d0e78bdb	2026-12-22 19:30			
 501c0e0	sgl__f_501c0e0		clean	81	4			1e554b4c5d80	2026-12-22 22:59	clean	99	1e554b4c5d80	2026-12-22 19:30			
 501c120	sgl__f_501c120		clean	2	2			cbff03b212c4	2026-12-22 22:59	clean	77	cbff03b212c4	2026-12-22 19:30			
-501c130	sgl__f_501c130									clean	99	016eaee1b31d	2026-12-22 19:30			
+501c130	sgl__f_501c130		clean	10	10			016eaee1b31d	2026-12-23 01:25	clean	99	016eaee1b31d	2026-12-22 19:30			
 501c150	sgl__f_501c150		clean	2	31			d94a82bb6b79	2026-12-22 23:41	clean	99	d94a82bb6b79	2026-12-22 19:30			
 501c1a0	sgl__f_501c1a0		clean	64	4			7ba3da564d19	2026-12-22 22:59	clean	99	7ba3da564d19	2026-12-22 19:30			
 501c1b0	sgl__f_501c1b0		clean	64	4			71c153f065bd	2026-12-22 22:59	clean	99	71c153f065bd	2026-12-22 19:30			
@@ -8999,9 +8999,9 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 501dc70	sgl__f_501dc70		clean	36	18			cfc68e388b97	2026-12-22 23:07	clean	99	cfc68e388b97	2026-12-22 19:30			
 501dd00	sgl__f_501dd00		clean	18	18			1b561106abb4	2026-12-22 23:07	clean	99	1b561106abb4	2026-12-22 19:30			
 501de20	sgl__f_501de20		clean	11	4			8ef84afb6e13	2026-12-22 22:59	clean	98	8ef84afb6e13	2026-12-22 19:30			
-501de50	sgl__f_501de50									clean	98	dc91582afc9e	2026-12-22 19:30			
+501de50	sgl__f_501de50		clean	66	10			dc91582afc9e	2026-12-23 01:25	clean	98	dc91582afc9e	2026-12-22 19:30			
 501de60	sgl__f_501de60		clean	75	4			9d389e85895f	2026-12-22 22:59	clean	99	c091b5c88916	2026-12-22 19:30			
-501df00	sgl__f_501df00									clean	98	084a9c5987fc	2026-12-22 19:30			
+501df00	sgl__f_501df00		clean	93	10			084a9c5987fc	2026-12-23 01:25	clean	98	084a9c5987fc	2026-12-22 19:30			
 501df20	sgl__f_501df20		clean	124	31			7ecc5c22969a	2026-12-22 23:30	clean	99	7ecc5c22969a	2026-12-22 19:30			
 501df50	sgl__f_501df50		clean	73	4			67b5e9a17d55	2026-12-22 22:59	clean	99	67b5e9a17d55	2026-12-22 19:30			
 501df70	sgl__f_501df70		clean	73	4			3cac1d2ef343	2026-12-22 22:59	clean	99	3cac1d2ef343	2026-12-22 19:30			
@@ -9033,9 +9033,9 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 5024630	sgl__f_5024630		clean	4	4			6f81f0f29c4c	2026-12-22 22:59	clean	99	a2ad607b5d8e	2026-12-22 19:30			
 50246f0	sgl__f_50246f0		clean	4	4			ba35ee4b2e76	2026-12-22 22:59	clean	99	ae4d2d7594bd	2026-12-22 19:30			
 5024830	sgl__lib_5024830		clean	62	31			531195e3e2fb	2026-12-22 23:30	clean	99	531195e3e2fb	2026-12-22 19:30			
-5024850	sgl__f_5024850									clean	99	d628fa586785	2026-12-22 19:30			
-5024a20	sgl__f_5024a20		never	0	31			37555c2117f7	2026-12-23 01:02	clean	99	cee3ddd852bc	2026-12-22 19:30			
-5024af0	sgl__f_5024af0		never	0	31			16e4c6ac4b28	2026-12-23 01:02	clean	99	16e4c6ac4b28	2026-12-22 19:30			
+5024850	sgl__f_5024850		never	0	10			d628fa586785	2026-12-23 01:25	clean	99	d628fa586785	2026-12-22 19:30			
+5024a20	sgl__f_5024a20		never	0	31			37555c2117f7	2026-12-23 01:25	clean	99	cee3ddd852bc	2026-12-22 19:30			
+5024af0	sgl__f_5024af0		never	0	31			16e4c6ac4b28	2026-12-23 01:25	clean	99	16e4c6ac4b28	2026-12-22 19:30			
 5024b50	sgl__f_5024b50		clean	4	4			b7e9019b348b	2026-12-22 22:59	clean	99	b7e9019b348b	2026-12-22 19:30			
 5024b90	sgl__f_5024b90		clean	18	4			ec269d0fb8b8	2026-12-22 22:59	clean	98	ec269d0fb8b8	2026-12-22 19:30			
 5024be0	sgl__f_5024be0		clean	14	4			a64c2fec053a	2026-12-22 22:59	clean	99	a64c2fec053a	2026-12-22 19:30			
@@ -9061,15 +9061,15 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 5028ca8	sgl__f_5028ca8		clean	30	15			5ad65808c8b9	2026-12-23 01:14	clean	99	5ad65808c8b9	2026-12-22 19:30			
 502c2a0	sgl__f_502c2a0		clean	8	4			e86d651f250b	2026-12-22 22:59	clean	99	e86d651f250b	2026-12-22 19:30			
 502c2c0	sgl__f_502c2c0		clean	8	4			14b96d3c6a84	2026-12-22 22:59	clean	99	14b96d3c6a84	2026-12-22 19:30			
-502e640	sgl__DirectDrawEnumerateA		never	0	31			c6d63baab6e8	2026-12-23 01:02	clean	99	c6d63baab6e8	2026-12-22 19:30			
-502e646	sgl__DirectDrawCreate		never	0	31			b658385a6709	2026-12-23 01:02	clean	99	b658385a6709	2026-12-22 19:30			
+502e640	sgl__DirectDrawEnumerateA		never	0	31			c6d63baab6e8	2026-12-23 01:25	clean	99	c6d63baab6e8	2026-12-22 19:30			
+502e646	sgl__DirectDrawCreate		never	0	31			b658385a6709	2026-12-23 01:25	clean	99	b658385a6709	2026-12-22 19:30			
 502ee0a	sgl__arc_CreateMemMapped		clean	77	4			23398cd99f3c	2026-12-22 22:59	clean	99	23398cd99f3c	2026-12-22 19:30			
 502ee1c	sgl__arc_CreateFile		clean	66	4			7127fb60f490	2026-12-22 22:59	clean	98	7127fb60f490	2026-12-22 19:30			
 502ee22	sgl__arc_ReleaseMemMapped		clean	26	4			563dd8c47133	2026-12-22 22:59	clean	98	563dd8c47133	2026-12-22 19:30			
 502ee3a	sgl__arc_SetVendor		clean	8	4			f76598cf92b7	2026-12-22 22:59	clean	99	f76598cf92b7	2026-12-22 19:30			
 502ee40	cpu_features_sgl		clean	8	4			ddb6b1959430	2026-12-22 22:59	clean	99	ddb6b1959430	2026-12-22 19:30			
 502f05a	sgl___DllMain_12		clean	62	31			d56f117b5dea	2026-12-22 23:30	clean	99	d56f117b5dea	2026-12-22 19:30			
-502f123	sgl__f_502f123		never	0	31			b1f31de32e39	2026-12-23 01:02	clean	99	b1f31de32e39	2026-12-22 19:30			
+502f123	sgl__f_502f123		never	0	31			b1f31de32e39	2026-12-23 01:25	clean	99	b1f31de32e39	2026-12-22 19:30			
 502f136	sgl__f_502f136		clean	62	31			987948ebee8a	2026-12-22 23:30	clean	99	987948ebee8a	2026-12-22 19:30			
 502f13b	sgl__f_502f13b		clean	62	31			8a1d5b0cd7e3	2026-12-22 23:30	clean	99	8a1d5b0cd7e3	2026-12-22 19:30			
 502f61b	sgl__f_502f61b		clean	62	31			f68f64b246c9	2026-12-22 23:30	clean	99	f68f64b246c9	2026-12-22 19:30			
@@ -9328,13 +9328,13 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 51014c0	archiver__f_51014c0		clean	69	4			a31ba8ca1b37	2026-12-22 22:59	clean	99	a31ba8ca1b37	2026-12-22 19:30			
 51014f0	archiver__f_51014f0		clean	73	4			0eddbc330f78	2026-12-22 22:59	clean	99	0eddbc330f78	2026-12-22 19:30			
 5101520	archiver__f_5101520		clean	75	4			329410ab2262	2026-12-22 22:59	clean	99	329410ab2262	2026-12-22 19:30			
-5101530	archiver__f_5101530									clean	99	11d8428a72ab	2026-12-22 19:30			
+5101530	archiver__f_5101530		clean	172	10			11d8428a72ab	2026-12-23 01:25	clean	99	11d8428a72ab	2026-12-22 19:30			
 5101550	archiver__f_5101550		clean	69	4			8126995cdbf7	2026-12-22 22:59	clean	99	8126995cdbf7	2026-12-22 19:30			
 5101590	archiver__f_5101590		clean	73	4			c765f30b8284	2026-12-22 22:59	clean	99	c765f30b8284	2026-12-22 19:30			
 5101660	archiver__f_5101660		clean	75	4			29678f3a79c8	2026-12-22 22:59	clean	99	29678f3a79c8	2026-12-22 19:30			
 5101d50	archiver__f_5101d50		clean	73	4			8dd6a5f04cf4	2026-12-22 22:59	clean	99	8dd6a5f04cf4	2026-12-22 19:30			
-5101d70	archiver__f_5101d70									clean	99	84d4b870414f	2026-12-22 19:30			
-5101d90	archiver__f_5101d90									clean	99	ff3241b38414	2026-12-22 19:30			
+5101d70	archiver__f_5101d70		clean	182	10			84d4b870414f	2026-12-23 01:25	clean	99	84d4b870414f	2026-12-22 19:30			
+5101d90	archiver__f_5101d90		clean	182	10			ff3241b38414	2026-12-23 01:25	clean	99	ff3241b38414	2026-12-22 19:30			
 5101da0	archiver__f_5101da0		clean	73	4			22175c6f5a87	2026-12-22 22:59	clean	99	22175c6f5a87	2026-12-22 19:30			
 5101e20	archiver__f_5101e20		clean	4	4			a56d0e88e1ee	2026-12-22 22:59	clean	99	a56d0e88e1ee	2026-12-22 19:30			
 5101e70	archiver___DllMain_12		clean	4	4			c9d1a16d55d4	2026-12-22 22:59	clean	99	c9d1a16d55d4	2026-12-22 19:30			
@@ -9390,8 +9390,8 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 5102f40	archiver__lib_5102f40		clean	81	4			6631ec99aec3	2026-12-22 22:59	clean	99	1f86f87349ff	2026-12-22 19:30			
 5102f90	archiver__f_5102f90		clean	81	4			8ddea93c9270	2026-12-22 22:59	clean	99	8ddea93c9270	2026-12-22 19:30			
 5102ff0	archiver__f_5102ff0		clean	8	4			93a609fb8cb4	2026-12-22 22:59	clean	99	93a609fb8cb4	2026-12-22 19:30			
-5103010	archiver__f_5103010									clean	99	8f77358d4828	2026-12-22 19:30			
-5103030	archiver__f_5103030									clean	99	ea47f511ee3a	2026-12-22 19:30			
+5103010	archiver__f_5103010		clean	10	10			8f77358d4828	2026-12-23 01:25	clean	99	8f77358d4828	2026-12-22 19:30			
+5103030	archiver__f_5103030		clean	10	10			cedd8c180d54	2026-12-23 01:25	clean	99	ea47f511ee3a	2026-12-22 19:30			
 51030a0	archiver__f_51030a0		clean	18	18			95afd04b9a7d	2026-12-22 23:07	clean	99	4de6469f5055	2026-12-22 19:30			
 51031e0	archiver__f_51031e0		clean	8	4			7af919238d67	2026-12-22 22:59	clean	99	86a8663e7761	2026-12-22 19:30			
 51033a0	archiver__f_51033a0		clean	69	4			e0f76bca28bf	2026-12-22 22:59	clean	99	10db2f79ffe5	2026-12-22 19:30			
@@ -9400,10 +9400,10 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 5103510	archiver__lib_5103510		clean	8	4			8dcd85c01337	2026-12-22 22:59	clean	99	8dcd85c01337	2026-12-22 19:30			
 5103530	archiver__lib_5103530		clean	8	4			86c499899739	2026-12-22 22:59	clean	99	5fe081ea3007	2026-12-22 19:30			
 5103590	archiver__f_5103590		clean	18	18			44397eda51a5	2026-12-22 23:07	clean	99	44397eda51a5	2026-12-22 19:30			
-5103600	archiver__f_5103600		never	0	31			0916865b915a	2026-12-23 01:02	clean	99	0916865b915a	2026-12-22 19:30			
+5103600	archiver__f_5103600		never	0	31			0916865b915a	2026-12-23 01:25	clean	99	0916865b915a	2026-12-22 19:30			
 5103b40	archiver__f_5103b40		clean	76	4			2697bbf8bdf8	2026-12-22 22:59	clean	99	f3362220e92b	2026-12-22 19:30			
-5103bd0	archiver__f_5103bd0									clean	99	c24c93723abc	2026-12-22 19:30			
-5103bf0	archiver__f_5103bf0									clean	99	a75befb9a50e	2026-12-22 19:30			
+5103bd0	archiver__f_5103bd0		clean	10	10			c24c93723abc	2026-12-23 01:25	clean	99	c24c93723abc	2026-12-22 19:30			
+5103bf0	archiver__f_5103bf0		clean	10	10			ccddca2d9ca7	2026-12-23 01:25	clean	99	a75befb9a50e	2026-12-22 19:30			
 5103c40	archiver__f_5103c40		clean	97	4			b2b5a403c4c1	2026-12-22 22:59	clean	99	b2b5a403c4c1	2026-12-22 19:30			
 5103c70	archiver__f_5103c70		clean	81	4			ca77ca344bb4	2026-12-22 22:59	clean	99	ca77ca344bb4	2026-12-22 19:30			
 5103c80	archiver__f_5103c80		clean	18	18			3dcf1c68bb7a	2026-12-22 23:07	clean	99	3dcf1c68bb7a	2026-12-22 19:30			
@@ -9419,7 +9419,7 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 51041d0	archiver__f_51041d0		clean	81	4			789025a29cc5	2026-12-22 22:59	clean	99	789025a29cc5	2026-12-22 19:30			
 5104220	archiver__f_5104220		clean	77	4			83942afaf389	2026-12-22 22:59	clean	99	83942afaf389	2026-12-22 19:30			
 5104230	archiver__f_5104230		clean	85	4			e5d909d6b4e8	2026-12-22 22:59	clean	99	e5d909d6b4e8	2026-12-22 19:30			
-5104240	archiver__f_5104240		never	0	31			6573107c5a2c	2026-12-23 01:02	clean	99	6573107c5a2c	2026-12-22 19:30			
+5104240	archiver__f_5104240		never	0	31			6573107c5a2c	2026-12-23 01:25	clean	99	6573107c5a2c	2026-12-22 19:30			
 5104290	archiver__f_5104290		clean	81	4			6f107178c80b	2026-12-22 22:59	clean	99	6f107178c80b	2026-12-22 19:30			
 51042e0	archiver__f_51042e0		clean	81	4			597053264c52	2026-12-22 22:59	clean	99	597053264c52	2026-12-22 19:30			
 5104360	archiver__f_5104360		clean	81	4			82b843b52364	2026-12-22 22:59	clean	99	82b843b52364	2026-12-22 19:30			
@@ -9431,15 +9431,15 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 5104520	archiver__f_5104520		clean	78	4			6a12b83b4214	2026-12-22 22:59	clean	99	6a12b83b4214	2026-12-22 19:30			
 5104530	archiver__f_5104530		clean	77	4			b17ad3487e71	2026-12-22 22:59	clean	99	4fb3a64e8641	2026-12-22 19:30			
 5104620	archiver__f_5104620		clean	81	4			bbfc554c72e1	2026-12-22 22:59	clean	99	bbfc554c72e1	2026-12-22 19:30			
-5104630	archiver__f_5104630									clean	99	a1c92994a3a4	2026-12-22 19:30			
-5104650	archiver__lib_5104650									clean	99	fa3c49fd93a2	2026-12-22 19:30			
+5104630	archiver__f_5104630		clean	192	10			a1c92994a3a4	2026-12-23 01:25	clean	99	a1c92994a3a4	2026-12-22 19:30			
+5104650	archiver__lib_5104650		clean	192	10			8d663fe48e09	2026-12-23 01:25	clean	99	fa3c49fd93a2	2026-12-22 19:30			
 51046e0	archiver__f_51046e0		clean	77	4			c89e9e1c4393	2026-12-22 22:59	clean	99	f131f04d9f63	2026-12-22 19:30			
 51047c0	archiver__f_51047c0		clean	77	4			0d4649520698	2026-12-22 22:59	clean	99	0d4649520698	2026-12-22 19:30			
 5104840	archiver__f_5104840		clean	69	4			f875ec625bb3	2026-12-22 22:59	clean	99	5e573e4ffe3e	2026-12-22 19:30			
 5104910	archiver__f_5104910		clean	73	4			878c8920664c	2026-12-22 22:59	clean	99	78fb5dd94921	2026-12-22 19:30			
 51049c0	archiver__f_51049c0		clean	69	4			1d770fd7673e	2026-12-22 22:59	clean	99	facf3c41e6e0	2026-12-22 19:30			
-5104a40	archiver__f_5104a40									clean	99	c57c26661252	2026-12-22 19:30			
-5104a60	archiver__f_5104a60									clean	99	26298a9c25e1	2026-12-22 19:30			
+5104a40	archiver__f_5104a40		clean	162	10			c57c26661252	2026-12-23 01:25	clean	99	c57c26661252	2026-12-22 19:30			
+5104a60	archiver__f_5104a60		clean	172	10			de519f310f55	2026-12-23 01:25	clean	99	26298a9c25e1	2026-12-22 19:30			
 5104ad0	archiver__f_5104ad0		clean	75	4			59dffa6b30b0	2026-12-22 22:59	clean	99	59dffa6b30b0	2026-12-22 19:30			
 5104b40	archiver__f_5104b40		clean	73	4			498a20e17890	2026-12-22 22:59	clean	98	498a20e17890	2026-12-22 19:30			
 5104b80	archiver__f_5104b80		clean	40	4			6b11b28fd264	2026-12-22 22:59	clean	99	6b11b28fd264	2026-12-22 19:30			
@@ -9703,15 +9703,15 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 5181000	vto__f_5181000		clean	5	4			2cffc363de2e	2026-12-22 22:59	clean	98	113eaafcea1c	2026-12-22 19:30			
 51810d0	vto__f_51810d0		clean	10	1			b88e58f36684	2026-12-22 22:59	clean	66	b88e58f36684	2026-12-22 19:30			
 51810e0	vto__f_51810e0		clean	10	1			26f2afcc19b8	2026-12-22 22:59	clean	66	26f2afcc19b8	2026-12-22 19:30			
-5181110	vto__f_5181110		never	0	23			b83105355716	2026-12-23 01:02	clean	66	b83105355716	2026-12-22 19:30			
-5181270	vto__f_5181270		never	0	23			fc2665891bf8	2026-12-23 01:02	clean	66	fc2665891bf8	2026-12-22 19:30			
+5181110	vto__f_5181110		never	0	23			b83105355716	2026-12-23 01:25	clean	66	b83105355716	2026-12-22 19:30			
+5181270	vto__f_5181270		never	0	23			fc2665891bf8	2026-12-23 01:25	clean	66	fc2665891bf8	2026-12-22 19:30			
 51812e0	vto__lib_51812e0		clean	5	4			603135d488a4	2026-12-22 22:59	clean	98	603135d488a4	2026-12-22 19:30			
-5181310	vto__lib_5181310		never	0	23			6e1e34e19ccc	2026-12-23 01:02	clean	66	6e1e34e19ccc	2026-12-22 19:30			
-51814d0	vto__lib_51814d0		never	0	23			8cd0eabf75e9	2026-12-23 01:02	clean	66	8cd0eabf75e9	2026-12-22 19:30			
+5181310	vto__lib_5181310		never	0	23			6e1e34e19ccc	2026-12-23 01:25	clean	66	6e1e34e19ccc	2026-12-22 19:30			
+51814d0	vto__lib_51814d0		never	0	23			8cd0eabf75e9	2026-12-23 01:25	clean	66	8cd0eabf75e9	2026-12-22 19:30			
 5181580	vto__lib_5181580		clean	13	1			2faee28c3a65	2026-12-22 22:59	clean	66	2faee28c3a65	2026-12-22 19:30			
-5181780	vto__lib_5181780		never	0	23			748cbde3d0a6	2026-12-23 01:02	clean	66	748cbde3d0a6	2026-12-22 19:30			
+5181780	vto__lib_5181780		never	0	23			748cbde3d0a6	2026-12-23 01:25	clean	66	748cbde3d0a6	2026-12-22 19:30			
 5181850	vto__lib_5181850		clean	2	1			f35be1c2ccc8	2026-12-22 22:59	clean	66	f35be1c2ccc8	2026-12-22 19:30			
-51818b0	vto___DllMain_12		never	0	31			e751073b973f	2026-12-23 01:02	clean	99	e751073b973f	2026-12-22 19:30			
+51818b0	vto___DllMain_12		never	0	31			e751073b973f	2026-12-23 01:25	clean	99	e751073b973f	2026-12-22 19:30			
 518198c	vto__f_518198c									clean	4	c7f050ff5ec0	2026-12-22 17:51			
 5181991	vto__f_5181991									clean	4	dbdf3e9b5db4	2026-12-22 17:51			
 5181a2d	vto__f_5181a2d									clean	4	593134e6fd93	2026-12-22 17:51			
@@ -9875,10 +9875,10 @@ va	name	reached	shadow	compares	scenarios	class	diverged_in	shadow_key	shadow_da
 5191a40	vto__f_5191a40									clean	2	90fade13ee81	2026-12-22 17:51			
 5191a4a	vto__f_5191a4a									clean	4	b1d68b07102d	2026-12-22 17:51			
 5191a80	vto__f_5191a80									clean	1	62575f6dc580	2026-12-22 17:51			
-5201019	schnell__f_5201019		never	0	31			a1a5e634f7ed	2026-12-23 01:02	clean	99	a1a5e634f7ed	2026-12-22 19:30			
-5201160	schnell__f_5201160		never	0	31			ae9af21f2ff7	2026-12-23 01:02	clean	99	ae9af21f2ff7	2026-12-22 19:30			
-5201280	schnell__f_5201280		never	0	31			646af5b8f8d1	2026-12-23 01:02	clean	99	646af5b8f8d1	2026-12-22 19:30			
-52012c0	schnell__f_52012c0		never	0	31			401767b56b18	2026-12-23 01:02	clean	99	401767b56b18	2026-12-22 19:30			
+5201019	schnell__f_5201019		never	0	31			a1a5e634f7ed	2026-12-23 01:25	clean	99	a1a5e634f7ed	2026-12-22 19:30			
+5201160	schnell__f_5201160		never	0	31			ae9af21f2ff7	2026-12-23 01:25	clean	99	ae9af21f2ff7	2026-12-22 19:30			
+5201280	schnell__f_5201280		never	0	31			646af5b8f8d1	2026-12-23 01:25	clean	99	646af5b8f8d1	2026-12-22 19:30			
+52012c0	schnell__f_52012c0		never	0	31			401767b56b18	2026-12-23 01:25	clean	99	401767b56b18	2026-12-22 19:30			
 5201300	schnell__f_5201300		clean	4	4			a436123407b8	2026-12-22 22:59	clean	99	a436123407b8	2026-12-22 19:30			
 520f870	crt_strcpy_520f870		clean	4	4			ae247df03bf7	2026-12-22 22:59	clean	99	c72c116e7c5d	2026-12-22 19:30			
 5218a60	crt_control87_5218a60		clean	4	4			1c31370d7e37	2026-12-22 22:59							
