@@ -10,12 +10,12 @@
 | held back: retail's code runs | 8 | 1,448 | 0.1 % |
 | no syntax tree from the decompiler | 0 | 0 | 0.0 % |
 | reached by the corpus (retail coverage) | 4515 | 1,870,305 | 83.1 % |
-| compared with retail in shadow | 4624 | 1,805,132 | 80.2 % |
-| … clean | 4624 | 1,805,132 | 80.2 % |
+| compared with retail in shadow | 4632 | 1,836,201 | 81.6 % |
+| … clean | 4632 | 1,836,201 | 81.6 % |
 | … diverged | 0 | 0 | 0.0 % |
 | reached in shadow, never compared | 56 | 40,501 | 1.8 % |
-| clean under replace | 4880 | 1,943,601 | 86.4 % |
-| passes in the emulator (lockstep) | 7200 | 2,197,748 | 97.7 % |
+| clean under replace | 4889 | 1,975,493 | 87.8 % |
+| passes in the emulator (lockstep) | 7209 | 2,229,640 | 99.1 % |
 | mismatches in the emulator | 8 | 15,554 | 0.7 % |
 | unsupported by the emulator | 5 | 3,625 | 0.2 % |
 | named in kb/ | 5868 | 2,033,350 | 90.4 % |
@@ -24,7 +24,7 @@
 
 Coverage did not trap 849 of these functions (they are newer than its list): they count as not reached.
 
-A verdict counts only for the C that exists now. Left out because the C changed since: shadow 8, replace 9, emulator 9.
+A verdict counts only for the C that exists now. Left out because the C changed since: shadow 0, replace 0, emulator 0.
 
 | other code (not in the numbers above) | functions | code bytes | emitted | compared in shadow | … clean | clean under replace |
 |---|---:|---:|---:|---:|---:|---:|
@@ -80,7 +80,7 @@ Counts of functions; KB = code bytes / 1000.
 | ui_new_game_screen | 15 | 24 | 24 | 0 | 13 | 11 | 11 | 0 | 15 | 24 | 19 | 19 | 8 |
 | ui_start_town_screen | 10 | 38 | 38 | 0 | 12 | 13 | 13 | 0 | 20 | 38 | 28 | 28 | 7 |
 | ui_statistics_chart | 37 | 44 | 44 | 0 | 32 | 33 | 33 | 0 | 34 | 44 | 27 | 27 | 12 |
-| ui_trade_window | 19 | 42 | 42 | 0 | 29 | 29 | 29 | 0 | 29 | 41 | 23 | 23 | 10 |
+| ui_trade_window | 19 | 42 | 42 | 0 | 29 | 30 | 30 | 0 | 30 | 42 | 23 | 23 | 10 |
 | ui_tutorial_screen | 7 | 29 | 29 | 0 | 18 | 18 | 18 | 0 | 18 | 29 | 26 | 26 | 13 |
 | gfx_animation | 8 | 61 | 61 | 0 | 33 | 34 | 34 | 0 | 34 | 61 | 35 | 35 | 9 |
 | ui_buttons_basic | 6 | 74 | 74 | 0 | 27 | 28 | 28 | 0 | 28 | 74 | 54 | 54 | 18 |
@@ -107,12 +107,12 @@ Counts of functions; KB = code bytes / 1000.
 | sched_events_town | 18 | 27 | 27 | 0 | 20 | 20 | 20 | 0 | 20 | 27 | 24 | 24 | 6 |
 | sched_events_offence | 20 | 20 | 20 | 0 | 15 | 15 | 15 | 0 | 16 | 20 | 18 | 18 | 2 |
 | sched_events_merchant | 33 | 32 | 32 | 0 | 29 | 28 | 28 | 0 | 31 | 32 | 31 | 31 | 6 |
-| mission_script | 24 | 1 | 1 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 1 | 1 | 0 |
+| mission_script | 24 | 1 | 1 | 0 | 1 | 1 | 1 | 0 | 1 | 1 | 1 | 1 | 0 |
 | sched_chain | 3 | 44 | 44 | 0 | 28 | 28 | 28 | 0 | 29 | 44 | 15 | 15 | 22 |
 | merchant | 21 | 82 | 82 | 0 | 71 | 71 | 71 | 0 | 72 | 81 | 73 | 73 | 64 |
 | town_map | 18 | 41 | 41 | 0 | 36 | 36 | 36 | 0 | 37 | 41 | 9 | 9 | 0 |
 | captain | 3 | 17 | 17 | 0 | 16 | 16 | 16 | 0 | 16 | 17 | 15 | 15 | 6 |
-| office | 10 | 27 | 27 | 0 | 25 | 21 | 21 | 0 | 21 | 23 | 24 | 24 | 23 |
+| office | 10 | 27 | 27 | 0 | 25 | 25 | 25 | 0 | 25 | 27 | 24 | 24 | 23 |
 | convoy | 11 | 26 | 26 | 0 | 22 | 22 | 22 | 0 | 22 | 26 | 16 | 16 | 15 |
 | ships | 41 | 76 | 76 | 0 | 64 | 64 | 64 | 0 | 68 | 76 | 59 | 59 | 62 |
 | town_production | 11 | 39 | 39 | 0 | 39 | 39 | 39 | 0 | 39 | 39 | 30 | 30 | 24 |
@@ -158,7 +158,7 @@ Counts of functions; KB = code bytes / 1000.
 | ui_guild | 38 | 49 | 49 | 0 | 28 | 29 | 29 | 0 | 39 | 49 | 47 | 47 | 11 |
 | ui_church | 15 | 41 | 41 | 0 | 27 | 29 | 29 | 0 | 29 | 41 | 39 | 39 | 17 |
 | ui_tavern | 51 | 51 | 51 | 0 | 44 | 45 | 45 | 0 | 46 | 51 | 51 | 51 | 11 |
-| ui_office | 22 | 36 | 36 | 0 | 25 | 24 | 24 | 0 | 27 | 33 | 33 | 33 | 10 |
+| ui_office | 22 | 36 | 36 | 0 | 25 | 26 | 26 | 0 | 30 | 36 | 33 | 33 | 10 |
 | ui_market_hall | 7 | 32 | 32 | 0 | 21 | 23 | 23 | 0 | 23 | 32 | 32 | 32 | 15 |
 | ui_town_hall | 40 | 32 | 32 | 0 | 28 | 29 | 29 | 0 | 29 | 32 | 30 | 30 | 10 |
 | ui_loading_shed | 9 | 19 | 19 | 0 | 11 | 12 | 12 | 0 | 18 | 18 | 19 | 19 | 10 |

@@ -2412,6 +2412,22 @@ def merge_decls(dec):
     return out + ([""] if out else [])
 
 
+_LAYOUT = {}
+
+
+def kb_member(struct, offset, name):
+    """the field's name in kb/layout.tsv: a field that is named there today needs no new export from IDA"""
+    if not _LAYOUT:
+        for l in open(os.path.join(ROOT, "kb", "layout.tsv"), encoding="utf-8"):
+            c = l.rstrip("\n").split("\t")
+            if len(c) > 3 and c[1] != "*" and c[0] != "struct":
+                _LAYOUT.setdefault(c[0], {}).setdefault(int(c[2], 16), []).append(c[1])
+    f = _LAYOUT.get(struct)
+    if not f or name in sum(f.values(), []):
+        return name
+    return f[offset][0] if len(f.get(offset, [])) == 1 else name
+
+
 def member_name(s, m):
     if m["n"]:
         n = cid(m["n"])
@@ -2419,8 +2435,8 @@ def member_name(s, m):
         same = [x for x in s.get("m", []) if not x["n"] and x["o"] == m["o"]]
         i = next((i for i, x in enumerate(same) if x is m or x == m), 0)
         n = "f_%x" % m["o"] + ("_%d" % i if i else "")
-    if s["name"] in Types.kbnames():      # kb/types.h spells it
-        return n
+    if s["name"] in Types.kbnames():      # kb/types.h spells it, perhaps with a name it got after the export
+        return kb_member(s["name"], m["o"], n)
     return n + "_" if n in KEYWORDS else n
 
 

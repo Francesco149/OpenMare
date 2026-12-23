@@ -2,7 +2,7 @@
 
 > **DERIVED FILE** — `python3 tools/gen_port_ledger.py` (the pre-commit hook runs it). Do not edit.
 
-**Emitted: 7224 of 7232 engine functions. Clean in shadow: 4624 (80.2 % of the code bytes), diverged: 0. Clean under replace: 4880. Passing in the emulator: 7200 (97.7 %).**
+**Emitted: 7224 of 7232 engine functions. Clean in shadow: 4632 (81.6 % of the code bytes), diverged: 0. Clean under replace: 4889. Passing in the emulator: 7209 (99.1 %).**
 
 ## The generated port (`Patrician3.exe`, engine = below 0x638a16)
 
@@ -16,12 +16,12 @@ of retail and the scenario ends like retail. Emulator: it matches retail's machi
 | held back: retail's code runs | 8 | 1,448 | 0.1 % |
 | no syntax tree from the decompiler | 0 | 0 | 0.0 % |
 | reached by the corpus (retail coverage) | 4515 | 1,870,305 | 83.1 % |
-| compared with retail in shadow | 4624 | 1,805,132 | 80.2 % |
-| … clean | 4624 | 1,805,132 | 80.2 % |
+| compared with retail in shadow | 4632 | 1,836,201 | 81.6 % |
+| … clean | 4632 | 1,836,201 | 81.6 % |
 | … diverged | 0 | 0 | 0.0 % |
 | reached in shadow, never compared | 56 | 40,501 | 1.8 % |
-| clean under replace | 4880 | 1,943,601 | 86.4 % |
-| passes in the emulator (lockstep) | 7200 | 2,197,748 | 97.7 % |
+| clean under replace | 4889 | 1,975,493 | 87.8 % |
+| passes in the emulator (lockstep) | 7209 | 2,229,640 | 99.1 % |
 | mismatches in the emulator | 8 | 15,554 | 0.7 % |
 | unsupported by the emulator | 5 | 3,625 | 0.2 % |
 | named in kb/ | 5868 | 2,033,350 | 90.4 % |
@@ -30,7 +30,7 @@ of retail and the scenario ends like retail. Emulator: it matches retail's machi
 
 Coverage did not trap 849 of these functions (they are newer than its list): they count as not reached.
 
-A verdict counts only for the C that exists now. Left out because the C changed since: shadow 8, replace 9, emulator 9.
+A verdict counts only for the C that exists now. Left out because the C changed since: shadow 0, replace 0, emulator 0.
 
 | other code (not in the numbers above) | functions | code bytes | emitted | compared in shadow | … clean | clean under replace |
 |---|---:|---:|---:|---:|---:|---:|

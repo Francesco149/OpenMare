@@ -17,8 +17,8 @@ checks that at every start ([how](docs/standalone.md)). The aim is the same game
 | | |
 |---|---|
 | engine functions translated to C | 7,224 of 7,232 (99.9 % of the code) |
-| run beside the original on the same data in recorded games, always equal | 4,624 of 7,232 (80.2 % of the code); 0 differ |
-| equal to the original's machine code in an emulator, on made-up data | 7,200 of 7,213 |
+| run beside the original on the same data in recorded games, always equal | 4,632 of 7,232 (81.6 % of the code); 0 differ |
+| equal to the original's machine code in an emulator, on made-up data | 7,209 of 7,222 |
 | recorded games used as tests: same frames, random numbers and pixels as the original | 123 |
 | functions with a name and an explanation in `kb/` | 5,868 of 7,232 (90.4 % of the code) |
 <!-- STATUS:END -->
