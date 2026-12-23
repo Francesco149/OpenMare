@@ -1,0 +1,36 @@
+[mod]
+name = "Autosave"
+version = "1.0"
+authors = ["OpenMare"]
+description = "Saves in turn into several files instead of always the same one."
+
+[loader]
+api = "1.1"
+
+[config.slots]
+type = "int"
+default = 5
+min = 1
+max = 20
+label = "Files in turn"
+description = "Autosave 1, Autosave 2 and so on; the oldest one is replaced. Your own saves are never touched."
+
+[config.every]
+type = "string"
+values = ["game", "off", "3", "5", "10", "15", "30", "60"]
+labels = ["as in Options", "off", "3 minutes", "5 minutes", "10 minutes", "15 minutes", "30 minutes", "60 minutes"]
+default = "game"
+label = "How often"
+description = "In real time. As in Options: the value of the original's own autosave setting."
+
+[config.month]
+type = "bool"
+default = false
+label = "At the start of a month"
+description = "One more save on the first day of every month of the game."
+
+[config.leave]
+type = "bool"
+default = false
+label = "When leaving a town"
+description = "One more save when you go from a town to the sea map, at most once a minute."
