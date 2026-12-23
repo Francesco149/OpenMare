@@ -9,7 +9,7 @@ Every entry was checked against the machine code of the English GOG build on 23 
 
 New entry: the next number, the same three fields, 1 to 3 paragraphs, the proof as addresses. Log whatever makes you blink before you forget why.
 
-**Bugs: mistakes of the original** (42): 17, 67, 75, 77, 80, 82, 83, 86, 88, 105, 107, 108, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 137, 140, 141, 143, 145, 147
+**Bugs: mistakes of the original** (48): 17, 67, 75, 77, 80, 82, 83, 86, 88, 105, 107, 108, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 137, 140, 141, 143, 145, 147, 148, 149, 150, 151, 152, 153
 
 **Oddities: it works, but strangely** (41): 3, 13, 14, 21, 29, 31, 33, 34, 35, 36, 37, 39, 48, 49, 50, 57, 58, 59, 60, 62, 64, 65, 69, 76, 78, 81, 91, 94, 95, 96, 97, 98, 101, 110, 111, 136, 138, 139, 142, 144, 146
 
@@ -1442,3 +1442,49 @@ There are two kinds of summer storm: type 0 damages ships, type 1 does not (quir
 On a float the lowest byte is the end of the mantissa. It is zero only when the division comes out even. The spawner runs on every third day from day 90 to 333; on the 28 of those that are divisible by 9 the storm is harmless, on the other 54 it is not, in April as in November.
 
 > 📍 `sched_spawn_summer_storm@0x4e3f44`, constant 0x672844; `findings/weather-season.md`
+
+## 148. A captain who retires after changing ships hangs the game
+**Class:** bug · **Status:** confirmed 2026-12-23 (assembly; the loop was run in the game) · **In play:** the game stands still for good on the day the captain leaves
+
+The event of a captain's departure notes the captain and his ship. When he is no longer on that ship, `sched_run_captain_leaves@0x4ddc00` looks for him: it goes through the merchants and compares the captain of the merchant's first ship with the one it wants. If it is another one, the code should go on to the merchant's next ship. Instead the jump at 0x4ddcb2 leads back to the comparison itself (0x4ddcb0), with nothing changed in between.
+
+So the event works only if the captain is still where he was, or if he is on the first ship of the first merchant that has any. The step to the next ship (+4) is missing.
+
+> 📍 0x4ddcb0..0x4ddcb2; fix `captain` in `mods/fixes`
+
+## 149. The letter "Patrol destination" is about a town number that nobody set
+**Class:** bug · **Status:** confirmed 2026-12-23 (script and assembly) · **In play:** the job "patrol a route" of the side room can crash the game when the letter is shown
+
+The job is a script, `missions_addon/patrouille.p2m`, with 25 variables. Its letters name the variable that holds their town. Four of the five say 0. The one that tells the next destination (instruction 37 of the script) says 0x83, number 131. The interpreter does not check it: at 0x4ed4e1 it reads one byte 524 bytes into a block of 100 bytes.
+
+Whatever lies there becomes the letter's town (+5). The letter windows use it as an index into the tables of town names without a check, so a number above the last town gives a wrong pointer. With luck it is a small number and only the wrong town is named.
+
+> 📍 `mission_script_run@0x4ecf64`, 0x4ed4ca..0x4ed4e4; fix `patrol` in `mods/fixes`
+
+## 150. A convoy in port keeps the kind of a ship that has left it
+**Class:** bug · **Status:** confirmed 2026-12-23 (assembly, and the function run in the game) · **In play:** a convoy on an automatic route to river towns stays in port after its big ship has been taken out
+
+A convoy notes the kinds of its ships in +1. River towns such as Cologne take only small ones, and `route_stop_has_work@0x4d5ab0` skips such a stop when that byte is 2 or more. `convoy_resync@0x501be0` works the byte out, but `convoy_release_member@0x509f80` does not call it. It is called when the convoy casts off (`convoy_depart_gate@0x501eb0`), which is too late: if all stops with work are river towns, the convoy never casts off.
+
+> 📍 `convoy_release_member@0x509f80`; fix `convoy_route` in `mods/fixes`
+
+## 151. After a sea battle a convoy's ships show almost twice their speed
+**Class:** bug · **Status:** confirmed 2026-12-23 (assembly) · **In play:** a wrong figure and a faster animation until the next turn of the way; the way itself is not covered faster
+
+The speed a ship shows (+0x30) is `speed x 64 / 115 + 4`. When a battle ends, `ship_sunk@0x50bfd0` writes the convoy's plain speed into its ships (0x50c50c), 1.8 times as much. For a ship sailing alone the same function uses the formula (0x50c72e). The next waypoint puts it right (`convoy_move_step@0x502110`). The movement comes from the velocity (+0x28, +0x2c), which is not touched.
+
+> 📍 0x50c506..0x50c50c; fix `convoy_speed` in `mods/fixes`
+
+## 152. Less than one barrel on board crashes the ship menu
+**Class:** bug · **Status:** confirmed 2026-12-23 (assembly; the division was run in the game) · **In play:** crash when the menu adds up the cargo of a ship with a remainder of a good
+
+For the average purchase price of a good, the ship menu divides by the number of whole barrels: `(amount so far + amount) / 200`. A ship with 1 to 199 units makes that 0, and the `div` at 0x4908d5 fails. Amounts are normally whole barrels; what leaves a remainder in play was not looked for.
+
+> 📍 `ui_menu_ship_sum_cargo@0x4906e0`; fix `cargo` in `mods/fixes`
+
+## 153. The election of the Alderman divides by the weight of all candidates, which can be 0
+**Class:** bug · **Status:** confirmed 2026-12-23 (assembly; the division was run in the game, no game seen in which it happens) · **In play:** a crash at the start of the election, very rarely
+
+`sched_run_diet@0x4dbbd0` shares the free votes among the four candidates by weight. A citizen's weight comes from his town's population, a trader's from his standing in the Hanse. The sum is the divisor (0x4dbea3) and is not tested. With four traders whose standing is 0 it is 0.
+
+> 📍 0x4dbe9f..0x4dbea5; fix `diet` in `mods/fixes`
