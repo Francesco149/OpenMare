@@ -24,11 +24,13 @@ play (plus it could be interesting to get it to be playable on steamdeck as well
 | tests | rhost and the 123 recorded games (`tools/rhost/README.md`), `rd` for play, `tools/product/live.py` for a real run under wine on a hidden display |
 
 ## Known facts that decide the design
-- **Editions.** GOG English: `Patrician3.exe` sha256 fe436dc5f8addc4d.., 2,961,408 bytes; everything in `kb/` is this build. The owner also has the **Steam** edition (`C:\Program Files (x86)\Steam\steamapps\common\Patrician III` on cutestation): exe
-  21aca7ae64ab3b8c.., 3,313,664 bytes (probably the same program inside Steam's DRM wrapper: check), other `ddraw_Dll.dll` and `AIM.dll`, same archive size, **no** `ddraw.dll` wrapper beside it. A release should cover both; hooks must wait until a wrapped exe has unpacked itself.
-- **A way in.** The exe imports from its folder or the system: SHLWAPI, SchnellTransfer, mss32, VTO, Archiver, KERNEL32, USER32, GDI32, comdlg32, WINSPOOL, ADVAPI32, SHELL32, COMCTL32, **WINMM**. The siblings use `version.dll`; whether this exe ever loads that has to be seen,
-  `winmm.dll` is imported directly. GOG ships its own `ddraw.dll` in the folder: ours must not need to overwrite it.
-- **GOG's wrapper** runs Direct3D in exclusive full screen (nothing shows above it, the picture stops without focus) and maps the mouse; with a renderer of ours it is out of the way, and its mouse mapping has to be ours (`findings/gog-ddraw-wrapper.md`, quirks #26, #100).
+- **Editions: solved.** GOG's and Steam's exe are the same program, eleven bytes apart once Steam's wrapper has decrypted it; all addresses of `kb/` hold for both (`findings/editions.md`).
+- **The way in: solved.** `winmm.dll` (an import of the exe, not on Windows' list of known DLLs) starts at the game's first `GetCommandLineA`, after the decryption and before `WinMain`. Open: Steam's *wrapped* exe on
+  Windows with Steam running; so far its unwrapped copy was run under wine.
+- **Others are there already** (`reference/mods-and-wishes.md`): three projects with widescreen and fixes, releases in December 2026. One of them is also a `winmm.dll`, one a `version.dll`, one a new `ddraw_Dll.dll`: say so in the log and in words when
+  a player has two. What nobody has: smooth motion, a proof that the game under it is the original, sizes above the sea map's.
+- **GOG's wrapper** runs Direct3D in exclusive full screen and maps the mouse; with a DirectDraw of ours it is out of the way, and its window layer has to be ours (`findings/gog-ddraw-wrapper.md`, quirks #26, #100).
+- The process has 2 GB of address space: a test over hours belongs to every release.
 - The owner's screen: 1920x1080, 144 Hz, RTX 5060. 4K and ultrawide are for others: test sizes, do not assume.
 
 ## Defaults chosen (the owner may overrule)
@@ -40,12 +42,23 @@ play (plus it could be interesting to get it to be playable on steamdeck as well
 6. Steam Deck: later (another project is using it). Keep to what works under Proton (`steamdeck/` and `docs/STEAMDECK.md` of the siblings), so that it is not a rewrite.
 
 ## Order of work
-1. Read the siblings' DESIGN and HANDOFF; decide what is copied and write `loader/README.md` with the design in one page.
-2. A DLL that gets into the GOG exe and the Steam exe, finds the edition, writes a log, hooks one function, and does nothing else. Corpus with it: unchanged.
-3. The renderer: a census of the `sgl_*` calls of the recorded games (which exports, blend modes, surfaces read back by the CPU), then an own `sgl` DLL, first equal to the original pixel by pixel at 1280x1024 in the corpus, then on the GPU.
-4. The picture for real screens, widescreen, scaling, 144 Hz.
-5. Comfort: ideas to rank with the owner once he can play it. Candidates: real pause, wheel zoom and edge scrolling, more hotkeys, the nine hidden statistics pages, profit shown while trading, faster letters, autosave slots, the debug window as an option.
-6. Release: zip built by a workflow, nightly and tagged, README section for players, page on the site; tried on a clean copy of both editions.
+Done 2026-12-23: the design (`loader/README.md`), the way in with both editions. **Changed against the first plan:** the original renderer stays and draws on the CPU; only the DirectDraw below it is replaced. A GPU
+renderer comes later as a second listener on the same blits, checked against the CPU's picture (why: `loader/README.md`).
+
+| part | where | state |
+|---|---|---|
+| picture: own DirectDraw, window, mouse, Direct3D 11, pointer, films | `loader/display/` | being built |
+| mod host: Lua, native mods, `mod.*`, names of `kb/` | `loader/host/` | being built |
+| settings pages in the game's options screen | `loader/ui/` | being built |
+| more than 50 pictures a second | `loader/core/pace.c`, `findings/frame-rate.md` | being studied and built |
+| any screen size, widescreen | `findings/screen-modes.md`, then `loader/display/` | being studied |
+
+Then:
+1. Put the parts together; the corpus with the loader inside (`OpenMareAttach` called by rhost): unchanged.
+2. A real run on Windows, GOG and Steam, on copies: needs the owner (a window on his screen; Steam running).
+3. Comfort, ranked in `reference/mods-and-wishes.md`: real pause and speed keys, wheel zoom and WASD, one overview of offices and routes, letter filters, autosave slots, the hidden statistics pages; then the fixes by quirk number.
+4. The GPU renderer: a census of the blits in the recorded games, a mirror that equals the CPU's picture at scale 1, then larger pictures and zoom.
+5. Release: zip built by a workflow, README section for players, page on the site; hours of play on clean copies of both editions; the owner's go.
 Document on the way: names and records in `kb/`, findings in `docs/findings/`, one page per loader part in `loader/docs/`.
 
 ## Rules that bind
