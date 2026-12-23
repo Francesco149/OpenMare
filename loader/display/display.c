@@ -3,6 +3,7 @@
  * The renderer library keeps drawing on the CPU.  It gets a DirectDraw of ours (ddraw.c) instead of the system's or GOG's; the finished pictures go to
  * present.cpp, which shows them with Direct3D 11 from a thread of its own; window.c owns the window and translates the mouse. */
 #include "display.h"
+#include "../ui/ui.h"
 
 display dp = { .w = 800, .h = 600 };
 
@@ -51,10 +52,40 @@ static HMODULE WINAPI my_LoadLibraryA(LPCSTR name)
     return m;
 }
 
+static const char *const mode[] = { "borderless", "window", NULL }, *const filter[] = { "sharp", "integer", "smooth", NULL }, *const pointer[] = { "game", "system", NULL };
+
+static int heard(const char *key, const char *v)        /* a new value from the options screen: 1 = it acts already */
+{
+    (void)v;
+    if (!strcmp(key, "fps")) return om_pace_set(v);
+    if (!dp.hwnd) return 0;
+    if (!strcmp(key, "mode")) { if (choice("mode", "borderless", mode) != dp.mode) dp_toggle(); return 1; }
+    if (!strcmp(key, "filter")) { dp.filter = choice("filter", "sharp", filter); dp_present_wake(); return 1; }
+    if (!strcmp(key, "vsync")) { dp.vsync = om_get_int("display", "vsync", 1); dp_present_again(); return 1; }
+    if (!strcmp(key, "confine")) { dp.confine = om_get_int("display", "confine", 1); dp_confine(); return 1; }
+    return 0;
+}
+
+static void watch(void)                                 /* the rate of the monitor that shows the game, for `fps = auto` */
+{
+    static DWORD last; static int hz = -1;
+    if (!dp.hwnd || (last && GetTickCount() - last < 1000)) return;
+    last = GetTickCount() | 1;
+    MONITORINFOEXA m = { .cbSize = sizeof m };
+    DEVMODEA d = { .dmSize = sizeof d };
+    if (!GetMonitorInfoA(MonitorFromWindow(dp.hwnd, MONITOR_DEFAULTTOPRIMARY), (MONITORINFO *)&m) || !EnumDisplaySettingsA(m.szDevice, ENUM_CURRENT_SETTINGS, &d)) return;
+    int now = d.dmDisplayFrequency;
+    if (now % 10 == 9) now++;                           /* 59 is 59.94, 143 and 119 likewise: turns a little too many are dropped, too few would be seen */
+    if (now == 143 || now == 164) now++;
+    if (now == hz) return;
+    hz = now;
+    om_log("display: the monitor shows %lu pictures per second", d.dmDisplayFrequency);
+    om_pace_set_auto(now > 1 ? now : 60);               /* 0 and 1 mean "the hardware's default" */
+}
+
 void om_display_init(void)
 {
-    static const char *const mode[] = { "borderless", "window", NULL }, *const filter[] = { "sharp", "integer", "smooth", NULL }, *const pointer[] = { "game", "system", NULL },
-                      *const driver[] = { "d3d11", "gdi", NULL };
+    static const char *const driver[] = { "d3d11", "gdi", NULL };
     dp.mode = choice("mode", "borderless", mode);
     dp.filter = choice("filter", "sharp", filter);
     dp.pointer = choice("pointer", "system", pointer);
@@ -68,5 +99,7 @@ void om_display_init(void)
     dp_window_imports(GetModuleHandleW(NULL));
     if (dp.pointer) dp_pointer_init();
     dp_film_init();
+    om_on_frame(watch);
+    om_ui_listen("display", heard);
     if (!om_import_set(GetModuleHandleW(NULL), "KERNEL32.dll", "LoadLibraryA", (void *)my_LoadLibraryA)) om_log("display: the game does not import LoadLibraryA?");
 }

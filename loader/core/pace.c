@@ -29,7 +29,16 @@ static int g_between;                                   /* this turn lies betwee
 static uint32_t g_slice, g_slice_ms = SLICE;            /* TOTAL at the last slice; the time between the last two */
 
 static int clamp(int hz) { return hz < 50 ? 50 : hz > 360 ? 360 : hz; }
-void om_pace_set_auto(int hz) { if (g_auto && clamp(hz) != g_hz) { g_hz = clamp(hz); om_log("pace: %d turns per second", g_hz); } }
+static int g_monitor = 50, g_hooked;
+static void set_hz(int hz) { if (hz != g_hz) { g_hz = hz; om_log("pace: %d turns per second", hz); } }
+void om_pace_set_auto(int hz) { g_monitor = clamp(hz); if (g_auto) set_hz(g_monitor); }
+int om_pace_set(const char *v)
+{
+    if (!g_hooked) return 0;
+    g_auto = !_stricmp(v, "auto");
+    set_hz(g_auto ? g_monitor : clamp(atoi(v)));
+    return 1;
+}
 
 /* ---- the clock.  The game's timeGetTime and Sleep are taken from its import table, so that a host with a clock of its own (tools/rhost) works too ---- */
 typedef DWORD (WINAPI *clock_fn)(void);
@@ -265,6 +274,7 @@ void om_pace_init(void)
         H1(0x58e440, step), H1(0x58b7f0, town),
     };
     int n = 0;
+    g_hooked = 1;
     for (unsigned i = 0; i < sizeof H / sizeof *H; i++) n += om_hook(H[i].va, H[i].fn, H[i].real);
     om_log("pace: %s%d turns per second, %s, %d hooks", g_auto ? "auto, now " : "", g_hz, g_timer ? "exact timer" : "the game's clock", n);
 }

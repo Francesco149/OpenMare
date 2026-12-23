@@ -26,6 +26,8 @@ HRESULT WINAPI dp_DirectDrawEnumerateA(void *cb, void *ctx);
 void dp_window_init(void);
 void dp_window_imports(HMODULE m);                      /* the game's coordinates for this module */
 void dp_set_mode(int w, int h);                         /* the game asks for another size */
+void dp_toggle(void);                                   /* borderless <-> window */
+void dp_confine(void);
 void dp_cursor(HCURSOR c);                              /* what the pointer looks like above the picture */
 extern int dp_film;                                     /* a film is running: its window belongs above ours */
 
@@ -35,6 +37,7 @@ void dp_present_stop(void);
 void dp_present_picture(const void *bits, int pitch, int w, int h);     /* copies; never waits for the screen */
 void dp_present_wake(void);                             /* draw again: another size, uncovered .. */
 void dp_present_black(int on);
+void dp_present_again(void);                            /* a new swap chain: vsync has changed */
 
 /* pointer.c, film.c */
 void dp_pointer_init(void);

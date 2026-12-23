@@ -51,6 +51,8 @@ extern DWORD om_thread;                                 /* the game's thread */
 void om_pace_init(void);
 void om_pace_set_auto(int hz);                          /* the rate for `fps = auto`: that of the monitor the picture is on.  The game's thread, any time */
 
+int  om_pace_set(const char *fps);                      /* a new value of the setting; 0 = only the next start can use it, because this one has no hooks (it began with 50) */
+
 /* ---- the big parts, each started once after the core, before WinMain ---- */
 void om_display_init(void);                             /* display/ */
 void om_host_init(void);                                /* host/ */

@@ -17,7 +17,7 @@ static frame g_frame[3];
 static volatile LONG g_middle = 2;                      /* the buffer that waits; | FRESH: not shown yet */
 #define FRESH 4
 static int g_write = 0, g_read = 1;                     /* the game's thread / the thread here */
-static HANDLE g_wake, g_thread; static volatile LONG g_quit, g_black;
+static HANDLE g_wake, g_thread; static volatile LONG g_quit, g_black, g_again;
 static HWND g_hwnd;
 static om_overlay_fn g_overlay;
 
@@ -63,6 +63,7 @@ static int take(void)                                   /* 1 = there is a newer 
     return 1;
 }
 void dp_present_wake(void) { if (g_wake) SetEvent(g_wake); }
+void dp_present_again(void) { InterlockedExchange(&g_again, 1); dp_present_wake(); }
 void dp_present_black(int on) { g_black = on; dp_present_wake(); }
 void om_overlay(om_overlay_fn fn) { g_overlay = fn; dp_present_wake(); }
 
@@ -231,6 +232,7 @@ static DWORD WINAPI run(void *)
         RECT c;
         if (IsIconic(g_hwnd) || !GetClientRect(g_hwnd, &c) || c.right < 1 || c.bottom < 1) continue;
         if (gdi) { take(); draw_gdi(c.right, c.bottom); continue; }
+        if (InterlockedExchange(&g_again, 0)) close();
         if (!g_dev) {
             g_cw = c.right; g_ch = c.bottom;
             const char *no = open();

@@ -25,8 +25,8 @@ static void begin(const char *how)
     }
     om_frame_init();
     om_pace_init();
-    om_display_init();
-    om_ui_init();
+    if (!g_host) om_display_init();                     /* a host has a screen of its own .. */
+    if (!g_host || om_get_int("dev", "host-ui", 0)) om_ui_init();        /* .. and compares pictures with the original's */
     om_host_init();
 }
 

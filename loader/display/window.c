@@ -91,7 +91,8 @@ static void place(int by_window)
     confine();
     dp_present_wake();
 }
-static void toggle(void)
+void dp_confine(void) { confine(); }
+void dp_toggle(void)
 {
     remember();
     dp.mode = !dp.mode;
@@ -174,7 +175,7 @@ static LRESULT CALLBACK front(HWND h, UINT m, WPARAM wp, LPARAM lp)
         SetCursor(dp_film ? NULL : g_cursor);
         return TRUE;
     case WM_SYSKEYDOWN:
-        if (wp == VK_RETURN) { if (!(lp & 1 << 30)) toggle(); return 0; }
+        if (wp == VK_RETURN) { if (!(lp & 1 << 30)) dp_toggle(); return 0; }
         /* fall through */
     case WM_KEYDOWN: g_key[wp & 255] = 1; return next(m, wp, lp);
     case WM_SYSKEYUP:
