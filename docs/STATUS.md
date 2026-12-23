@@ -64,7 +64,7 @@ types and comments from `kb/`, verified in rhost and in an emulator, then a stan
 
 ## ★ NEXT
 **The mod loader** (owner, 2026-12-23): Patrician III on a modern machine as if it were a remaster, files to drop into the player's own game, released on GitHub. Handoff and order of work:
-`docs/plans/mod-loader.md`; first step: read the siblings' design, then a DLL that gets into the GOG and the Steam exe.
+`docs/plans/mod-loader.md`, design `loader/README.md`. The way in works for GOG and Steam; picture, mod host, settings pages, frame rate and screen sizes are being built.
 
 ## Open, ranked
 1. **The product**: longer sessions by people; church, shipyard, weapon smith, moneylender, council live.
