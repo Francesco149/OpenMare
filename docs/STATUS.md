@@ -2,7 +2,7 @@
 
 > **DERIVED FILE** — `python3 tools/gen_port_ledger.py` (the pre-commit hook runs it). Do not edit.
 
-**Emitted: 7224 of 7232 engine functions. Clean in shadow: 4586 (78.6 % of the code bytes), diverged: 0. Clean under replace: 4881. Passing in the emulator: 7142 (93.2 %).**
+**Emitted: 7224 of 7232 engine functions. Clean in shadow: 4632 (81.6 % of the code bytes), diverged: 0. Clean under replace: 4881. Passing in the emulator: 7142 (93.2 %).**
 
 ## The generated port (`Patrician3.exe`, engine = below 0x638a16)
 
@@ -16,10 +16,10 @@ of retail and the scenario ends like retail. Emulator: it matches retail's machi
 | held back: retail's code runs | 8 | 1,448 | 0.1 % |
 | no syntax tree from the decompiler | 0 | 0 | 0.0 % |
 | reached by the corpus (retail coverage) | 4515 | 1,870,305 | 83.1 % |
-| compared with retail in shadow | 4586 | 1,769,834 | 78.6 % |
-| … clean | 4586 | 1,769,834 | 78.6 % |
+| compared with retail in shadow | 4632 | 1,836,201 | 81.6 % |
+| … clean | 4632 | 1,836,201 | 81.6 % |
 | … diverged | 0 | 0 | 0.0 % |
-| reached in shadow, never compared | 54 | 40,085 | 1.8 % |
+| reached in shadow, never compared | 56 | 40,501 | 1.8 % |
 | clean under replace | 4881 | 1,974,112 | 87.7 % |
 | passes in the emulator (lockstep) | 7142 | 2,097,238 | 93.2 % |
 | mismatches in the emulator | 13 | 17,866 | 0.8 % |
@@ -30,12 +30,12 @@ of retail and the scenario ends like retail. Emulator: it matches retail's machi
 
 Coverage did not trap 849 of these functions (they are newer than its list): they count as not reached.
 
-A verdict counts only for the C that exists now. Left out because the C changed since: shadow 44, replace 0, emulator 33.
+A verdict counts only for the C that exists now. Left out because the C changed since: shadow 0, replace 0, emulator 33.
 
 | other code (not in the numbers above) | functions | code bytes | emitted | compared in shadow | … clean | clean under replace |
 |---|---:|---:|---:|---:|---:|---:|
 | static MFC / STL / CRT tail of the exe (from 0x638a16) | 1500 | 139,277 | | | | |
-| ddraw_Dll.dll (SGL renderer) | 2912 | 344,952 | 1275 | 382 | 382 | 396 |
+| ddraw_Dll.dll (SGL renderer) | 2912 | 344,952 | 1275 | 384 | 384 | 396 |
 | Archiver.dll | 895 | 79,608 | 228 | 123 | 123 | 125 |
 | AIM.dll | 466 | 89,190 | 247 | 68 | 68 | 69 |
 | Vto.dll | 723 | 68,072 | 14 | 6 | 6 | 12 |

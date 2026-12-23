@@ -187,6 +187,9 @@ explicit `--hook` wins over the row (the log says which). Grammar and mechanics:
   Bytes that retail stores without having set them are left out, field by field (`unset_bytes` in `rh_shx.c`, the same list as in `rhs.py`: add to both).
   Compared are calls on the main stack, on a worker fiber's (the call must not yield) and in a DLL's DllMain. A function called once that draws: `--shadow-dev`
   (the later passes set it).
+- **Never compared, and why** (2026-12-23, 57 of the exe, 28 of the DLLs): the call itself makes an effect that must not happen twice: presents and message pumps
+  (`ui_screen_run_modal`, `end_of_frame`), window and display set-up, mapped files (`town_view_load`, `archive_open`), files written (`save_game_write`), directory scans,
+  thread and Tls set-up, video files. What they call is compared by itself; they are left to `replace`.
 - **Every open function in few runs:** `shadow:@FILE` with the functions that have no clean row yet, over the scenarios that reach them: what is clean already
   is not shadowed again and hides nothing.
 - **Two verdicts** (`corpus --check --port ..`): *plays like retail* (status, frame, rng, fb) and *state equal*, both against pure retail of the
