@@ -10,7 +10,7 @@
 DioramaEngine). Retail Patrician 3 runs inside `rhost.exe` on the Windows box, hidden,
 deterministic; port functions are verified against it on identical state.
 
-**State** (2026-12-23 02:45; narrative: `PROGRESS.md`): the plan of record is **`docs/plans/mass-port.md`**: the whole engine as C, emitted from the decompiler's syntax tree (`tools/port/emit.py`) with names,
+**State** (2026-12-23 04:10; narrative: `PROGRESS.md`): the plan of record is **`docs/plans/mass-port.md`**: the whole engine as C, emitted from the decompiler's syntax tree (`tools/port/emit.py`) with names,
 types and comments from `kb/`, verified in rhost and in an emulator, then a standalone. **Both exist now:**
 - **Every function in place of retail's (`replace:all`): the whole corpus, 112 of 112 scenarios, plays like retail** (frame, rng, pixels; master 50996e5, 2026-12-23 00:55) and ends in an equal state but for bytes retail never sets.
 - **`openmare-standalone.exe`** (`docs/standalone.md`): the port on the live system, retail's files give data only; the proof passes, C++ exceptions as in retail. Played under wine (32 minutes beside retail, network games with a
@@ -19,8 +19,11 @@ types and comments from `kb/`, verified in rhost and in an emulator, then a stan
 - **Shadow:** 4,632 exe functions (81.6 % of the code bytes) beside retail on the same state, 0 diverge; 56 reached ones cannot be compared (an effect that must not happen twice, `tools/rhost/README.md`).
 - **Emulator:** 7,209 of 7,222 exe functions pass; 29,881 bytes (1.3 %) that something can reach were run by neither it nor the corpus.
 
+- **Hold-out** (2026-12-23): 11 scenarios recorded after the port was finished, chosen by unreached code (sea battles, boarding, town raids, a campaign, an expedition, menus, a new game at 1024x768): 11 of 11 play like retail the
+  first time, end states equal. Two of them repeat an older movie for their first 32,000 / 23,000 frames. The corpus is 123 scenarios now.
+
 ## ★ NEXT
-1. **Hold-out**: new scenarios the port was never tuned on (branch `drive`, two players, chosen by `blocks.tsv`): how many play like retail the first time?
+A sitting at the Windows desktop (human queue 0). Then the owner's choice: what a release needs, documentation, or more play into the unproven 1.3 %.
 
 ## Open, ranked
 1. **The product**: played at a Windows desktop (human queue 0); church, shipyard, weapon smith, moneylender, council live; sound heard by somebody.

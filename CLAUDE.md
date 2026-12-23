@@ -25,6 +25,7 @@ hand-written modules of `src/` are superseded function by function. Legal line: 
 | the game itself: features, rules, screens, coverage | `docs/game/README.md` |
 | a subsystem, an address, an exe / DLL fact | `docs/findings/INDEX.md`, `kb/modules.tsv` |
 | float code | `docs/findings/x87-float-semantics.md` |
+| a scenario that plays differently | `tools/port/debug/README.md` |
 | something that looks like a retail bug | `docs/findings/engine-quirks.md` |
 | an old approach | `docs/archive/` |
 

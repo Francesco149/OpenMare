@@ -14,7 +14,7 @@
 | … clean | 4632 | 1,836,201 | 81.6 % |
 | … diverged | 0 | 0 | 0.0 % |
 | reached in shadow, never compared | 56 | 40,501 | 1.8 % |
-| clean under replace | 4881 | 1,974,112 | 87.7 % |
+| clean under replace | 4889 | 1,975,493 | 87.8 % |
 | passes in the emulator (lockstep) | 7209 | 2,229,640 | 99.1 % |
 | mismatches in the emulator | 8 | 15,554 | 0.7 % |
 | unsupported by the emulator | 5 | 3,625 | 0.2 % |
@@ -29,9 +29,9 @@ A verdict counts only for the C that exists now. Left out because the C changed 
 | other code (not in the numbers above) | functions | code bytes | emitted | compared in shadow | … clean | clean under replace |
 |---|---:|---:|---:|---:|---:|---:|
 | static MFC / STL / CRT tail of the exe (from 0x638a16) | 1500 | 139,277 | | | | |
-| ddraw_Dll.dll (SGL renderer) | 2912 | 344,952 | 1275 | 383 | 383 | 396 |
+| ddraw_Dll.dll (SGL renderer) | 2912 | 344,952 | 1275 | 383 | 383 | 397 |
 | Archiver.dll | 895 | 79,608 | 228 | 123 | 123 | 125 |
-| AIM.dll | 466 | 89,190 | 247 | 67 | 67 | 69 |
+| AIM.dll | 466 | 89,190 | 247 | 67 | 67 | 70 |
 | Vto.dll | 723 | 68,072 | 14 | 6 | 6 | 12 |
 
 ## By module (`kb/modules.tsv`)
@@ -53,7 +53,7 @@ Counts of functions; KB = code bytes / 1000.
 | ui_dialog_parchment | 9 | 35 | 35 | 0 | 26 | 26 | 26 | 0 | 27 | 35 | 34 | 34 | 12 |
 | debug_dialogs | 9 | 59 | 59 | 0 | 6 | 7 | 7 | 0 | 7 | 59 | 18 | 18 | 2 |
 | ui_text_box | 2 | 16 | 16 | 0 | 9 | 9 | 9 | 0 | 9 | 16 | 13 | 13 | 5 |
-| ui_game_over | 6 | 30 | 30 | 0 | 15 | 15 | 15 | 0 | 15 | 30 | 25 | 25 | 11 |
+| ui_game_over | 6 | 30 | 30 | 0 | 15 | 15 | 15 | 0 | 16 | 30 | 25 | 25 | 11 |
 | ui_game_screen | 45 | 64 | 63 | 1 | 45 | 43 | 43 | 0 | 48 | 63 | 51 | 51 | 10 |
 | ui_multiplayer_lobby | 3 | 15 | 15 | 0 | 5 | 5 | 5 | 0 | 10 | 15 | 14 | 14 | 6 |
 | ui_title_screen | 4 | 16 | 16 | 0 | 10 | 9 | 9 | 0 | 10 | 16 | 16 | 16 | 6 |
@@ -77,7 +77,7 @@ Counts of functions; KB = code bytes / 1000.
 | ui_side_menu_info | 43 | 30 | 30 | 0 | 21 | 22 | 22 | 0 | 22 | 30 | 26 | 26 | 12 |
 | ui_side_menu_ship | 59 | 95 | 95 | 0 | 71 | 72 | 72 | 0 | 75 | 95 | 43 | 43 | 15 |
 | ui_side_menu_statistics | 5 | 23 | 23 | 0 | 17 | 17 | 17 | 0 | 17 | 23 | 22 | 22 | 11 |
-| ui_new_game_screen | 15 | 24 | 24 | 0 | 13 | 11 | 11 | 0 | 14 | 24 | 19 | 19 | 8 |
+| ui_new_game_screen | 15 | 24 | 24 | 0 | 13 | 11 | 11 | 0 | 15 | 24 | 19 | 19 | 8 |
 | ui_start_town_screen | 10 | 38 | 38 | 0 | 12 | 13 | 13 | 0 | 20 | 38 | 28 | 28 | 7 |
 | ui_statistics_chart | 37 | 44 | 44 | 0 | 32 | 33 | 33 | 0 | 34 | 44 | 27 | 27 | 12 |
 | ui_trade_window | 19 | 42 | 42 | 0 | 29 | 30 | 30 | 0 | 30 | 42 | 23 | 23 | 10 |
@@ -108,7 +108,7 @@ Counts of functions; KB = code bytes / 1000.
 | sched_events_siege | 20 | 20 | 20 | 0 | 15 | 15 | 15 | 0 | 16 | 20 | 18 | 18 | 2 |
 | sched_events_merchant | 33 | 32 | 32 | 0 | 29 | 28 | 28 | 0 | 31 | 32 | 31 | 31 | 6 |
 | mission_script | 24 | 1 | 1 | 0 | 1 | 1 | 1 | 0 | 1 | 1 | 1 | 1 | 0 |
-| sched_chain | 3 | 44 | 44 | 0 | 28 | 28 | 28 | 0 | 28 | 44 | 15 | 15 | 22 |
+| sched_chain | 3 | 44 | 44 | 0 | 28 | 28 | 28 | 0 | 29 | 44 | 15 | 15 | 22 |
 | merchant | 21 | 82 | 82 | 0 | 71 | 71 | 71 | 0 | 72 | 81 | 73 | 73 | 64 |
 | town_map | 18 | 41 | 41 | 0 | 36 | 36 | 36 | 0 | 37 | 41 | 9 | 9 | 0 |
 | captain | 3 | 17 | 17 | 0 | 16 | 16 | 16 | 0 | 16 | 17 | 15 | 15 | 6 |
@@ -130,7 +130,7 @@ Counts of functions; KB = code bytes / 1000.
 | econ_price | 6 | 18 | 18 | 0 | 14 | 13 | 13 | 0 | 14 | 18 | 15 | 15 | 6 |
 | game_world | 20 | 57 | 57 | 0 | 35 | 35 | 35 | 0 | 45 | 57 | 55 | 55 | 34 |
 | merchant_known_towns | 4 | 30 | 30 | 0 | 24 | 24 | 24 | 0 | 24 | 30 | 28 | 28 | 0 |
-| op_handlers | 58 | 185 | 185 | 0 | 92 | 92 | 92 | 0 | 103 | 185 | 132 | 132 | 1 |
+| op_handlers | 58 | 185 | 185 | 0 | 92 | 92 | 92 | 0 | 104 | 185 | 132 | 132 | 1 |
 | net_queue | 23 | 55 | 55 | 0 | 35 | 31 | 31 | 0 | 38 | 54 | 52 | 52 | 18 |
 | save_game | 10 | 36 | 36 | 0 | 14 | 14 | 14 | 0 | 16 | 36 | 30 | 30 | 15 |
 | archive_file | 8 | 43 | 43 | 0 | 34 | 34 | 34 | 0 | 35 | 43 | 36 | 36 | 7 |
@@ -148,14 +148,14 @@ Counts of functions; KB = code bytes / 1000.
 | ui_town_map | 5 | 36 | 36 | 0 | 26 | 27 | 27 | 0 | 27 | 36 | 35 | 35 | 8 |
 | water_ripple | 9 | 26 | 26 | 0 | 11 | 11 | 11 | 0 | 11 | 26 | 18 | 18 | 0 |
 | ui_menus_a | 24 | 115 | 115 | 0 | 98 | 105 | 105 | 0 | 105 | 115 | 115 | 115 | 48 |
-| ui_menus_b | 21 | 100 | 100 | 0 | 83 | 88 | 88 | 0 | 89 | 100 | 98 | 98 | 30 |
+| ui_menus_b | 21 | 100 | 100 | 0 | 83 | 88 | 88 | 0 | 90 | 100 | 98 | 98 | 30 |
 | ui_menus_c | 20 | 80 | 80 | 0 | 70 | 74 | 74 | 0 | 74 | 80 | 80 | 80 | 30 |
 | ui_arsenal | 9 | 31 | 31 | 0 | 26 | 28 | 28 | 0 | 28 | 31 | 30 | 30 | 19 |
 | ui_bank | 17 | 33 | 33 | 0 | 27 | 28 | 28 | 0 | 31 | 33 | 33 | 33 | 10 |
 | ui_town_info | 6 | 24 | 24 | 0 | 19 | 21 | 21 | 0 | 21 | 24 | 24 | 24 | 15 |
 | ui_expedition | 14 | 36 | 36 | 0 | 28 | 29 | 29 | 0 | 29 | 36 | 36 | 36 | 17 |
 | ui_rival_office | 12 | 23 | 23 | 0 | 18 | 19 | 19 | 0 | 20 | 23 | 23 | 23 | 10 |
-| ui_guild | 38 | 49 | 49 | 0 | 28 | 29 | 29 | 0 | 36 | 49 | 47 | 47 | 11 |
+| ui_guild | 38 | 49 | 49 | 0 | 28 | 29 | 29 | 0 | 39 | 49 | 47 | 47 | 11 |
 | ui_church | 15 | 41 | 41 | 0 | 27 | 29 | 29 | 0 | 29 | 41 | 39 | 39 | 17 |
 | ui_tavern | 51 | 51 | 51 | 0 | 44 | 45 | 45 | 0 | 46 | 51 | 51 | 51 | 11 |
 | ui_office | 22 | 36 | 36 | 0 | 25 | 26 | 26 | 0 | 30 | 36 | 33 | 33 | 10 |
