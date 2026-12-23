@@ -71,7 +71,10 @@ static BOOL WINAPI my_CreateProcessA(LPCSTR app, LPSTR cmd, LPSECURITY_ATTRIBUTE
     for (char *w = strtok(line, " "); w && n < 8; w = strtok(NULL, " ")) if (*w != '/') word[n++] = w;
     dp_film = 1;
     dp_present_black(1);
-    SetCursor(NULL);
+    POINT was, now; RECT c;                             /* the player hides the pointer only in part: out of the way with it */
+    GetCursorPos(&was);
+    GetWindowRect(dp.hwnd, &c);
+    SetCursorPos(c.right - 1, c.bottom - 1);
     memset(pi, 0, sizeof *pi);
     for (int i = 1, r = 1; i < n && r != 2; i++) {
         PROCESS_INFORMATION p = { 0 };
@@ -81,6 +84,7 @@ static BOOL WINAPI my_CreateProcessA(LPCSTR app, LPSTR cmd, LPSECURITY_ATTRIBUTE
         *pi = p;                                        /* the game waits for it: it is over */
     }
     dp_film = 0;
+    if (GetCursorPos(&now) && now.x == c.right - 1 && now.y == c.bottom - 1) SetCursorPos(was.x, was.y);
     SetForegroundWindow(dp.hwnd);
     dp_present_black(0);
     return pi->hProcess != NULL;
