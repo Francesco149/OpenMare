@@ -4,7 +4,8 @@
   OM_LOADER_WORK=DIR OM_DISPLAY=N python3 loader/tests/soak.py [--hours 2] [--edition gog] [--ini '...'] [--seed 1] [--mods 'mods/*' | ''] [--quick]
 
 Once a minute it does what a player does (clicks into the town, the overview, the sea map, scrolling) and writes a line to DIR/soak.tsv: minutes, what it did, game running, speed, KB of
-private memory, pictures.  Exit 1: the game is gone, stands still, or a text was released too often (core/strings.c).  A crash is in the log (`ml.py log`)."""
+private memory, pictures.  Exit 1: the game is gone, stands still, or a text was released too often (core/strings.c).  A crash is in the log (`ml.py log`).
+--card: on the Windows machine with its graphics card, never shown (tools/wintry.py run --card; one run at a time there): the game plays itself (soak_card.lua), zoomed in and out too."""
 import argparse
 import os
 import random
@@ -18,8 +19,9 @@ ML = os.path.join(ROOT, "loader", "tools", "ml.py")
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 ap.add_argument("--hours", type=float, default=2); ap.add_argument("--edition", default="gog"); ap.add_argument("--ini", default=""); ap.add_argument("--seed", type=int, default=1)
 ap.add_argument("--mods", default="mods/*"); ap.add_argument("--quick", action="store_true", help="one thing after the other, no waiting between")
+ap.add_argument("--card", action="store_true")
 a = ap.parse_args()
-W = os.environ["OM_LOADER_WORK"]
+W = os.environ.get("OM_LOADER_WORK", "/mnt/ephemeral/openmare/loader-work")
 R = random.Random(a.seed)
 
 
@@ -47,6 +49,31 @@ op[0].data.dwords[0] = 3
 mod.sym.call('op_submit')(mod.sym.ptr('g_session'), op)
 return 'fast'"""
 
+def card():
+    tool = [sys.executable, os.path.join(ROOT, "loader", "tools", "wintry.py")] + (["--steam"] if a.edition == "steam" else [])
+    win = lambda *c, **k: subprocess.run(tool + list(c), capture_output=True, text=True, **k).stdout.strip()
+    print(win("stage", "--mods", a.mods))
+    job = subprocess.Popen(tool + ["run", "--card", "--seconds", str(int(a.hours * 3600) + 120), "--ini", "dev.check_strings=on; display.stats=on; autosave.every=5; " + a.ini], stdout=subprocess.PIPE, text=True)
+    time.sleep(25); win("click", "800", "600", "330", "288"); time.sleep(4); win("click", "800", "600", "688", "561"); time.sleep(20)
+    print(win("lua", "-", input=open(os.path.join(ROOT, "loader", "tests", "soak_card.lua")).read().replace("3, ...", f"3, {a.seed}")), flush=True)
+    t0, last, bad, was = time.time(), "", "", 0
+    with open(os.path.join(W, f"soak-card-{a.edition}.tsv"), "w") as f:
+        while not bad and time.time() - t0 < a.hours * 3600 and job.poll() is None:
+            time.sleep(60)
+            s = win("lua", "return OM_SOAK()")
+            print(s, file=f, flush=True)
+            m = re.search(r"frame (\d+)", s)
+            bad = "NO ANSWER" if not m else "STANDS STILL" if int(m[1]) == was else "A TEXT WAS RELEASED TOO OFTEN" if "STRINGS:" in win("log") else ""
+            was, last = int(m[1]) if m else 0, s if m else last
+    log = win("log")
+    win("stop")
+    print(job.communicate()[0].strip())
+    print(bad or "the end", "\n" + last + "\n" + "\n".join(log.splitlines()[-12:]))
+    raise SystemExit(bool(bad))
+
+
+if a.card:
+    card()
 print(ml("start", a.edition, "--screen", "1920x1080", "--wm", "--mods", os.path.join(ROOT, a.mods) if a.mods else "", "--ini", "dev.server=on; dev.check_strings=on; display.stats=on; autosave.every=5; " + a.ini, timeout=300))
 ml("do", "wait 13; g 800 600 330 288; wait 4; g 800 600 688 561; wait 18")
 t0, last, still = time.time(), None, 0
