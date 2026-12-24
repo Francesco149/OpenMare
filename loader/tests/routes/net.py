@@ -27,7 +27,7 @@ mod.hook.entry(0x530e80, function()
         local i = SHIPS.captain_free
         local c = SHIPS.captains[i]
         SHIPS.captain_free = c.next
-        c.next, c.first_name, c.surname, c.birth_tick, c.kind, c.wage, c.f_e, c.owner = 0xffff, 3, 5, 0, 0, 20, 0, m
+        c.next, c.first_name, c.surname, c.birth_tick, c.kind, c.wage, c.f_e, c.owner = 0xffff, 3, 5, WORLD.tick - 30 * 365 * 256, 0, 20, 0, m      -- 30 years old: one without a birthday retires after some days
         for k = 0, 2 do c.skills[k] = 60 end
         SHIPS.ships[s].captain = i
       end

@@ -154,8 +154,18 @@ def as_originals(what, rec_a, rec_b, off):
     return None
 
 
+def free_stops(u, start):
+    """the bytes of the trade route pool that belong to no route: a stop's town, marks and orders are only written when it is taken (0x4d4c90); its link, town and marks have to be equal all the same"""
+    head, count = struct.unpack_from("<HH", u, start)
+    out, k = set(), head
+    while k < count and k not in out:
+        out.add(k)
+        k = struct.unpack_from("<H", u, start + 4 + 220 * k)[0]
+    return {start + 4 + 220 * k + o for k in out for o in range(4, 220)}
+
+
 def compare(pa, pb, say=print):
-    """True: nothing but what two originals differ in too"""
+    """True: nothing but what two originals differ in too, or what the code shows to be no part of the common world"""
     a, b = (unpack(open(p, "rb").read()) for p in (pa, pb))
     same = True
     sa, sb = (os.path.splitext(p)[0] + ".pst" for p in (pa, pb))
@@ -174,6 +184,8 @@ def compare(pa, pb, say=print):
     known, other = collections.Counter(), []
     diffs = [i for i in range(len(a)) if a[i] != b[i]]
     r = 0
+    start = m[BLOCKS.index("routes") - 1] + 4
+    unused = free_stops(a, start) & free_stops(b, start)
     for i in diffs:
         name = None
         if i < m[0]:
@@ -187,6 +199,7 @@ def compare(pa, pb, say=print):
                 name = as_originals(what, a[s:e], b[s:e], i - s)
                 at = (what, n, i - s)
             else:
+                name = "trade route pool: leftover memory in stops of no route" if i in unused else None
                 at = (BLOCKS[sum(1 for x in m if x < i)], 0, i)
         if name:
             known[name] += 1
