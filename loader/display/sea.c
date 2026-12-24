@@ -14,7 +14,7 @@
 #define NOW AT(uint32_t, 0x6dccf0)
 enum { X = 5, Y = 6, W = 11, H = 12, SPRITES = 172 / 4, FLAG = 204 / 4, WAY_COUNT = 10524 / 4, WRECK_X = 10420 / 4, WRECK_Y = 10424 / 4, WRECKS = 10716 / 4, LAST = 10508 / 4, DELAY = 10520 / 4 };    /* ui_nav_map_t in ints */
 enum { PLACE_X = 10724 / 2, PLACE_Y, WAY = 10452 / 2, BOB = 11020 / 2 };             /* .. in int16: the corner of what is seen, in pixels of the map; the numbered points of a route */
-enum { BANDED = 11044 };                                /* .. in bytes: a rectangle is being drawn around ships */
+enum { BANDED = 11044, SHIFTED = 11051 };               /* .. in bytes: a rectangle is being drawn around ships; 0: the next scrolling draws all anew instead of moving the finished picture */
 enum { MAP_W = 2400, MAP_H = 1800, SITES = 40, SITE = 13, DOT = 26, ICON = 20, GLIDE = 130 };
 #define TABLE ((int32_t *)(uintptr_t)0x6ddb90)          /* for each site of a town the places of its dot, name, marks and ships' label, all in pixels of the map */
 
@@ -60,6 +60,7 @@ static void follow(int *v)                              /* the game has put it s
 }
 
 /* ---- from turn to turn ---- */
+static void anew(int *v) { ((uint8_t *)v)[SHIFTED] = 0; }        /* what is on the screen is no picture at zoom 1: ui_nav_map scrolling (4538e0) would move it, up to 128 pixels a turn, and take that part out of the dirty rectangles */
 static void glide(void) { g_from = dp_sea.z; g_ms = 0; g_ax = g_px + g_mx / dp_sea.z; g_ay = g_py + g_my / dp_sea.z; }
 static void enter(int *v)
 {
@@ -80,7 +81,8 @@ static void leave(int *v, int gone)                     /* gone: the picture jum
         frame(v);
     }
     dp_sea.z = 1; dp_sea.cx = dp_sea.cy = 0; g_ms = -1;
-    dp_mirror_redraw();
+    if (v) anew(v);
+    dp_mirror_back();
 }
 static int g_seen;                                      /* the last turn has shown the map zoomed: else no glide */
 static void turn(void)
@@ -95,7 +97,7 @@ static void turn(void)
         if (can && dp_mirror_troubles() != before) {
             const DWORD now = GetTickCount();
             om_log("zoom: the graphics card's picture is gone: the sea map at 1 until it is back");
-            if (n >= 3 - 1 && now - at[(n + 1) % 3] < 120000) om_log("zoom: that was the third time: it stays at 1"), g_want = 1, n = 0; else at[n++ % 3] = now;
+            if (n >= 3 - 1 && now - at[(n + 1) % 3] < 120000) dp_zoom_gives_up("the graphics card has failed three times"), g_want = 1, n = 0; else at[n++ % 3] = now;
         }
         leave(v, 1);
         g_seen = can;
@@ -106,7 +108,7 @@ static void turn(void)
         if (!dp_sea.need) { asked = 0; g_seen = can; return; }
         if (!asked) asked = GetTickCount() | 1;
         if (!dp_zoom_blind() && !dp_mirror_trusted()) {
-            if ((int)(GetTickCount() - asked) > 5000) om_log("zoom: the graphics card does not take part"), g_want = 1, asked = 0;
+            if ((int)(GetTickCount() - asked) > (dp_mirror_off ? 0 : 5000)) dp_zoom_gives_up("the graphics card does not take part"), g_want = 1, asked = 0;
             return;
         }
         asked = 0;
@@ -131,6 +133,7 @@ static void turn(void)
         if (u >= 1) dp_mouse_again();
     }
     g_edge_w += v[W] - dp_sea.w; g_edge_h += v[H] - dp_sea.h;
+    anew(v);
     dp_mirror_redraw();
 }
 int dp_sea_hide(void)                                   /* as dp_zoom_hide */

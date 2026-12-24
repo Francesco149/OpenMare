@@ -88,20 +88,21 @@ static int g_stale;                                     /* the texture g_tex is 
 static UINT g_flags; static int g_tw, g_th, g_cw, g_ch, g_tearing;
 
 /* ---- the picture drawn on the card (mirror_card.cpp) ---- */
-static int g_mirror, g_strikes;                         /* 1 = the card's side is open; the third difference is the last */
+int dp_mirror_off;
+static int g_mirror, g_strikes; static DWORD g_struck[3];        /* 1 = the card's side is open; differences, and when: the third within two minutes is the last */
 static int g_soft;                                      /* the device is Windows' own program, not a graphics card */
 static int g_warming;                                   /* the card is not ready yet: nobody listens, the CPU's picture is shown */
 static void mirror_open(void)
 {
-    if (!dp.renderer || g_strikes >= 3) return;
-    if (dp.renderer == AUTO && g_soft) { om_log("mirror: no graphics card here, only a program that plays one: the picture of the CPU is shown"); g_strikes = 3; return; }
+    if (!dp.renderer || dp_mirror_off) return;
+    if (dp.renderer == AUTO && g_soft) { om_log("mirror: no graphics card here, only a program that plays one: the picture of the CPU is shown"); dp_mirror_off = 1; return; }
     if (dp.renderer == AUTO && *dp_slow_card && !lstrcmpA(dp_slow_card, dp_card)) {
         static int said;
         if (!said++) om_log("mirror: %s was too slow for it (slow-card in settings.ini): the picture of the CPU is shown", dp_card);
         return;
     }
     const char *no = card_open(g_dev, g_ctx);
-    if (no) { om_log("mirror: %s: the picture of the CPU is shown", no); card_close(); g_strikes = 3; return; }
+    if (no) { om_log("mirror: %s: the picture of the CPU is shown", no); card_close(); dp_mirror_off = 1; return; }
     g_mirror = g_warming = 1;
 }
 static void mirror_close(void) { if (g_mirror) dp_mirror_want(0); g_mirror = g_warming = 0; card_close(); }
@@ -126,11 +127,13 @@ static HRESULT mirror_draw(void)                        /* what has arrived; not
         if (g_mirror) card_handed();
         if (card.limit != limit) om_log("mirror: no room on the graphics card for %d times the size", card.limit + 1), dp_mirror_want(1);
         if (card.different) {
-            g_strikes++;
-            om_log("mirror: %u pixels differ from the CPU's picture in %d,%d..%d,%d of picture %u: %s", card.bad_pixels, card.bad[0], card.bad[1], card.bad[2], card.bad[3], card.serial, g_strikes < 3 ? "it begins anew" : "it stays off until the next start");
+            const DWORD now = GetTickCount();
+            dp_mirror_off = g_strikes >= 2 && now - g_struck[(g_strikes + 1) % 3] < 120000;
+            g_struck[g_strikes++ % 3] = now;
+            om_log("mirror: %u pixels differ from the CPU's picture in %d,%d..%d,%d of picture %u: %s", card.bad_pixels, card.bad[0], card.bad[1], card.bad[2], card.bad[3], card.serial, dp_mirror_off ? "it stays off until the next start" : "it begins anew");
             card_tell(om_log);
             card.different = 0;
-            dp_mirror_want(g_strikes < 3);
+            dp_mirror_want(!dp_mirror_off);
         } else if (compared != card.compared) dp_mirror_trust();
         dp_mirror_drawn();                              /* last: a new beginning waits for it, and takes the trust back */
     }

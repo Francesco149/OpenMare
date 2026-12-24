@@ -127,7 +127,7 @@ static void leave(int *v, int gone)                     /* gone: the picture jum
         anew(v);
     }
     dp_zoom.z = 1; dp_zoom.cx = dp_zoom.cy = 0; g_ms = -1;
-    dp_mirror_redraw();
+    dp_mirror_back();
 }
 static int g_seen;                                      /* the last turn has shown the town zoomed: no glide on the way back from a window or the sea map */
 static void turn(void)
@@ -143,7 +143,7 @@ static void turn(void)
         if (can && dp_mirror_troubles() != before) {
             const DWORD now = GetTickCount();
             om_log("zoom: the graphics card's picture is gone: at 1 until it is back");
-            if (n >= 3 - 1 && now - at[(n + 1) % 3] < 120000) om_log("zoom: that was the third time: it stays at 1"), g_want = 1, n = 0; else at[n++ % 3] = now;
+            if (n >= 3 - 1 && now - at[(n + 1) % 3] < 120000) dp_zoom_gives_up("the graphics card has failed three times"), g_want = 1, n = 0; else at[n++ % 3] = now;
         }
         leave(v, 1);
         g_seen = can;
@@ -154,7 +154,7 @@ static void turn(void)
         if (!dp_zoom.need) { asked = 0; g_seen = can; if (can) g_left.town = -1; return; }
         if (!asked) asked = GetTickCount() | 1;
         if (!g_blind && !dp_mirror_trusted()) {
-            if ((int)(GetTickCount() - asked) > 5000) om_log("zoom: the graphics card does not take part"), g_want = 1, asked = 0;
+            if ((int)(GetTickCount() - asked) > (dp_mirror_off ? 0 : 5000)) dp_zoom_gives_up("the graphics card does not take part"), g_want = 1, asked = 0;
             return;
         }
         asked = 0;
@@ -202,6 +202,12 @@ void dp_zoom_tell(double want)                          /* .. and how to get bac
     char t[60];
     wsprintfA(t, want == 1 ? "Zoom 100%%" : "Zoom %d%%   (Home: 100%%)", (int)(want * 100 + 0.5));
     om_notice(t);
+}
+void dp_zoom_gives_up(const char *why)                  /* else the player would turn the wheel and nothing would happen */
+{
+    char t[100];
+    wsprintfA(t, "No zoom: %s", why);
+    om_log("%s", t); om_notice(t);
 }
 static void step(int way, POINT p)
 {
