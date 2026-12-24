@@ -17,7 +17,7 @@
 
 extern "C" { volatile long fine_cells[CELLS_DOWN][CELLS_ACROSS]; volatile int fine_wanted, fine_off; extern const uint8_t fine_net[], fine_net_end[], fine_edges[], fine_edges_end[]; }
 
-enum { SHEET = 352, PAD = 12, SEES = 34, JOB = 260, MOST = 512, GRID = 256, BLOCK = 128, PAGE = 2048, CELL = 32, ACROSS = PAGE / CELL };
+enum { SHEET = 352, PAD = 12, PAD_SMALL = 8, SEES = 34, JOB = 260, MOST = 512, GRID = 256, BLOCK = 128, PAGE = 2048, CELL = 32, ACROSS = PAGE / CELL };
 enum { KEY, BLEND, COPY, OTHER };                       /* as in mirror.hlsl */
 enum { FADE_MS = 250, AT_REST_MS = 250 };
 
@@ -155,6 +155,12 @@ static void again(rect r)                               /* the game shall draw t
 }
 static void shown(int part, int block, rect r) { auto &s = g_shown[g_showns++ % 8192]; s.part = part; s.block = block; s.r = r; }
 static uint32_t weight(uint32_t since) { const float t = float(g_now - since) / FADE_MS; return t >= 1 ? 256 : uint32_t(256 * t * t * (3 - 2 * t)); }
+static int g_mid_x, g_mid_y;                            /* of the view */
+static int score(rect r)                                /* the largest first, and those in the middle of the view */
+{
+    const float dx = float((r.x0 + r.x1) / 2 - g_mid_x) / (g_mid_x + 1), dy = float((r.y0 + r.y1) / 2 - g_mid_y) / (g_mid_y + 1), far_off = sqrtf(dx * dx + dy * dy);
+    return int(float(r.x1 - r.x0) * (r.y1 - r.y0) * (far_off > 1 ? 0.5f : 1 - far_off / 2));
+}
 static int wanted_k(int scale) { return scale > 2 ? 4 : 2; }
 static int find_piece(uint64_t id, rect r, int k)       /* one that has all of this, finished if there is one */
 {
@@ -206,7 +212,7 @@ static void one(const m_call *c, picture *k, int kind, rect r, rect all, int fix
         }
         if (!q.next && g_news < 2048) g_new[g_news++] = i;
     }
-    for (int j : { q.now, q.next }) if (j) { piece &p = g_piece[j]; p.used = g_now; if (p.state == WANTED) source(p, c, k, kind), p.score = high(p.score, (seen.x1 - seen.x0) * (seen.y1 - seen.y0)); }
+    for (int j : { q.now, q.next }) if (j) { piece &p = g_piece[j]; p.used = g_now; if (p.state == WANTED) source(p, c, k, kind), p.score = high(p.score, score(seen)); }
     const uint32_t w = q.now ? weight(q.since) : 0;
     out(o, q.now ? &g_piece[q.now] : NULL, w, all);
     q.settled = w == 256;
@@ -215,6 +221,7 @@ static void one(const m_call *c, picture *k, int kind, rect r, rect all, int fix
 int fine_call(const m_call *c, int kind, int scale, int on_screen, int x0, int y0, int x1, int y1, fine_op *to, int room)
 {
     picture *k = at_place(c->src);
+    g_mid_x = c->dst_w / 2; g_mid_y = c->dst_h / 2;
     const int stretched = c->entry >= E_STRETCH;
     if (!k || !k->id || c->sx < 0 || c->sy < 0 || c->sx + c->sw > k->w || c->sy + c->sh > k->h || x0 >= x1 || y0 >= y1) return 0;
     const rect r = { c->sx, c->sy, c->sx + c->sw, c->sy + c->sh }, seen = { x0, y0, x1, y1 };
@@ -350,7 +357,7 @@ int fine_ground_copy(int sx, int sy, int x0, int y0, int x1, int y1, int scale, 
             b->next = new_piece(id);
             if (b->next) { piece &p = g_piece[b->next]; p.r = wider(q, 1); p.k = want; p.kind = COPY; p.block = int(b - g_block) + 1; b->stale = 0; }
         }
-        for (int j : { b->now, b->next }) if (j) { piece &p = g_piece[j]; p.used = g_now; if (p.state == WANTED) p.score = (s.x1 - s.x0) * (s.y1 - s.y0) * (fits ? 1 : 4); }        /* the ground first */
+        for (int j : { b->now, b->next }) if (j) { piece &p = g_piece[j]; p.used = g_now; if (p.state == WANTED) p.score = score({ x0 + s.x0 - mx, y0 + s.y0 - my, x0 + s.x1 - mx, y0 + s.y1 - my }) * (fits ? 1 : 4); }        /* the ground first */
         /* fine where it is known, the curve beside that: at most two strips more at the edges of the view while it moves */
         const uint32_t w = b->now ? weight(b->since) : 0; const rect k = b->now ? meet(s, b->have) : rect{ 0, 0, 0, 0 };
         rect strip[3]; int strips = 0; const int good = w && !empty(k) && n + 2 <= room;
@@ -458,7 +465,7 @@ static int read_net(const uint8_t *file, const uint8_t *end, layer *to, int &cou
 enum { TIMES = 6 };
 static struct { ID3D11Query *whole, *from, *to; float cost; int busy; } g_time[TIMES]; static int g_next_time;
 static float g_rate;                                    /* ns for one of the cost; 0 = not known yet */
-static float g_done_cost; static int g_measured, g_fixed;        /* g_fixed: a test: so many ms after each picture, on a card that is too slow for the player */
+static double g_ms, g_px; static int g_measured, g_fixed;        /* g_fixed: a test: so many ms after each picture, on a card that is too slow for the player */
 static void times(void)
 {
     for (auto &t : g_time) {
@@ -467,7 +474,7 @@ static void times(void)
         t.busy = 0;
         if (d.Disjoint || !d.Frequency || b <= a) continue;
         const double ns = double(b - a) * 1e9 / d.Frequency; const float r = float(ns / t.cost);
-        S.ms += ns / 1e6;
+        S.ms += ns / 1e6; g_ms += ns / 1e6;
         g_rate = g_measured++ < 3 ? (g_rate ? low(int(g_rate * 1e4f), int(r * 1e4f)) / 1e4f : r) : g_rate + (r - g_rate) * 0.1f;
     }
 }
@@ -504,7 +511,7 @@ const char *fine_open(ID3D11Device *d, ID3D11DeviceContext *c)
     if (!g_tile) return "no memory";
     memset(g_taken, 0, sizeof g_taken); memset(g_piece, 0, sizeof g_piece); memset(g_piece_of, 0, sizeof g_piece_of); memset(g_part, 0, sizeof g_part); memset(g_block, 0, sizeof g_block); memset(g_shown, 0xff, sizeof g_shown);
     for (int i = 1; i < PIECES; i++) g_piece[i].next = i + 1 < PIECES ? i + 1 : 0;
-    g_spare = 1; g_cells = 0; g_waiting = g_parts = g_tiles = g_blocks = g_useds = g_news = g_steps = g_at = g_windows = 0; g_showns = 0; g_rate = 0; g_measured = 0; g_ground = {}; g_done_cost = 0;
+    g_spare = 1; g_cells = 0; g_waiting = g_parts = g_tiles = g_blocks = g_useds = g_news = g_steps = g_at = g_windows = 0; g_showns = 0; g_rate = 0; g_measured = 0; g_ground = {}; g_ms = g_px = 0;
     forget_pictures();
     g_open = 1;
     return NULL;
@@ -560,26 +567,29 @@ static int run_net(const layer *n, int count, ID3D11ShaderResourceView *in, ID3D
     return 1 - to;
 }
 /* the next sheet: what is wanted most, as many windows as fit */
+struct wish { float s; int i; };
+static int __cdecl more_wanted(const void *a, const void *b) { const float d = ((const wish *)b)->s - ((const wish *)a)->s; return d > 0 ? 1 : d < 0 ? -1 : 0; }
 static int begin_sheet(ID3D11ShaderResourceView *store, ID3D11UnorderedAccessView *targets)
 {
     static const float zero[4] = {};
     const int fast = g_rate > 0 && g_measured >= 3, limit = g_fixed ? int(SHEET) : fast ? high(128, low(SHEET, int(sqrtf(1.0e6f / (g_rate * 16))) & ~7)) : 128;       /* a dispatch of 1 ms at most, if the card is known */
     int x = 0, y = 0, row = 0, used_w = 0, keys = 0;
     g_windows = g_steps = g_at = g_nn = 0; g_sheet_px = g_sheet_cost = 0;
-    for (int full = 0; !full && g_windows < WINDOWS; ) {
-        int best = 0; float most = -1;
-        for (int i = 1; i < PIECES; i++) {
-            piece &p = g_piece[i];
-            if (p.state != WANTED && !(p.state == WORKING && p.jobs & 0x100)) continue;      /* 0x100: not all of its windows have been done */
-            if (p.state == WANTED && g_now - p.used > 20000) { free_piece(i); continue; }
-            const float s = p.state == WORKING ? 1e9f : (1 + p.score) * (g_now - p.used < 1500 ? 1 : 0.02f);
-            if (s > most && p.score >= 0) most = s, best = i;
-        }
-        if (!best) break;
+    static wish list[PIECES]; int n_list = 0;
+    for (int i = 1; i < PIECES; i++) {
+        piece &p = g_piece[i];
+        if (p.state != WANTED && !(p.state == WORKING && p.jobs & 0x100)) continue;      /* 0x100: not all of its windows have been done */
+        if (p.state == WANTED && g_now - p.used > 20000) { free_piece(i); continue; }
+        const int large = p.r.x1 - p.r.x0 > 104 || p.r.y1 - p.r.y0 > 104;
+        list[n_list++] = { p.state == WORKING ? 1e9f : (1 + p.score) * (g_now - p.used < 1500 ? 1 : 0.02f) * (g_px == 0 && large ? 0.001f : 1), i };        /* the very first sheet is a small one: nobody knows the card yet */
+    }
+    qsort(list, n_list, sizeof *list, more_wanted);
+    for (int at = 0, full = 0, no_room = 0; !full && g_windows < WINDOWS && at < n_list; at++) {
+        const int best = list[at].i;
         piece &p = g_piece[best];
         if (!true_still(p)) { free_piece(best); continue; }
         if (p.state == WANTED) {
-            if (!place(p)) { p.score = -1; if (g_windows) break; continue; }                 /* no room: fine_frame's calls ask again */
+            if (no_room || !place(p)) { no_room = 1; continue; }       /* everything there is in use: the curve stays until something is not */
             p.state = WORKING; g_waiting--; p.jobs = 0x100; p.whole = 1;
             if (p.block) p.all = there(), p.whole = within(wider(p.r, SEES - 1), p.all);
         }
@@ -587,7 +597,8 @@ static int begin_sheet(ID3D11ShaderResourceView *store, ID3D11UnorderedAccessVie
         for (int j = p.score >> 24 & 63; p.jobs & 0x100; ) {
             const int jx = p.r.x0 + j % across * JOB, jy = p.r.y0 + j / across * JOB;
             const rect r = { jx, jy, low(jx + JOB, p.r.x1), low(jy + JOB, p.r.y1) };
-            const int l = low(SEES, high(r.x0 - p.all.x0, 0) + PAD), t = low(SEES, high(r.y0 - p.all.y0, 0) + PAD), w = r.x1 - r.x0 + l + low(SEES, high(p.all.x1 - r.x1, 0) + PAD), h = r.y1 - r.y0 + t + low(SEES, high(p.all.y1 - r.y1, 0) + PAD);
+            const int pad = high(r.x1 - r.x0, r.y1 - r.y0) <= 48 ? PAD_SMALL : PAD;         /* people */
+            const int l = low(SEES, high(r.x0 - p.all.x0, 0) + pad), t = low(SEES, high(r.y0 - p.all.y0, 0) + pad), w = r.x1 - r.x0 + l + low(SEES, high(p.all.x1 - r.x1, 0) + pad), h = r.y1 - r.y0 + t + low(SEES, high(p.all.y1 - r.y1, 0) + pad);
             const int wide = g_windows ? high(limit, used_w) : SHEET;
             if (x + w > wide) x = 0, y += row, row = 0;
             if (y + h > (g_windows ? limit : SHEET) || g_windows == WINDOWS) { full = 1; p.score = (p.score & 0xffffff) | j << 24; break; }
@@ -635,19 +646,20 @@ static void end_sheet(void)
         p.jobs--;
         if (!p.jobs) p.state = DONE, p.score = 0, S.pieces++;
     }
-    S.sheets++; S.px += g_sheet_px; g_windows = g_steps = g_at = 0;
+    S.sheets++; S.px += g_sheet_px; g_px += g_sheet_px; g_windows = g_steps = g_at = 0;
     /* A picture with people: all of them at once, or they would change from step to step while they walk.  So nothing of a picture is shown before everything that was asked of it lately is there */
     static uint8_t wait[PICTURES]; memset(wait, 0, sizeof wait);
-    for (int i = 1; i < PIECES; i++) { const piece &p = g_piece[i]; if ((p.state == WANTED || p.state == WORKING) && !p.block && p.score >= 0 && g_now - p.used < 3000) if (picture *k = at_place(p.at)) wait[k - g_pic] = 1; }
+    for (int i = 1; i < PIECES; i++) { const piece &p = g_piece[i]; if ((p.state == WANTED || p.state == WORKING) && !p.block && g_now - p.used < 3000) if (picture *k = at_place(p.at)) wait[k - g_pic] = 1; }
     for (int i = 1; i < PIECES; i++) { const piece &p = g_piece[i]; if (p.state == DONE && !p.block) if (picture *k = at_place(p.at)) if (!wait[k - g_pic]) k->open = 1; }
 }
 static void judge(void)                                 /* a card that would need minutes for a town is left alone */
 {
     static int said, any = -1;
     if (any < 0) any = om_get_int("dev", "slow-pictures", 0);
-    if (said || g_measured < 4 || g_done_cost < 2.0e6f) return;
+    if (said || g_px == 0) return;
+    for (auto &t : g_time) if (t.busy) return;           /* the first sheet, all of it */
     said = 1;
-    const double speed = g_sheet_px / g_sheet_cost / g_rate * 1e3;         /* million pixels a second */
+    const double speed = g_px / 1e3 / g_ms;             /* million pixels a second, with their surroundings.  A town has about three */
     om_log("pictures: the graphics card enlarges %.2f million pixels a second", speed);
     if (speed >= 0.1 || any) return;
     om_log("pictures: it is too slow for finer pictures: they stay as they are");
@@ -674,17 +686,16 @@ void fine_work(ID3D11UnorderedAccessView *targets, ID3D11ShaderResourceView *sto
     static int stats = -1; static uint32_t said;
     if (stats < 0) stats = om_get_int("display", "stats", 0);
     if (stats && g_now - said >= 10000) said = g_now, fine_stats();
-    if (g_at == g_steps && !(whole && begin_sheet(store, targets))) return;
+    judge();
+    if (fine_off || (g_at == g_steps && !(whole && begin_sheet(store, targets)))) return;
     auto &q = g_time[g_next_time % TIMES];
     if (q.busy) return;                                 /* the card is far behind: nothing more for now */
-    judge();
-    if (fine_off) return;
     const double budget = g_fixed ? g_fixed : turn * 0.3 < 0.3 ? 0.3 : turn * 0.3 > 6 ? 6 : turn * 0.3;
     const float may = g_rate > 0 ? float(budget * 1e6 / g_rate) : 0;
     ctx->Begin(q.whole); ctx->End(q.from);
     float cost = 0;
     while (g_at < g_steps && (g_step[g_at].cs == cs_cut || cost == 0 || cost + g_step[g_at].cost <= may)) cost += g_step[g_at].cost, run(g_step[g_at++]);        /* cut: at once, what it reads may be gone in the next picture */
     ctx->End(q.to); ctx->End(q.whole);
-    q.cost = cost; q.busy = 1; g_next_time++; g_done_cost += cost;
+    q.cost = cost; q.busy = 1; g_next_time++;
     if (g_at == g_steps) end_sheet();
 }

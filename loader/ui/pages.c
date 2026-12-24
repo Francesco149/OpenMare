@@ -20,7 +20,7 @@ static const om_row display[] = {
     DISPLAY(OM_CHOICE, "Interface size", "interface", "auto", "Larger: texts and buttons are easier to read, and less of the town and the sea is in view.", .choices = dp_interfaces, .off = dp_size_fixed),
     DISPLAY(OM_CHOICE, "Scaling", "filter", "sharp", "How the picture is enlarged. Whole steps keeps every pixel square and may leave a black border.", .choices = filter),
     DISPLAY(OM_CHOICE, "Letters", "renderer", "auto", "Sharp: where the picture is enlarged, the graphics card draws it with finer letters.", .choices = renderer, .off = without_card),
-    DISPLAY(OM_CHOICE, "Pictures", "pictures", "fine", "Fine: where the picture is enlarged or zoomed, houses, ships, people and the ground have clean lines instead of squares. They become finer a few seconds after they come into view. Needs a quick graphics card and sharp letters.", .choices = pictures, .off = no_pictures),
+    DISPLAY(OM_CHOICE, "Pictures", "pictures", "fine", "Fine: enlarged or zoomed, houses, ships and people have clean lines instead of squares, soon after they come into view. Needs a fast graphics card and sharp letters.", .choices = pictures, .off = no_pictures),
     DISPLAY(OM_CHOICE, "Frames per second", "fps", "auto", "How often a new picture is drawn. The game itself keeps its original pace.", .choices = fps),
     DISPLAY(OM_CHOICE, "Town scrolling", "scroll", "smooth", "Smooth: the town glides pixel by pixel. In steps: it jumps from cell to cell, as in 2003.", .choices = scroll),
     DISPLAY(OM_SWITCH, "Zoom with the wheel", "zoom", "on", "The mouse wheel brings the town or the sea map closer or shows more of it. Home or a click with the wheel goes back. Needs a graphics card, sharp letters and smooth scrolling.", .off = no_zoom),
