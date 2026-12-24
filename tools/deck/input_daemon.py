@@ -5,7 +5,7 @@
 # device makes every later key count.  Gone at reboot; `deck input-stop` ends it.
 #
 # Protocol: one line per batch written to /tmp/deck_input.fifo:  "key TOKEN ... DONE_PATH"
-#   TOKEN = name[:hold_ms] | wait:ms | move@X,Y click@ rclick@ mclick@ dclick@ (from the corner of the focused window), nudge@DX,DY | wheel@N | hold@KEY release@KEY ;  DONE_PATH is created when the batch is through.
+#   TOKEN = name[:hold_ms] | wait:ms | move@X,Y click@ rclick@ mclick@ dclick@ (from the corner of the focused window), nudge@DX,DY | wheel@N | hold@KEY release@KEY ;  DONE_PATH is created when the batch is through; in it, the tokens nobody understood.
 # No virtual gamepad: a persistent fake Xbox pad makes Steam treat it as an external controller (its "External
 # Controller Translation" notice, and it can take the player-1 slot from the Deck's own controls).
 #
@@ -26,7 +26,7 @@ for k in dir(e):
         v = getattr(e, k)
         if isinstance(v, int) and 0 < v < 0x100:
             keys.setdefault(k[4:].lower(), v)
-keys.update({"esc": e.KEY_ESC, "return": e.KEY_ENTER, "ctrl": e.KEY_LEFTCTRL, "shift": e.KEY_LEFTSHIFT,
+keys.update({"esc": e.KEY_ESC, "escape": e.KEY_ESC, "return": e.KEY_ENTER, "ctrl": e.KEY_LEFTCTRL, "shift": e.KEY_LEFTSHIFT,
              "alt": e.KEY_LEFTALT})
 kbd = UInput({e.EV_KEY: sorted(set(keys.values()))}, name="deck-tool keyboard")
 # relative only: gamescope drops the motion of an absolute device, and the kernel makes a joystick of it
@@ -101,7 +101,7 @@ while True:
             tok = line.split()
             if len(tok) < 2:
                 continue
-            mode, spec, done = tok[0], tok[1:-1], tok[-1]
+            mode, spec, done, unknown = tok[0], tok[1:-1], tok[-1], []
             for s in spec:
                 if s.startswith("wait:"):
                     time.sleep(int(s[5:]) / 1000)
@@ -111,7 +111,7 @@ while True:
                         with lock:
                             pointer(*s.split("@", 1))
                     except (KeyError, ValueError):
-                        pass
+                        unknown.append(s)
                     time.sleep(0.12)
                     continue
                 k, _, ms = s.partition(":")
@@ -120,6 +120,8 @@ while True:
                     with lock:
                         tap(kbd, e.EV_KEY, keys[k.lower()], 1, 0, ms)
                 except KeyError:
-                    pass
+                    unknown.append(s)
                 time.sleep(0.12)
-            open(done, "w").close()
+            with open(done + ".new", "w") as out:
+                out.write(" ".join(unknown))
+            os.rename(done + ".new", done)

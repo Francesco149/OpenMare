@@ -63,7 +63,9 @@ fi
 d=/tmp/deck_input.done.$$
 echo "{mode} {' '.join(keys)} $d" > /tmp/deck_input.fifo
 for i in $(seq {budget * 10}); do [ -f $d ] && break; sleep 0.1; done
-unlink $d 2>/dev/null
+if ! [ -f $d ]; then echo "deck: the input daemon did not answer (/tmp/deck_input.log on the Deck)" >&2; exit 1; fi
+if [ -s $d ]; then echo "deck: unknown, not sent: $(cat $d)" >&2; unlink $d; exit 1; fi
+unlink $d
 """, timeout=budget + 30)
     if r.returncode:
         sys.exit(r.stderr)
