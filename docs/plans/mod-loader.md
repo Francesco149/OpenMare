@@ -63,13 +63,13 @@ renderer comes later as a second listener on the same blits, checked against the
 | network games | `findings/network-with-loader.md`, `loader/tests/network.py` | the same world on both computers, two copies on one machine under wine: with and without the loader, different settings, GOG with Steam's code, saves loaded again; not tried: two real machines, Windows |
 | the recorded games with the loader inside | `loader/tests/off.py`, rhost `--attach` | all 123 with everything switched off: the same random numbers, pictures and files as without it (two state words apart, both explained); again before a release |
 | another mod in the folder, a patched exe | `loader/core/others.c` | the loader stays off and says why; tried with stand-ins, not with the real rivals |
-| GPU renderer | `plans/gpu-renderer.md`, `findings/sgl-census.md`, prototype `loader/display/mirror/` | in the loader, on by default (`[display] renderer = auto`): the picture 2 to 4 times as large with sharp letters where it is enlarged; equal to the original in every frame compared, on the owner's card too; not tried: cards of AMD and Intel, a 4K monitor; next: zoom |
+| GPU renderer | `plans/gpu-renderer.md`, `findings/sgl-census.md`, prototype `loader/display/mirror/` | in the loader, on by default (`[display] renderer = auto`): the picture 2 to 4 times as large with sharp letters where it is enlarged; equal to the original in every frame compared, on the owner's card and the Deck too; not tried: cards of AMD and Intel, a 4K monitor; next: zoom |
 
 Then:
 1. A real run on Windows by the owner: the GOG copy is ready at `C:\om-play\Patrician III` on cutestation (updated from the zip); Steam's wrapped exe needs Steam running.
 2. Comfort, second set, ranked in `reference/mods-and-wishes.md`. Of the fixes only those for network games are open (`findings/fixes.md`).
 3. The GPU renderer in the order of `plans/gpu-renderer.md`: mirror, sharp text, zoom, larger pictures.
-4. Release: hours of play on both editions (`loader/tests/soak.py`, `--card`), `loader/tests/off.py`, the owner's go. Then: `loader/CHANGELOG.md` gets its date, tag `loader-v0.1.0` = `OM_VERSION`; the workflow builds and
+4. Release: hours of play on both editions (`loader/tests/soak.py`, `--card`), `loader/tests/off.py`, the owner's go. The rules for weak cards changed after the last hours of play (2026-12-24, evening: `fine.cpp`, `mirror_card.cpp`): one more run on the card first. Then: `loader/CHANGELOG.md` gets its date, tag `loader-v0.1.0` = `OM_VERSION`; the workflow builds and
    makes a **draft** with these notes; publish it on GitHub; `LOADER_DOWNLOAD` in `tools/site/build.py` shows the download on the site.
 Document on the way: names and records in `kb/`, findings in `docs/findings/`, one page per loader part in `loader/docs/`.
 

@@ -515,14 +515,14 @@ static const uint8_t *read_net(const uint8_t *file, const uint8_t *end, layer *t
 enum { TIMES = 6 };
 static struct { ID3D11Query *whole, *from, *to; float cost; int busy; } g_time[TIMES]; static int g_next_time;
 static float g_rate;                                    /* ns for one of the cost; 0 = not known yet */
-static double g_ms, g_px; static int g_measured, g_fixed;        /* g_fixed: a test: so many ms after each picture, on a card that is too slow for the player */
+static double g_ms, g_px; static int g_measured, g_fixed, g_lost, g_too_slow;        /* g_fixed: a test: so many ms after each picture, on a card that is too slow for the player */
 static void times(void)
 {
     for (auto &t : g_time) {
         D3D11_QUERY_DATA_TIMESTAMP_DISJOINT d; UINT64 a, b;
         if (!t.busy || ctx->GetData(t.whole, &d, sizeof d, D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK || ctx->GetData(t.from, &a, 8, D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK || ctx->GetData(t.to, &b, 8, D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK) continue;
         t.busy = 0;
-        if (d.Disjoint || !d.Frequency || b <= a) continue;
+        if (d.Disjoint || !d.Frequency || b <= a) { g_lost = 1; continue; }
         const double ns = double(b - a) * 1e9 / d.Frequency; const float r = float(ns / t.cost);
         S.ms += ns / 1e6; g_ms += ns / 1e6;
         g_rate = g_measured++ < 3 ? (g_rate ? low(int(g_rate * 1e4f), int(r * 1e4f)) / 1e4f : r) : g_rate + (r - g_rate) * 0.1f;
@@ -531,7 +531,7 @@ static void times(void)
 
 const char *fine_open(ID3D11Device *d, ID3D11DeviceContext *c)
 {
-    dev = d; ctx = c; g_open = 0; g_fixed = om_get_int("dev", "pictures-ms", 0); fine_off = 0;
+    dev = d; ctx = c; g_open = 0; g_fixed = om_get_int("dev", "pictures-ms", 0); fine_off = g_too_slow;
     const struct { const void *code; size_t n; ID3D11ComputeShader **to; } cs[] = { { cut_code, sizeof cut_code, &cs_cut }, { spread_code, sizeof spread_code, &cs_spread }, { settle_code, sizeof settle_code, &cs_settle }, { blur_code, sizeof blur_code, &cs_blur },
         { finish_code, sizeof finish_code, &cs_finish }, { net1_code, sizeof net1_code, &cs_net[0] }, { net4_code, sizeof net4_code, &cs_net[1] }, { net4_last_code, sizeof net4_last_code, &cs_net[2] }, { net16_code, sizeof net16_code, &cs_net[3] }, { net16_last_code, sizeof net16_last_code, &cs_net[4] } };
     for (auto &s : cs) if (FAILED(d->CreateComputeShader(s.code, s.n, NULL, s.to))) return "the shaders are not taken";
@@ -723,18 +723,25 @@ static void end_sheet(void)
     for (int i = 1; i < PIECES; i++) { const piece &p = g_piece[i]; if ((p.state == WANTED || p.state == WORKING) && !p.block && g_now - p.used < 3000) if (picture *k = at_place(p.at)) wait[k - g_pic] = 1; }
     for (int i = 1; i < PIECES; i++) { const piece &p = g_piece[i]; if (p.state == DONE && !p.block) if (picture *k = at_place(p.at)) if (!wait[k - g_pic]) k->open = 1; }
 }
-static void judge(void)                                 /* a card that would need minutes for a town is left alone */
+/* A card that would need minutes for a town is left alone.  The best of four sheets counts: a card that had nothing to do runs at a fraction of its speed (the Steam Deck's 0.09 or 0.19, an RTX 5060 0.27
+ * or 2.92 for the first sheet).  0 = the last sheet is not measured yet: the next one waits for that */
+static int judge(void)
 {
-    static int said, any = -1;
+    static int said, sheets, any = -1; static double px, ms, best;
     if (any < 0) any = om_get_int("dev", "slow-pictures", 0);
-    if (said || g_px == 0) return;
-    for (auto &t : g_time) if (t.busy) return;           /* the first sheet, all of it */
+    if (said || g_at != g_steps || g_px == px) return 1;
+    for (auto &t : g_time) if (t.busy) return 0;
+    const double speed = (g_px - px) / 1e3 / (g_ms - ms);        /* million pixels a second, with their surroundings.  A town has about three */
+    px = g_px; ms = g_ms;
+    if (speed > best && !g_lost) best = speed;
+    g_lost = 0;
+    if (best < 0.1 && ++sheets < 4) return 1;
     said = 1;
-    const double speed = g_px / 1e3 / g_ms;             /* million pixels a second, with their surroundings.  A town has about three */
-    om_log("pictures: the graphics card enlarges %.2f million pixels a second", speed);
-    if (speed >= 0.1 || any) return;
+    om_log("pictures: the graphics card enlarges %.2f million pixels a second", best);
+    if (best >= 0.1 || any) return 1;
     om_log("pictures: it is too slow for finer pictures: they stay as they are");
-    fine_off = 1;
+    fine_off = g_too_slow = 1;
+    return 1;
 }
 static void fine_stats(void)
 {
@@ -756,9 +763,15 @@ void fine_work(ID3D11UnorderedAccessView *targets, ID3D11ShaderResourceView *sto
     if (ms < 100) turn += (ms - turn) * 0.05;
     drawing += (picture - drawing) * (picture > drawing ? 0.3 : 0.05);
     const double period = low(int(turn * 1e3), int(om_pace_period() * 1e3)) / 1e3;       /* between two pictures as it should be: a card that falls behind must not get more to do */
-    /* The drawing alone takes too much of it: the zoomed view gets fewer pixels, until some time later */
-    static uint32_t easy, limited; static int told;
-    if (!easy || drawing < period * 0.6 || view_scale < 2) easy = g_now | 1;
+    /* The card falls behind, and it is the drawing: the zoomed view gets fewer pixels, until some time later.  Not because the drawing takes long: a card that saves power makes itself slow until that is just enough */
+    static uint32_t easy, limited, lates, late_at; static int told; static double behind, spare;
+    const int late = card.late != lates;
+    lates = card.late;
+    behind += (late - behind) * 0.05;
+    if (late) late_at = g_now | 1, spare = 0;
+    else if (late_at && int(g_now - late_at) > 10000) late_at = 0;
+    if (!late_at && spare < period * 0.3) spare += period * 0.01;
+    if (!easy || behind < 0.25 || drawing < period * 0.6 || view_scale < 2) easy = g_now | 1;
     if (int(g_now - easy) > 1500) {
         card.view_limit = view_scale - 1; limited = g_now | 1; easy = 0; drawing = 0;
         if (!told++) om_log("pictures: the graphics card is weak or busy: the zoomed view gets %d times the game's pixels, not %d", view_scale - 1, view_scale);
@@ -767,8 +780,8 @@ void fine_work(ID3D11UnorderedAccessView *targets, ID3D11ShaderResourceView *sto
     static int stats = -1; static uint32_t said;
     if (stats < 0) stats = om_get_int("display", "stats", 0);
     if (stats && g_now - said >= 10000) said = g_now, fine_stats();
-    judge();
-    if (fine_off) return;
+    const int known = judge();
+    if (fine_off || !known) return;
     if (g_at == g_steps) {
         static uint32_t since; static double ms, px;     /* for the log: how long it had to do without a pause */
         if (!whole) return;
@@ -783,6 +796,7 @@ void fine_work(ID3D11UnorderedAccessView *targets, ID3D11ShaderResourceView *sto
     if (q.busy) return;                                 /* the card is far behind: nothing more for now */
     double budget = period * 0.3;
     if (budget > period * 0.75 - drawing) budget = period * 0.75 - drawing;
+    if (budget < spare) budget = spare;                 /* nothing is late: more to do makes such a card faster.  One that is really weak is late at once, and has its peace for ten seconds */
     static int idle;
     if (!g_fixed && budget < 0.2 && ++idle % 16) return;       /* the pictures need all of it: one step now and then, so that it gets on at all */
     budget = g_fixed ? g_fixed : budget < 0.2 ? 0.2 : budget > 6 ? 6 : budget;

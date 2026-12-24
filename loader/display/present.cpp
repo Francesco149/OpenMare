@@ -118,6 +118,7 @@ static HRESULT mirror_draw(void)                        /* what has arrived; not
     for (int i = 0; dp_mirror_next(&p, &n); i++) {
         if (i == 3) { SetEvent(g_wake); break; }
         if (g_mirror && !card_free()) {                 /* it is still busy with the last two: the packet waits, and in the end the game notices */
+            card.late = card.late + 1;
             for (DWORD t = GetTickCount(); !card_free() && GetTickCount() - t < 50; ) Sleep(1);
             if (!card_free()) { SetEvent(g_wake); break; }
         }

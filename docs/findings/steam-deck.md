@@ -70,6 +70,18 @@ pictures are drawn for nobody (idea: leave out `M_WORLD` for a picture that a ne
 **A refresh rate that changes** (Steam's slider) holds the thread that shows pictures for 100 to 250 ms. The mirror took that for a slow card: back to zoom 1 each time, and after eight times within minutes the card would have been remembered as `slow-card`, for good.
 Now the time a screen holds is not counted, up to half a second (`fresh` in `mirror.c`, `dp_present_held`): 16 changes in a row, zoom 50 % stays.
 
+## Finer pictures (`pictures = fine`) on this chip
+| | before | since the evening of 2026-12-24 |
+|---|---|---|
+| first sheet, "million pixels a second" | 0.09 at one start, 0.19 at the next, limit 0.1: on or off by luck, because an idle chip runs at 200 MHz | the best of up to four sheets counts: 0.18 |
+| zoomed town | fell back to squares after a while: at a low clock the drawing took more than 60 % of a picture's time, "the graphics card is weak" | stays sharp: only pictures that come late count |
+| speed at 200 % | 0.2 million pixels in 10 s | 0.5: with nothing late it gets more to do, and the clock rises |
+| a new view at 200 % | | ground and houses after 10 to 30 s, awnings and trees after a minute, people after two or more; 60 pictures a second throughout |
+| town at 50 % | 8.7 ms a picture, at a limit of 4 W 23 to 27 pictures a second | 5 ms, 60 at 4 W: where nothing is enlarged the plain shader draws |
+| APU at 200 % | 4.3 W with squares | 6.4 W in the first half minute of a new view, 5.8 W after a minute |
+
+`renderer = check`, town, scrolling, sea map, zoom and back: 4,233 pictures compared, none different.
+
 ## Standing still and going on
 | | |
 |---|---|
@@ -101,6 +113,7 @@ Steam gives this game its layout "Keyboard (WASD) and Mouse", as every old game 
 - Not reachable without a keyboard: second and further ships by Tab, ship groups (Ctrl + digit), chat.
 
 ## Traps for the next one
+- After some minutes without input Steam shows a screensaver of screenshots of other games: a `shot` then shows a game that does not run. Any key ends it.
 - `deck awake` presses F24 every two minutes: that ends a film. Off while looking at films.
 - An absolute pointer from uinput is ignored by gamescope, and the kernel makes a joystick of it; relative steps of 10 go through one to one. The tool goes to the corner first.
 - `gamescopectl screenshot` shows the game's layer only: no pointer, no Steam keyboard. Those: `ffmpeg -f x11grab -draw_mouse 1` on `:1`, or `-window_id` of Steam's window on `:0`.

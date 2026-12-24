@@ -62,6 +62,7 @@ typedef struct {
     volatile int no_world;                              /* .. nor for the zoomed town */
     volatile int view_limit;                            /* the zoomed view at no larger a scale than this for now: the card is weak, or busy with something else.  0 = no limit */
     volatile int no_view;                               /* .. nor for that at a larger scale */
+    volatile uint32_t late;                             /* so many packets came while the last but one was not finished: the card falls behind.  How long it draws says nothing: one that saves power takes its time */
     volatile int limit;                                 /* the card had no room for a larger scale than this; 0 = nothing is known */
     volatile uint32_t fonts;                            /* epoch << 8 | a bit for each font whose larger letters are in use */
     uint32_t frames, calls, dispatches, compared, wrong, skipped; uint64_t bytes;

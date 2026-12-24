@@ -236,6 +236,8 @@ void card_after(void)
 }
 
 /* ---- the lists ---- */
+static uint32_t g_mark;                                 /* not 0: what is drawn goes into the bare ground, this into its highest byte */
+static int g_marked;                                    /* .. and the lists have such a thing */
 static void flush(void)
 {
     uint32_t tiles = 0, lists = 0, large = 0, small = 0;         /* large: tiles that exist at scale N too; they come first.  small: those and what exists at scale 1 only; behind it the zoomed view at its own scale */
@@ -261,7 +263,8 @@ static void flush(void)
         time_begin();
         numbers one = all(1);
         if (fine && g_begin.scale > 1) one.from = 0;                       /* the zoomed view is not drawn at scale 1 then: nothing is compared while it is on, and after it everything is drawn anew */
-        if (small) run(cs, one, u_targets, NULL, NULL, NULL, small, 1);
+        const int plain = fine && !g_marked && g_begin.scale == 1 && g_view.scale <= 1;      /* nothing enlarged is drawn or read: the other shader gives the same in two thirds of the time */
+        if (small) run(plain ? cs_draw : cs, one, u_targets, NULL, NULL, NULL, small, 1);
         time_mark(T_SMALL);
         if (g_begin.scale > 1 && large) run(cs, all(g_begin.scale), u_large, NULL, NULL, u_targets, large, g_begin.scale * g_begin.scale);
         time_mark(T_LARGE);
@@ -274,7 +277,7 @@ static void flush(void)
         if (fine) ctx->CSSetShaderResources(5, 2, none);
         card.dispatches++;
     }
-    g_ops = g_links = g_slots = 0; g_areas = 0; g_flushes++;
+    g_ops = g_links = g_slots = 0; g_areas = 0; g_marked = 0; g_flushes++;
 }
 static area *open_area(uint32_t at, uint32_t w, uint32_t h)     /* h = 0: only to be read.  NULL = no room: flush, and ask again */
 {
@@ -305,7 +308,6 @@ static int cut(Op *o, const m_call &c)                  /* to the target; 0 = no
     return o->rect[0] >= 0 && o->rect[1] >= 0 && o->rect[0] < o->rect[2] && o->rect[1] < o->rect[3];
 }
 /* source: the target it reads, or NULL */
-static uint32_t g_mark;                                 /* not 0: what is drawn goes into the bare ground, this into its highest byte */
 static int scale_at(uint32_t at) { return in_view(at) ? g_view.scale : at < g_begin.large ? g_begin.scale : 1; }
 static void draw(const m_call &c, Op &o, const m_call *source)
 {
@@ -327,7 +329,7 @@ static void draw(const m_call &c, Op &o, const m_call *source)
     const int whole = (o.kind == COPY && o.fetch != SMOOTH && o.fetch != SMOOTH_TARGET && o.fetch != LAYER) || (o.kind == FILL && !(o.fetch & LINE) && o.colour >> 24 == 255);
     for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++)
         enter(to, x, y, whole && x * 16 >= o.rect[0] && y * 16 >= o.rect[1] && x * 16 + 16 <= o.rect[2] && y * 16 + 16 <= o.rect[3]);
-    if (g_mark) o.fine[3] = g_mark;
+    if (g_mark) o.fine[3] = g_mark, g_marked = 1;
     g->op[g_ops++] = o;
 }
 
