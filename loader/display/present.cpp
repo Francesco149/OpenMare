@@ -363,7 +363,7 @@ static DWORD WINAPI run(void *)
         }
         if (SUCCEEDED(hr)) hr = resize(c.right, c.bottom);
         if (SUCCEEDED(hr)) hr = draw(take());
-        if (SUCCEEDED(hr) && g_mirror && !g_warming) card_after(1);
+        if (SUCCEEDED(hr) && g_mirror && !g_warming) card_after();
         if (SUCCEEDED(hr)) { bad = 0; worked = 1; continue; }
         om_log("display: the device is lost (%08lx, reason %08lx), a new one is made", (unsigned long)hr, (unsigned long)(g_dev ? g_dev->GetDeviceRemovedReason() : 0));
         close();

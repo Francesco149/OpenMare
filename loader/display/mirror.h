@@ -104,8 +104,8 @@ void fine_ground(const m_ground *g);
 int fine_tile(const m_call *c);                         /* a call into the ground: its mark */
 int fine_ground_copy(int sx, int sy, int x0, int y0, int x1, int y1, int scale, int on_screen, fine_op *to, int room);
 void fine_frame(void);                                  /* M_FRAME */
-void fine_work(ID3D11UnorderedAccessView *targets, ID3D11ShaderResourceView *store_view, int shown);     /* after the picture is shown */
+void fine_work(ID3D11UnorderedAccessView *targets, ID3D11ShaderResourceView *store_view, int whole);     /* after a picture is shown.  whole: nothing is half drawn at the moment, so pieces may be cut out */
 void card_tell(void (*log)(const char *, ...));         /* the calls where the last comparison failed */
-void card_after(int shown);                             /* the picture is on its way to the screen: time for fine.cpp */
+void card_after(void);                                  /* the picture is on its way to the screen: time for fine.cpp */
 #endif
 #endif

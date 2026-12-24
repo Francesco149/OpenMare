@@ -215,10 +215,11 @@ static void one(const m_call *c, picture *k, int kind, rect r, rect all, int fix
 int fine_call(const m_call *c, int kind, int scale, int on_screen, int x0, int y0, int x1, int y1, fine_op *to, int room)
 {
     picture *k = at_place(c->src);
-    if (!k || !k->id || kind == OTHER || c->sx < 0 || c->sy < 0 || c->sx + c->w > k->w || c->sy + c->h > k->h || x0 >= x1 || y0 >= y1) return 0;
-    const rect r = { c->sx, c->sy, c->sx + c->w, c->sy + c->h }, seen = { x0, y0, x1, y1 };
-    const int curve = k->black || k->restless > 3 || (kind == BLEND && k->bpp == 1);            /* shadows, smoke, light; pictures that are written pixel by pixel: the cubic curve is all they get */
-    if (curve || c->w < 3 || c->h < 3) { to->x0 = x0; to->y0 = y0; to->x1 = x1; to->y1 = y1; out(to, NULL, 0, r); return 1; }
+    const int stretched = c->entry >= E_STRETCH;
+    if (!k || !k->id || c->sx < 0 || c->sy < 0 || c->sx + c->sw > k->w || c->sy + c->sh > k->h || x0 >= x1 || y0 >= y1) return 0;
+    const rect r = { c->sx, c->sy, c->sx + c->sw, c->sy + c->sh }, seen = { x0, y0, x1, y1 };
+    const int curve = kind == OTHER || stretched || k->black || k->restless > 3 || (kind == BLEND && k->bpp == 1);            /* shadows, smoke, light, fog; pictures that are written pixel by pixel: the cubic curve is all they get */
+    if (curve || c->w < 3 || c->h < 3) { to->x0 = x0; to->y0 = y0; to->x1 = x1; to->y1 = y1; out(to, NULL, 0, r); if (stretched) to->fine[0] |= 2; return 1; }
     if (c->w <= MOST && c->h <= MOST) { one(c, k, kind, r, r, 0, scale, on_screen, seen, to); return 1; }
     /* a large one, the sea map or a room: in squares of the picture's own, each with a pixel more around it */
     const rect all = k->h > c->h && k->h % c->h == 0 ? r : rect{ 0, 0, k->w, k->h }; int n = 0;
@@ -260,7 +261,7 @@ static void group(void)
 }
 
 /* ---- the town's ground ---- */
-struct block { uint64_t key; int now, next; uint32_t since, used; rect have; uint8_t whole, stale; };                 /* have: the part of the map it was made from; whole: all that the network could see was there */
+struct block { uint64_t key; int now, next; uint32_t since, used; rect have; uint8_t whole, stale, spoilt; };                 /* have: the part of the map it was made from; whole: all that the network could see was there; spoilt: what is being worked on is out of date already */
 struct tile { uint64_t key, was[4], is[4]; uint32_t frame, changed; uint8_t n_was, n_is, times, moves; };             /* what was drawn at a place of the map */
 enum { BLOCKS = 4096, TILES = 65536 };
 static block g_block[BLOCKS]; static int g_blocks; static tile *g_tile; static int g_tiles;
@@ -288,8 +289,10 @@ static void changed_ground(rect r)                      /* on the map.  What sho
     const rect wide = wider(r, SEES);
     for (int y = down(wide.y0, BLOCK); y * BLOCK < wide.y1; y++) for (int x = down(wide.x0, BLOCK); x * BLOCK < wide.x1; x++) {
         block *b = block_at(x, y, 0);
-        if (!b || empty(meet(r, wider(b->have, SEES)))) continue;
-        if (!empty(meet(r, b->have)) && !empty(meet(wider(r, 2), square(x, y)))) b->now = 0, b->have = {};
+        if (!b) continue;
+        if (b->next && b->next < PIECES && g_piece[b->next].id == b->key && g_piece[b->next].state != WANTED) b->spoilt = 1;        /* WANTED: it is read later */
+        if (empty(meet(r, wider(b->have, SEES)))) continue;
+        if (!empty(meet(r, b->have))) b->now = 0, b->have = {};
         b->stale = 1;
     }
 }
@@ -335,6 +338,8 @@ int fine_ground_copy(int sx, int sy, int x0, int y0, int x1, int y1, int scale, 
         const uint64_t id = b->key;
         if (!alive(b->now, id, q)) b->now = 0;
         if (!still(b->next, id, q)) b->next = 0;
+        if (b->next && g_piece[b->next].state == DONE && b->spoilt) free_piece(b->next), b->next = 0;
+        if (!b->next) b->spoilt = 0;
         if (b->next && g_piece[b->next].state == DONE) {
             piece &p = g_piece[b->next];
             if (!b->now) b->since = g_now;
@@ -656,10 +661,10 @@ static void fine_stats(void)
     om_log("pictures: %u finished in %u sheets, %.2f million pixels in %.0f ms of the card; there are %d, %d wait; %u of %d MB", S.pieces, S.sheets, S.px / 1e6, S.ms, n[DONE], n[WANTED] + n[WORKING], g_cells / 256, g_pages * 16);
     S = {};
 }
-void fine_work(ID3D11UnorderedAccessView *targets, ID3D11ShaderResourceView *store, int shown_one)
+void fine_work(ID3D11UnorderedAccessView *targets, ID3D11ShaderResourceView *store, int whole)
 {
     static LARGE_INTEGER hz, last; static double turn = 16; LARGE_INTEGER t;
-    if (!fine_ready() || !shown_one) return;
+    if (!fine_ready()) return;
     if (!hz.QuadPart) QueryPerformanceFrequency(&hz);
     QueryPerformanceCounter(&t);
     const double ms = double(t.QuadPart - last.QuadPart) * 1e3 / hz.QuadPart;
@@ -669,7 +674,7 @@ void fine_work(ID3D11UnorderedAccessView *targets, ID3D11ShaderResourceView *sto
     static int stats = -1; static uint32_t said;
     if (stats < 0) stats = om_get_int("display", "stats", 0);
     if (stats && g_now - said >= 10000) said = g_now, fine_stats();
-    if (g_at == g_steps && !begin_sheet(store, targets)) return;
+    if (g_at == g_steps && !(whole && begin_sheet(store, targets))) return;
     auto &q = g_time[g_next_time % TIMES];
     if (q.busy) return;                                 /* the card is far behind: nothing more for now */
     judge();

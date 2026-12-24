@@ -194,11 +194,12 @@ int card_free(void)                                     /* 0 = it still has two 
 }
 ID3D11ShaderResourceView *card_picture(void) { return v_picture; }
 static void flush(void);
-void card_after(int shown)
+static int g_half;                                      /* a frame has begun and is not finished: it came in several packets */
+void card_after(void)
 {
     if (!g_begin.targets || !g_begin.fine || g_fine <= 0) return;
     flush();
-    fine_work(u_targets, v_in[3], shown);
+    fine_work(u_targets, v_in[3], !g_half);
 }
 
 /* ---- the lists ---- */
@@ -393,10 +394,10 @@ static int call_fine(const m_call &c, const Op &o, const m_call *source)
     if (source) {
         if (!g_ground.w || c.src != g_ground.at || c.entry != E_COPY) return 0;
         n = fine_ground_copy(o.at[0] >> 16, o.at[1] >> 16, x0, y0, x1, y1, scale, on_screen, part, 256);
-    } else if (c.entry < E_STRETCH && !c.mode && o.fetch != MASKED) n = fine_call(&c, o.kind == KEY || o.kind == BLEND || o.kind == COPY ? int(o.kind) : 3, scale, on_screen, x0, y0, x1, y1, part, 256);
+    } else if (c.entry < E_SMOOTH && !c.mode) n = fine_call(&c, o.fetch == MASKED ? int(KEY) : o.kind == KEY || o.kind == BLEND || o.kind == COPY ? int(o.kind) : 3, scale, on_screen, x0, y0, x1, y1, part, 256);
     for (int i = 0; i < n; i++) {
         const fine_op &f = part[i]; Op p = o;
-        p.rect[0] = f.x0; p.rect[1] = f.y0; p.rect[2] = f.x1; p.rect[3] = f.y1; p.at[0] += (f.x0 - x0) * 65536; p.at[1] += (f.y0 - y0) * 65536;
+        p.rect[0] = f.x0; p.rect[1] = f.y0; p.rect[2] = f.x1; p.rect[3] = f.y1; p.at[0] += (f.x0 - x0) * p.step[0]; p.at[1] += (f.y0 - y0) * p.step[1];
         memcpy(p.bounds, f.bounds, sizeof p.bounds); memcpy(p.fine, f.fine, sizeof p.fine);
         if (source) p.fetch = GROUND, p.palette = g_ground.bare, p.mask = g_ground.light, p.key = g_ground.h;
         draw(c, p, source);
@@ -568,13 +569,13 @@ long card_draw(const uint8_t *p, uint32_t bytes)
         else if (*p == M_PICTURE) { fine_picture((const m_picture *)p); p += sizeof(m_picture); }
         else if (*p == M_VIEW) { flush(); g_view = *(const m_view *)p; p += sizeof(m_view); }
         else if (*p == M_GROUND) { g_ground = *(const m_ground *)p; fine_ground(&g_ground); p += sizeof(m_ground); }
-        else if (*p == M_CALL) { call(*(const m_call *)p); p += sizeof(m_call); }
+        else if (*p == M_CALL) { g_half = 1; call(*(const m_call *)p); p += sizeof(m_call); }
         else if (*p == M_FONT) {
             const m_font *f = (const m_font *)p;
             if (f->font < FONTS) g_letters[f->font].known = 1, g_letters[f->font].white = f->cell_h < 40, font_want(f, g_begin.scale), letters();
             p += sizeof *f + f->bytes;
         } else if (*p == M_CHECK) { flush(); check(1); if (g_begin.scale > 1 && ((const m_frame *)p)->large && !card.different) check(g_begin.scale); p += sizeof(m_frame); }
-        else if (*p == M_FRAME) { flush(); if (g_begin.fine) fine_frame(); letters(); show(); if (!card.different) g_told = 0; card.frames++; card.serial = ((const m_frame *)p)->serial; p += sizeof(m_frame); }
+        else if (*p == M_FRAME) { g_half = 0; flush(); if (g_begin.fine) fine_frame(); letters(); show(); if (!card.different) g_told = 0; card.frames++; card.serial = ((const m_frame *)p)->serial; p += sizeof(m_frame); }
         else return E_UNEXPECTED;
     }
     return g_hr;
