@@ -51,7 +51,7 @@ static int fresh(void)                                  /* waits for a packet to
     while (g_sent - g_done >= 3) {
         /* a screen that changes its rate (Steam's slider on the Deck) holds the thread there for 100 to 250 ms: not the card's fault, and nobody sees a picture meanwhile */
         if (dp_present_held() && GetTickCount() - begun < 500) t = GetTickCount();
-        if (GetTickCount() - t > (dp.renderer == CHECK ? 3000 : g_patience)) {
+        if (GetTickCount() - t > (dp.renderer == CHECK ? max(3000, g_patience) : g_patience)) {
             /* a card that is too slow: 1 s of the CPU's picture, then 2, 4 ..; after the eighth time within minutes no more */
             if (GetTickCount() - g_slow_at > 120000) g_slow = 0;
             g_slow_at = GetTickCount(); g_pause = 1000u << g_slow++;
@@ -847,6 +847,9 @@ int dp_mirror_alive(void) { return g_on; }
 unsigned dp_mirror_troubles(void) { return g_troubles; }
 int dp_mirror_trusted(void) { return g_on && g_trust; }
 void dp_mirror_redraw(void) { g_redraw = 1; redraw(); }
+/* The zoom has ended.  A view does not draw below an open window (sgl_sub_clip_rect_4i), and the window is blended over what is there: on the card itself, many times over; on the CPU, which has
+ * left the window out meanwhile, something older.  So the card takes over the CPU's surface before the first call of the turn that draws everything */
+void dp_mirror_back(void) { if (listening()) changed(U32(SGL(0x5080b38))); dp_mirror_redraw(); }
 void dp_mirror_init(void)
 {
     g_sharp = om_get_int("dev", "sharp-text", 1);       /* off: the picture of scale N has to be that of scale 1 with every pixel repeated, and `check` compares that too */
