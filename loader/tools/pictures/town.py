@@ -16,11 +16,11 @@ LETTERS = {(1770, 16), (3068, 24)}
 
 def parts(s):
     h, w = s.image.shape[:2]
-    for x0, y0, x1, y1 in P.pieces(list(s.rects), w, h):
+    for (x0, y0, x1, y1), on in P.pieces(s.rects, w, h):
         a = s.image[y0:y1, x0:x1].copy()
         if s.keyed or P.kind(a) == "keyed":
             a[a[..., 3] == 0] = 0
-        yield x0, y0, a
+        yield x0, y0, a, on
 
 
 def whole(c):
@@ -44,8 +44,8 @@ def collect(out, streams):
         scene.draw(1, None, ground)
         for s in scene.sources.values():
             if wanted(s):
-                for _, _, a in parts(s):
-                    p = out / (P.name(a, P.kind(a)) + ".npy")
+                for _, _, a, on in parts(s):
+                    p = out / (P.name(a, P.kind(a)) + M.tag(on) + ".npy")
                     if not p.exists():
                         np.save(p, a)
                         n, px = n + 1, px + a.shape[0] * a.shape[1]
@@ -60,8 +60,8 @@ def enlarger(scene, k, method, rhomb=False, **more):
         if s.entry >= E_SMOOTH:
             return None
         big = s.image.repeat(k, 0).repeat(k, 1)
-        for x, y, a in parts(s):
-            r = M.run(method if wanted(s) else "cubic", a, k, hard=s.id in tiles, rhomb=rhomb and s.id in tiles and a.shape[:2] == (21, 34), **more)
+        for x, y, a, on in parts(s):
+            r = M.run(method if wanted(s) else "cubic", a, k, hard=s.id in tiles, rhomb=rhomb and s.id in tiles and a.shape[:2] == (21, 34), on=on, **more)
             if r is None:
                 print("no result for", a.shape)
                 continue

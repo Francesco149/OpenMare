@@ -34,17 +34,21 @@ def to(x, f, k):
     return P.shrink(P.grow(x, k), f) if f > 1 else P.grow(x, k)
 
 
-def run(method, a, k, hard=False, back=True, sigma=0.75, rhomb=False):
+def tag(on):
+    return "x" * on[0] + "y" * on[1]
+
+
+def run(method, a, k, hard=False, back=True, sigma=0.75, rhomb=False, on=(False, False)):
     if method == "repeat":
         return a.repeat(k, 0).repeat(k, 1)
     kind = P.kind(a)
-    c, al = (P.prepare_rhomb if rhomb else P.prepare)(a)
+    c, al = P.prepare_rhomb(a) if rhomb else P.prepare(a, on=on)
     if method == "cubic":
         x, back = P.grow(c, k), False
     elif method == "xbr":
         x, back = xbr(c, k).astype(np.float32), False
     else:
-        r = raw(method, P.name(a, kind) + ("r" if rhomb else ""))
+        r = raw(method, P.name(a, kind) + ("r" if rhomb else tag(on)))
         if r is None:
             return None
         x = to(r.astype(np.float32), r.shape[0] // c.shape[0], k)
@@ -56,8 +60,9 @@ if __name__ == "__main__":
     for d in sys.argv[3:]:
         for f in sorted(Path(d).glob("*.npy")):
             a = np.load(f)
-            J[f.stem] = np.clip(P.prepare(a)[0] + 0.5, 0, 255).astype(np.uint8)
+            t = f.stem[16:]                                  # ID or IDx, IDy, IDxy: goes on with itself
+            J[f.stem] = np.clip(P.prepare(a, on=("x" in t, "y" in t))[0] + 0.5, 0, 255).astype(np.uint8)
             if a.shape[:2] == (21, 34) and P.kind(a) == "keyed":
-                J[f.stem + "r"] = np.clip(P.prepare_rhomb(a)[0] + 0.5, 0, 255).astype(np.uint8)
+                J[f.stem[:16] + "r"] = np.clip(P.prepare_rhomb(a)[0] + 0.5, 0, 255).astype(np.uint8)
     np.savez(sys.argv[2], **J)
     print(len(J), "pieces,", sum(v.shape[0] * v.shape[1] for v in J.values()), "pixels with surroundings")

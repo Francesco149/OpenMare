@@ -12,25 +12,28 @@ PAD = 12                       # pixels of made-up surroundings around a piece: 
 
 
 def pieces(rects, w, h):
-    """The rectangles a sheet is read with, joined where they touch: a building is drawn in columns of 17 pixels, a sheet of figures holds hundreds of pictures of which a few are used."""
-    out = [[max(x, 0), max(y, 0), min(x + a, w), min(y + b, h)] for x, y, a, b in rects]
+    """rects: (x, y, w, h) -> {places on the target}.  Rectangles become one piece when they touch on the sheet and are drawn with the same shift, so touch on the screen as well: a building
+    is drawn in columns of 17 pixels.  What only lies side by side on the sheet (ground tiles, parts of a window's frame) stays apart.  -> [((x0, y0, x1, y1), (goes on to the side, down))]:
+    a part that is drawn beside itself (a frame's edge) goes on with itself"""
+    out = [[[max(x, 0), max(y, 0), min(x + a, w), min(y + b, h)], {(u - x, v - y) for u, v in at}, (any((u + a, v) in at for u, v in at), any((u, v + b) in at for u, v in at))]
+           for (x, y, a, b), at in rects.items()]
     again = True
     while again:
         again = False
-        out.sort()
+        out.sort(key=lambda r: r[0])
         i = 0
         while i < len(out):
             j = i + 1
             while j < len(out):
-                a, b = out[i], out[j]
-                if a[0] <= b[2] and b[0] <= a[2] and a[1] <= b[3] and b[1] <= a[3] and (min(a[2], b[2]) > max(a[0], b[0]) or min(a[3], b[3]) - max(a[1], b[1]) > 2):
-                    out[i] = [min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3])]
+                (a, s, _), (b, t, _) = out[i], out[j]
+                if s & t and a[0] <= b[2] and b[0] <= a[2] and a[1] <= b[3] and b[1] <= a[3]:
+                    out[i] = [[min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3])], s | t, (False, False)]
                     del out[j]
                     again = True
                 else:
                     j += 1
             i += 1
-    return [tuple(r) for r in out if r[2] > r[0] and r[3] > r[1]]
+    return [(tuple(r), on) for r, _, on in out if r[2] > r[0] and r[3] > r[1]]
 
 
 def kind(a):
@@ -68,11 +71,13 @@ def spread(c, seen, turns=PAD + 2):
     return c
 
 
-def prepare(a, pad=PAD, wrap=False):
-    """(colours, coverage) with `pad` pixels around, both 0 .. 255 float.  Outside the piece both go on as at its edge: an outer edge of a wall that is met by another picture stays full"""
-    mode = "wrap" if wrap else "edge"
-    al = np.pad(a[..., 3], pad, mode=mode)
-    c = np.pad(a[..., :3], ((pad, pad), (pad, pad), (0, 0)), mode=mode)
+def prepare(a, pad=PAD, on=(False, False)):
+    """(colours, coverage) with `pad` pixels around, both 0 .. 255 float.  Outside the piece both go on as at its edge: an outer edge of a wall that is met by another picture stays full.
+    on: to the side, down: there the piece itself begins again"""
+    b = a
+    for ax, again in ((1, on[0]), (0, on[1])):
+        b = np.pad(b, [(pad, pad) if i == ax else (0, 0) for i in range(3)], mode="wrap" if again else "edge")
+    c, al = b[..., :3], b[..., 3]
     return spread(c, al > 0), al.astype(np.float32)
 
 

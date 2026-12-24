@@ -34,7 +34,7 @@ class Source:
     def __init__(self, image, keyed, indexed, entry, caller):
         self.image, self.keyed, self.indexed, self.entry, self.caller = image, keyed, indexed, entry, caller
         self.id = hashlib.sha1(image.tobytes() + str(image.shape).encode()).hexdigest()[:16]
-        self.rects = {}                                      # sx, sy, w, h -> how often
+        self.rects = {}                                      # sx, sy, w, h -> {(dx, dy)}: where it is drawn
 
 
 class Scene:
@@ -77,7 +77,7 @@ class Scene:
                         s = made[k] = Source(m, kind == KEY, bool(o.palette), o.entry, o.caller)
                         s = made[k] = self.sources.setdefault(s.id, s)
                     r = (o.sx, o.sy, o.sw, o.sh)
-                    s.rects[r] = s.rects.get(r, 0) + 1
+                    s.rects.setdefault(r, set()).add((o.dx, o.dy))
                 self.steps.append(("op", o, s))
         self.targets = targets
 
