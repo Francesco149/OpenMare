@@ -62,6 +62,7 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD why, LPVOID r)
     if (GetEnvironmentVariableA("OPENMARE_OFF", NULL, 0) || !om_is_the_game()) return TRUE;
     om_log_open(self);
     om_crash_init();
+    om_manifest_tidy();
     real_GetCommandLineA = om_import_set(GetModuleHandleW(NULL), "KERNEL32.dll", "GetCommandLineA", (void *)my_GetCommandLineA);
     if (!real_GetCommandLineA) om_log("no import GetCommandLineA: the loader cannot start");
     return TRUE;

@@ -80,7 +80,7 @@ int om_others(int known)
                 "There is another mod in the game's folder: %s\n\n"
                 "It changes the same parts of the game as the OpenMare mod loader. The loader stays off, and the game starts with the other mod alone.\n\n"
                 "To play with OpenMare: %s\n"
-                "To play with the other mod: delete winmm.dll and the folder openmare.\n\n"
+                "To play with the other mod: delete winmm.dll, Patrician3.exe.manifest and the folder openmare.\n\n"
                 "This message comes only once.", who,
                 second ? "take version.dll out of the folder." : "put the game's own file back (Steam: Verify integrity of game files. GOG: Verify / Repair).");
             else snprintf(text, sizeof text,

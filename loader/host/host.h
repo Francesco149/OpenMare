@@ -15,7 +15,7 @@ struct OmMod {
 };
 extern OmMod host_mods[]; extern int host_nmods;        /* number 0 is the developers' console */
 #define HOST_MODS 128
-#define OM_API_VERSION "1.1"
+#define OM_API_VERSION "1.2"
 
 /* Shared with api.lua, for the watchdog: which mod is running (number + 1), a count of entries, and how deep the game itself runs inside one */
 typedef struct { volatile int in, serial, game; } host_watch;

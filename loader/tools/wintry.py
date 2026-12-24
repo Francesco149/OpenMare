@@ -11,16 +11,19 @@ with its wrapper taken off, as in ml.py (the wrapped one would call Steam onto t
   wintry.py key 0x4f                     a key by its Windows number
   wintry.py shot TO.png                  the game's own picture (sgl_GrabScreen): right also where no window can be seen
   wintry.py get FILE [TO]                a file of the game's folder
-  wintry.py log | stop
+  wintry.py log | stop | free            free: somebody else may use the folder now (else ten minutes after your last command)
 
 The run ends the game when it takes more than 1200 MB, and refuses to start with less than 1500 MB left on the machine (exit 75)."""
 import argparse
+import fcntl
 import glob
+import json
 import os
 import re
 import subprocess
 import sys
 import tempfile
+import time
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 HOST = os.environ.get("RHOST_WIN", "win")
@@ -68,6 +71,29 @@ Remove-Item C:\om-try\in.zip
 """
 
 
+def ours(c):
+    """C:\\om-try has one user at a time: this checkout ($OM_WIN_USER or its path) from its first command until `free`, or until ten minutes after its last command or run.
+    Everybody else is refused (exit 3): a `stop` or `stage` would hit the wrong game (2026-12-24, twice in a night)."""
+    me, path = os.environ.get("OM_WIN_USER", ROOT), os.path.join(tempfile.gettempdir(), "om-try-user.json")
+    with open(path + ".lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            o = json.load(open(path))
+        except (OSError, ValueError):
+            o = {}
+        busy = any(os.path.exists(f"/proc/{p}") for p in o.get("runs", []))
+        left = 600 - (time.time() - o.get("at", 0))
+        if o and o["who"] != me and (busy or left > 0):
+            print(f"IN USE by {os.path.basename(o['who'])}: " + ("a run is going on" if busy else f"free in {left / 60:.0f} minutes at the latest"))
+            raise SystemExit(3)
+        if c == "free":
+            if os.path.exists(path):
+                os.remove(path)
+            return print("free")
+        runs = [p for p in o.get("runs", []) if o.get("who") == me and os.path.exists(f"/proc/{p}")] + ([os.getpid()] if c == "run" else [])
+        json.dump({"who": me, "at": time.time(), "runs": runs}, open(path, "w"))
+
+
 def ssh(*c, **k):
     k.setdefault("stdin", subprocess.DEVNULL)           # else it eats what `lua -` is to read
     return subprocess.run(["ssh", HOST, *c], **k)
@@ -88,6 +114,9 @@ def stage(a):
         z = os.path.join(t, "in.zip")
         with zipfile.ZipFile(z, "w", zipfile.ZIP_DEFLATED) as f:
             f.write(os.path.join(ROOT, "build", "loader", "winmm.dll"), "winmm.dll")
+            if a.manifest:                              # as in the player's zip: core/winmm.c, om_manifest_tidy
+                f.write(os.path.join(ROOT, "build", "loader", "winmm.dll"), "openmare/openmare.dll")
+                f.write(os.path.join(ROOT, "loader", "core", "Patrician3.exe.manifest"), "Patrician3.exe.manifest")
             for m in glob.glob(a.mods, root_dir=ROOT):
                 for d, _, fs in os.walk(os.path.join(ROOT, m)):
                     for x in fs:
@@ -188,7 +217,7 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--steam", action="store_true")
     sp = ap.add_subparsers(dest="c", required=True)
-    p = sp.add_parser("stage"); p.set_defaults(fn=stage); p.add_argument("--mods", default="mods/*")
+    p = sp.add_parser("stage"); p.set_defaults(fn=stage); p.add_argument("--mods", default="mods/*"); p.add_argument("--manifest", action="store_true")
     p = sp.add_parser("run"); p.set_defaults(fn=run); p.add_argument("--seconds", type=int, default=120); p.add_argument("--ini"); p.add_argument("--card", action="store_true"); p.add_argument("args", nargs="*")
     p = sp.add_parser("lua"); p.set_defaults(fn=lua); p.add_argument("code")
     p = sp.add_parser("click"); p.set_defaults(fn=click)
@@ -197,8 +226,14 @@ if __name__ == "__main__":
     p = sp.add_parser("key"); p.set_defaults(fn=key); p.add_argument("vk", type=lambda v: int(v, 0))
     p = sp.add_parser("shot"); p.set_defaults(fn=shot); p.add_argument("to")
     p = sp.add_parser("get"); p.set_defaults(fn=get); p.add_argument("file"); p.add_argument("to", nargs="?", default=".")
-    sp.add_parser("log").set_defaults(fn=lambda a: print(log_text()[-6000:]))
+    p = sp.add_parser("log"); p.set_defaults(fn=lambda a: print(log_text()[0 if a.all else -6000:])); p.add_argument("--all", action="store_true")
     sp.add_parser("stop").set_defaults(fn=lambda a: ssh("cmd /c echo.> C:\\om-try\\stop").returncode)
+    sp.add_parser("free").set_defaults(fn=lambda a: 0)
     a = ap.parse_args()
     ED = "steam" if a.steam else "gog"
-    raise SystemExit(a.fn(a))
+    if a.c != "log":
+        ours(a.c)
+    r = a.fn(a)
+    if a.c == "run":
+        ours("ended")
+    raise SystemExit(r)

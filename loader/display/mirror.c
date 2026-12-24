@@ -46,9 +46,11 @@ static void broken(const char *why)
 static DWORD g_slow_at, g_pause, g_patience = WAIT_MS; static int g_slow;
 static int fresh(void)                                  /* waits for a packet to fill */
 {
-    const DWORD t = GetTickCount(); const uint64_t t0 = ticks();
+    const DWORD begun = GetTickCount(); DWORD t = begun; const uint64_t t0 = ticks();
     if (g_sent - g_done >= 3) S.waits++;
     while (g_sent - g_done >= 3) {
+        /* a screen that changes its rate (Steam's slider on the Deck) holds the thread there for 100 to 250 ms: not the card's fault, and nobody sees a picture meanwhile */
+        if (dp_present_held() && GetTickCount() - begun < 500) t = GetTickCount();
         if (GetTickCount() - t > (dp.renderer == CHECK ? 3000 : g_patience)) {
             /* a card that is too slow: 1 s of the CPU's picture, then 2, 4 ..; after the eighth time within minutes no more */
             if (GetTickCount() - g_slow_at > 120000) g_slow = 0;

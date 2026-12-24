@@ -551,7 +551,10 @@ static void run(const step &s)
 {
     static ID3D11ShaderResourceView *const no_t[6] = {}; static ID3D11UnorderedAccessView *const no_u[4] = {};
     ctx->CSSetShader(s.cs, NULL, 0);
-    if (s.l) ctx->CSSetConstantBuffers(0, 2, s.l->b);
+    if (s.l) {
+        if (s.l->last) ctx->UpdateSubresource(b_numbers, 0, NULL, &g_numbers[0], 0, 0);         /* nobody reads it: DXVK 2.7.1 can miss that a dispatch needs the one before, if nothing else happens between (mirror_card.cpp, run) */
+        ctx->CSSetConstantBuffers(0, 2, s.l->b);
+    }
     else { ctx->UpdateSubresource(b_numbers, 0, NULL, &g_numbers[s.numbers], 0, 0); ctx->CSSetConstantBuffers(0, 1, &b_numbers); }
     ctx->CSSetShaderResources(0, 6, s.t); ctx->CSSetUnorderedAccessViews(0, 4, s.u, NULL);
     ctx->Dispatch(s.x, s.y, 1);

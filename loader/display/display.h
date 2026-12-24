@@ -65,6 +65,8 @@ void dp_present_start(HWND h);
 void dp_present_stop(void);
 void dp_present_picture(const void *bits, int pitch, int w, int h);     /* copies; never waits for the screen */
 void dp_present_wake(void);                             /* draw again: another size, uncovered .. */
+void dp_present_counts(LONG *made, LONG *shown);         /* pictures since the start */
+DWORD dp_present_held(void);                            /* for so many ms the screen has not taken a picture: it changes its mode, sleeps .. */
 void dp_present_black(int on);
 void dp_present_again(void);                            /* a new swap chain: vsync has changed */
 

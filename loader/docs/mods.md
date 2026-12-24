@@ -62,8 +62,8 @@ One `key = value` per line: text in `"` or `'`, numbers, `true` / `false`, lists
 
 The player's values are in `openmare\settings.ini`, in a section with the mod's name; `[mods]` there switches mods: `first-town = off`. `[loader]` has `mods = off` (all) and `safe_start = ask` / `skip` (no question, without mods) / `off` (always with mods).
 
-## The API, 1.1
-New in 1.1: `mod.game`, `mod.input`, `mod.ui`, the pages on the options screen. A mod that uses them says `api = "1.1"`.
+## The API, 1.2
+New in 1.1: `mod.game`, `mod.input`, `mod.ui`, the pages on the options screen; in 1.2: `mod.input.gamepad`, `press`, `wheel`, `nudge`. A mod that uses them says `api = "1.2"`.
 
 The same `mod.*` as in our loaders for Recettear and Fortune Summoners. An address may be given as a number, an FFI pointer or a name of [`kb/names.tsv`](../../kb/names.tsv).
 
@@ -83,6 +83,8 @@ The same `mod.*` as in our loaders for Recettear and Fortune Summoners. An addre
 
 **`mod.input`**: `on_key(f(key, again))` before the game sees a key that goes down, `return true` keeps it from the game; `down(name)` is it held now, never while another program is in front;
 `key(name)` -> its Windows number: `"a"`, `"5"`, `"f7"`, `"pause"`, `"keypad+"`, `"mouse_middle"`; `typing()` a field for text has the keyboard: leave the letters alone then; `active()` the game is in front.
+`gamepad()` -> nil without one (XInput), else `{ lx, ly, rx, ry` (-1 .. 1, up is +, 0 in the dead zone)`, lt, rt` (0 .. 1)`, buttons, pressed` (went down since the last frame)`, slot }`; the bits: `mod.input.XPAD.A`, `B X Y LB RB LS RS START BACK UP DOWN LEFT RIGHT`.
+`press(name[, down])` a key or `mouse_left` for the player, `true` down, `false` up, without it both: the game and all mods see it like his own, your `on_key` too; `wheel(notches)`; `nudge(x, y)` moves the pointer. All three do nothing while another program is in front.
 
 **`mod.ui`**: `notice(text)` a line at the top left in the game's own font, gone after some seconds, only while a game runs; `notice_shown()` is the last one still there.
 
