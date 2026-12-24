@@ -8,6 +8,7 @@
 extern "C" void om_log(const char *f, ...) { va_list a; va_start(a, f); vprintf(f, a); va_end(a); printf("\n"); }
 extern "C" int om_get_int(const char *, const char *, int d) { return d; }
 extern "C" double om_pace_period(void) { return 1000.0 / 60; }
+extern "C" const wchar_t *om_path(const wchar_t *n) { return n; }         /* pictures.dat: where the program was started */
 static int with_fine;                                   /* the other shader, which can draw enlarged pictures too: without any the same has to come out */
 /* the letters of a font: here the coverage of the picture itself, repeated, so that the result has to be the same */
 extern "C" void font_want(const m_font *, int) {}
@@ -244,7 +245,7 @@ static int mirror(ID3D11Device *d, ID3D11DeviceContext *c, int frames)
         if (with_fine) printf("  the shader for enlarged pictures:\n");
         for (int scale = 1; scale <= SCALES; scale++) bad += compare_calls(scale);
         for (int scale = 1; scale <= 2; scale++) bad += compare_ripples(scale);
-        if (with_fine && g_fine < 1) printf("  it is not there\n"), bad++;
+        if (with_fine && g_fine < 1) printf("  not tested: start it in the folder with pictures.dat\n"), bad++;
     }
     static const struct { int w, h, full, scale; } t[] = { { 1280, 1024, 0, 1 }, { 1920, 1080, 0, 1 }, { 1920, 1080, 1, 1 }, { 2560, 1440, 1, 1 }, { 2048, 1152, 0, 2 }, { 1920, 1080, 0, 2 }, { 1920, 1080, 1, 2 }, { 1280, 720, 0, 3 }, { 960, 540, 0, 4 } };
     if (!bad) for (auto &k : t) time_frames(k.w, k.h, k.full, frames, k.scale);

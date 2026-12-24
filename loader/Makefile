@@ -11,7 +11,7 @@ KB   := ../kb
 SRC  := $(foreach p,$(PARTS),$(wildcard $(p)/*.c))
 SRCX := $(foreach p,$(PARTS),$(wildcard $(p)/*.cpp))
 MH   := $(wildcard third_party/minhook/src/*.c) third_party/minhook/src/hde/hde32.c
-O    := $(SRC:%.c=$(OBJ)/%.o) $(SRCX:%.cpp=$(OBJ)/%.o) $(MH:%.c=$(OBJ)/%.o) $(OBJ)/winmm_exports.o $(OBJ)/host/embed.o $(OBJ)/display/weights.o
+O    := $(SRC:%.c=$(OBJ)/%.o) $(SRCX:%.cpp=$(OBJ)/%.o) $(MH:%.c=$(OBJ)/%.o) $(OBJ)/winmm_exports.o $(OBJ)/host/embed.o
 WARN := -Wall -Wextra -Werror
 CFLAGS := -std=gnu11 -O2 -Icore -Ithird_party/minhook/include -Ithird_party/minhook/src -isystem $(LJ)/src -DLUAJIT_DISABLE_JIT -MMD
 CXXFLAGS := -std=c++17 -O2 -Icore -fno-exceptions -fno-rtti -MMD
@@ -19,7 +19,7 @@ CXXFLAGS := -std=c++17 -O2 -Icore -fno-exceptions -fno-rtti -MMD
 LDFLAGS = -shared -static -static-libgcc -static-libstdc++ -s -Wl,--kill-at -Wl,--enable-stdcall-fixup -Wl,--no-insert-timestamp -Wl,--image-base,0x6c280000 -Wl,-Map,$(B)/winmm.map
 LIBS := -ladvapi32 -luser32 -lgdi32 -lws2_32
 
-all: $(B)/winmm.dll
+all: $(B)/winmm.dll $(B)/pictures.dat
 $(B)/winmm.dll: $(O) $(OBJ)/winmm.def $(LJLIB)
 	$(CXX) $(LDFLAGS) -o $@ $(O) $(OBJ)/winmm.def $(LJLIB) $(LIBS)
 $(OBJ)/winmm_exports.S $(OBJ)/winmm.def &: tools/gen_winmm.py core/winmm.names
@@ -37,9 +37,11 @@ $(OBJ)/sym.bin $(OBJ)/types.min.h &: tools/gen_sym.py $(KB)/names.tsv $(KB)/this
 $(OBJ)/host/embed.o: host/embed.S host/lua/api.lua host/lua/game.lua host/lua/window.lua $(OBJ)/sym.bin $(OBJ)/types.min.h
 	@mkdir -p $(dir $@)
 	$(CC) -c -I$(OBJ) -o $@ $<
-$(OBJ)/display/weights.o: display/weights.S $(wildcard display/weights/*.net)
-	@mkdir -p $(dir $@)
-	$(CC) -c -o $@ $<
+# what display/fine.cpp enlarges pictures with: a file beside the settings.  pictures.net: `realesr-general-x4v3` of Real-ESRGAN, Copyright (c) 2021 Xintao Wang, BSD-3-Clause (weights/LICENSE-Real-ESRGAN.txt,
+# goes into the zip), its numbers rounded to 16 bits by tools/pictures/export.py; origin and checksums: docs/findings/larger-pictures.md.  edges16.net: the outlines, ours (tools/pictures/train_edges.py)
+$(B)/pictures.dat: display/weights/pictures.net display/weights/edges16.net
+	@mkdir -p $(B)
+	cat $^ > $@
 $(OBJ)/third_party/%.o: third_party/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -w -c -o $@ $<
@@ -56,11 +58,11 @@ $(B)/native-hello/native-hello.dll: examples/native-hello/native-hello.c host/op
 	cp examples/native-hello/mod.toml $(dir $@)
 	$(CC) -O2 $(WARN) -shared -static-libgcc -s -Ihost -o $@ $<
 # do the shaders draw what they should on this machine's Direct3D?  tests/shader_check.cpp; the SGL's formulas in C come from the port
-shader-check: $(B)/shader_check.exe
-$(B)/shader_check.exe: tests/shader_check.cpp tests/mirror_check.h display/mirror_card.cpp display/fine.cpp display/mirror.h display/shaders.h $(OBJ)/display/weights.o $(wildcard ../src/p3/manual/sgl_*)
+shader-check: $(B)/shader_check.exe $(B)/pictures.dat
+$(B)/shader_check.exe: tests/shader_check.cpp tests/mirror_check.h display/mirror_card.cpp display/fine.cpp display/mirror.h display/shaders.h $(wildcard ../src/p3/manual/sgl_*)
 	@mkdir -p $(OBJ)/check
 	for f in blit stretch fill; do $(CC) -std=gnu11 -O2 -fno-strict-aliasing -w -c -o $(OBJ)/check/$$f.o ../src/p3/manual/sgl_$$f.c || exit 1; done
-	$(CXX) -std=c++17 -O2 -static -s -Icore -Idisplay -Wl,--no-insert-timestamp -o $@ tests/shader_check.cpp display/fine.cpp $(OBJ)/display/weights.o $(OBJ)/check/blit.o $(OBJ)/check/stretch.o $(OBJ)/check/fill.o -luuid
+	$(CXX) -std=c++17 -O2 -static -s -Icore -Idisplay -Wl,--no-insert-timestamp -o $@ tests/shader_check.cpp display/fine.cpp $(OBJ)/check/blit.o $(OBJ)/check/stretch.o $(OBJ)/check/fill.o -luuid
 clean:
 	rm -rf $(B)
 -include $(O:.o=.d)

@@ -73,6 +73,8 @@ def start(a):
             os.remove(dst)
     else:
         shutil.copy(DLL, dst)
+        os.makedirs(os.path.join(d, "openmare"), exist_ok=True)
+        shutil.copy(os.path.join(os.path.dirname(DLL), "pictures.dat"), os.path.join(d, "openmare"))
     ini = os.path.join(d, "openmare", "settings.ini")
     way = os.path.join(d, "Patrician3.exe.manifest"), os.path.join(d, "openmare", "openmare.dll")          # as under Proton: core/winmm.c
     for f in filter(os.path.exists, way):

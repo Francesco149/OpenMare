@@ -149,10 +149,30 @@ the original with the limits of the table above. A setting `[display] pictures =
 | 4. zoomed town at scale S | detail under the wheel |
 | 5. interface, rooms, sea map | the rest |
 
+## As built (2026-12-24)
+`loader/display/fine.cpp`; how it hangs together: [`loader/docs/display.md`](../../loader/docs/display.md) "Larger pictures". What turned out otherwise than planned above:
+
+| planned | built, and why |
+|---|---|
+| RTX 5060: 1.8 million pixels a second (estimate) | 2.2 to 2.8 measured |
+| a town: 3.2 million pixels | 7 to 9: people, trees in the wind and water have hundreds of steps, each a piece |
+| piece known by picture, version, palette, rectangle | by a hash of the content: a version changes with every upload, and everything would be made again after a loaded game |
+| shadows stay | outlines of their own: beside clean figures their steps stood out. The network for colours has nothing to say about black |
+| ground in the scroll buffer's target at scale N | in squares by their place on the map, in the pages: scrolling back finds them again |
+| until it is there the cubic curve, no fading | mixed for 250 ms: a whole house that changes in one picture is seen |
+| pages 4 times as large | 2 times for scale 2: a quarter of the room; zooming in makes the larger ones |
+| `net.hlsl` as it was | 5 variants, each layer in dispatches of 16 channels |
+
+**The weights**: `loader/display/weights/pictures.net`, sha256 `184b5b0105d40ba9feee4235b82439d964604b00ad7d09950ae168ceb14dd6e6`, made by `export.py` from <https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesr-general-x4v3.pth>, sha256 `8dc7edb9ac80ccdc30c3a5dca6616509367f05fbc184ad95b731f05bece96292`
+(made once more from the download: the same bytes). `make` puts it and `edges16.net` into one file, `openmare\pictures.dat`: in the DLL it would be in the player's zip twice.
+
+Mistakes worth remembering: a hash over an upload has to leave out the bytes that fill it up (every house was new with every upload, and the work never ended); a budget taken from the time between two pictures grows when the card falls behind; a sheet must not be cut out while a frame is half drawn (black ground);
+`sgl_AddClipRect_4i` takes left, top, right, bottom.
+
 ## Open
-- Judged on still pictures: nobody has seen it move. People of 15 pixels change 6 to 23 % more than in the game from step to step; to be looked at in step 2.
+- Movement was judged from bursts of 14 pictures, not by a person at the screen.
 - Bare walls and the sea map lose grain. If that disturbs: a little of the game's own grain back, `settle` with a smaller blur, needs no other network.
 - A small network that is good enough for integrated graphics.
-- Speed on NVIDIA, AMD and Windows' Intel driver; whether drivers compile the unrolled shader quickly (d3dcompiler: 0.8 s each, done at build time).
+- Speed on AMD and Windows' Intel driver. NVIDIA's makes its programs of the shaders in about a second, at the start.
 - Battles, siege, storm and the 37 JPEG pictures were not looked at. Night was not found.
 - On a card that other programs were using, torch returned some wrong pictures without an error (noise, blur). The small networks were run again on a processor and the tables and sheets made from that; PBRify V4 and RGT-S were not. The shader's results should be checked for that in the test mode.

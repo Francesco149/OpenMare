@@ -3,7 +3,7 @@
 
   nix develop .#loader --command python3 loader/tools/pack.py [--nightly] [--dirty] [--game DIR]
 
--> build/loader/openmare-mod-loader-VERSION.zip: winmm.dll, the same as openmare\\openmare.dll with Patrician3.exe.manifest (the way in under Proton, core/winmm.c), openmare\\README.txt (docs/player-readme.txt), openmare\\licenses\\, openmare\\mods\\ from mods/.
+-> build/loader/openmare-mod-loader-VERSION.zip: winmm.dll, the same as openmare\\openmare.dll with Patrician3.exe.manifest (the way in under Proton, core/winmm.c), openmare\\pictures.dat (display/fine.cpp), openmare\\README.txt (docs/player-readme.txt), openmare\\licenses\\, openmare\\mods\\ from mods/.
 VERSION is OM_VERSION of core/om.h; --nightly adds -nightly-DATE-COMMIT.  The DLL is built anew, and the same commit gives the same bytes: the date of
 the files is the commit's.  Nothing is packed from a tree with changes that are not committed (--dirty: all the same, and the name says so; new files in
 mods/ are still left out).  Nothing is packed if a file holds a path or a name of this machine, if the DLL has a library in it that no licence here covers,
@@ -62,7 +62,7 @@ def build():
     if r.returncode:
         print(r.stdout[-3000:] + r.stderr[-6000:])
         stop("the build failed")
-    dll, linked = read(b, "winmm.dll"), read(b, "winmm.map").decode("latin1")
+    dll, linked, pictures = read(b, "winmm.dll"), read(b, "winmm.map").decode("latin1"), read(b, "pictures.dat")
     shutil.rmtree(b)
     libs = {os.path.basename(p) for p in re.findall(r"^(\S+\.a)\(", linked, re.M)}
     if not libs:
@@ -73,7 +73,7 @@ def build():
     if ours != ["luajit", "minhook"]:
         stop(f"loader/third_party has {ours}: pack.py knows the licences of luajit and minhook")
     print("linked in: " + ", ".join(sorted(x for x in libs if LIBRARIES[x])) + " (and import stubs), MinHook")
-    return dll
+    return dll, pictures
 
 
 def licenses():
@@ -202,7 +202,8 @@ def main():
     if len(readme.splitlines()) > 60:
         stop("docs/player-readme.txt is longer than 60 lines")
     os.makedirs(OUT, exist_ok=True)
-    files = {"winmm.dll": build(), "openmare/README.txt": crlf(readme), MANIFEST: crlf(read(ROOT, "loader", "core", MANIFEST))}
+    dll, pictures = build()
+    files = {"winmm.dll": dll, "openmare/pictures.dat": pictures, "openmare/README.txt": crlf(readme), MANIFEST: crlf(read(ROOT, "loader", "core", MANIFEST))}
     files["openmare/openmare.dll"] = files["winmm.dll"]             # the same for Wine and Proton: core/winmm.c
     files.update({"openmare/licenses/" + n: crlf(b) for n, b in licenses().items()})
     files.update(mods())

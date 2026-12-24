@@ -16,7 +16,7 @@
 #include <initializer_list>
 #include "shaders.h"
 
-extern "C" { volatile long fine_cells[CELLS_DOWN][CELLS_ACROSS]; volatile int fine_wanted, fine_off; extern const uint8_t fine_net[], fine_net_end[], fine_edges[], fine_edges_end[]; }
+extern "C" { volatile long fine_cells[CELLS_DOWN][CELLS_ACROSS]; volatile int fine_wanted, fine_off; }
 
 enum { SHEET = 352, PAD = 12, PAD_SMALL = 8, SEES = 34, JOB = 260, MOST = 512, GRID = 256, BLOCK = 128, PAGE = 2048, CELL = 32, ACROSS = PAGE / CELL };
 enum { KEY, BLEND, COPY, OTHER };                       /* as in mirror.hlsl */
@@ -485,15 +485,17 @@ static ID3D11Buffer *constants(const float *v, uint32_t n)
     return SUCCEEDED(dev->CreateBuffer(&d, &s, &b)) ? b : NULL;
 }
 /* The weights as loader/tools/pictures/export.py writes them: features, layers, factor; then layer by layer for each group of 4 outputs, each of the 9 places, each group of 4 inputs 4 x 4 numbers, the bias, the slopes */
-static int read_net(const uint8_t *file, const uint8_t *end, layer *to, int &count)
+/* openmare\pictures.dat: both networks one behind the other (loader/display/weights).  A file and not in the DLL, because the player's zip has the DLL twice (core/winmm.c) */
+static const uint8_t *read_net(const uint8_t *file, const uint8_t *end, layer *to, int &count)       /* -> behind it; NULL: it is not what it should be */
 {
+    if (!file || end - file < 16) return NULL;
     const uint32_t *head = (const uint32_t *)file; const int f = head[0], layers = head[1], k = head[2]; const uint16_t *p = (const uint16_t *)(head + 4);
     static float w[4 * 9 * 16 * 16], b[36];
     count = 0;
     for (int l = 0; l < layers + 2; l++) {
         const int last = l == layers + 1, in = l ? f / 4 : 1, outs = last ? ((f > 16 ? 3 : 1) * k * k + 3) / 4 : f / 4;
         const uint16_t *bias = p + outs * 9 * in * 16, *slope = bias + outs * 4;
-        if ((const uint8_t *)(slope + (last ? 0 : outs * 4)) > end || outs % 4 || count + outs / 4 > LAYERS || (in != 1 && in != 4 && in != 16)) return 0;
+        if ((const uint8_t *)(slope + (last ? 0 : outs * 4)) > end || outs % 4 || count + outs / 4 > LAYERS || (in != 1 && in != 4 && in != 16)) return NULL;
         for (int o = 0; o < outs; o += 4) {
             const int n = 4 * 9 * in * 16;
             for (int i = 0; i < n; i++) w[i] = half(p[o * 9 * in * 16 + i]);
@@ -502,11 +504,11 @@ static int read_net(const uint8_t *file, const uint8_t *end, layer *to, int &cou
             memcpy(&b[32], &o, 4);
             layer &a = to[count++];
             a.cs = cs_net[in == 1 ? 0 : in == 4 ? 1 + last : 3 + last]; a.in = in; a.last = o + 4 >= outs;
-            if (!(a.b[0] = constants(w, n)) || !(a.b[1] = constants(b, 36))) return 0;
+            if (!(a.b[0] = constants(w, n)) || !(a.b[1] = constants(b, 36))) return NULL;
         }
         p = last ? slope : slope + outs * 4;
     }
-    return 1;
+    return (const uint8_t *)p;
 }
 
 /* ---- how long it takes ---- */
@@ -543,7 +545,13 @@ const char *fine_open(ID3D11Device *d, ID3D11DeviceContext *c)
     }
     const D3D11_BUFFER_DESC b = { sizeof(numbers), D3D11_USAGE_DEFAULT, D3D11_BIND_CONSTANT_BUFFER, 0, 0, 0 };
     if (FAILED(d->CreateBuffer(&b, NULL, &b_numbers))) return "no room for the numbers";
-    if (!read_net(fine_net, fine_net_end, g_net, g_nets) || !read_net(fine_edges, fine_edges_end, g_edges, g_edge_n)) return "the weights cannot be read";
+    HANDLE f1 = CreateFileW(om_path(L"pictures.dat"), GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL); DWORD n = f1 == INVALID_HANDLE_VALUE ? 0 : GetFileSize(f1, NULL), got = 0;
+    uint8_t *w = n && n < 16u << 20 ? (uint8_t *)malloc(n) : NULL;
+    if (w && (!ReadFile(f1, w, n, &got, NULL) || got != n)) got = 0;
+    if (f1 != INVALID_HANDLE_VALUE) CloseHandle(f1);
+    const int read = got && read_net(read_net(w, w + got, g_net, g_nets), w + got, g_edges, g_edge_n) == w + got;
+    free(w);
+    if (!read) return n ? "openmare\\pictures.dat cannot be read" : "openmare\\pictures.dat is not there";
     const D3D11_QUERY_DESC q[2] = { { D3D11_QUERY_TIMESTAMP_DISJOINT, 0 }, { D3D11_QUERY_TIMESTAMP, 0 } };
     for (auto &t : g_time) if (FAILED(d->CreateQuery(&q[0], &t.whole)) || FAILED(d->CreateQuery(&q[1], &t.from)) || FAILED(d->CreateQuery(&q[1], &t.to))) return "it cannot tell the time";
     /* 384 MB of pages where Windows gives a program 6 GB of the card, 256 MB with 3, else 128.  (The adapter's description ends at 4 GB in a program of 32 bits.) */

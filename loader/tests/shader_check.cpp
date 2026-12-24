@@ -1,5 +1,5 @@
 /* shader_check.cpp: does the system's Direct3D take our shaders (display/shaders.h), and do they draw what they should?  Needs no window: it draws
- * a 4 x 4 picture into a texture of 12 x 12 and reads it back; then the mirror's shader (mirror_check.h).  One file, for Windows over ssh:
+ * a 4 x 4 picture into a texture of 12 x 12 and reads it back; then the mirror's shader (mirror_check.h).  For Windows over ssh, with pictures.dat beside it:
  *   nix develop --command make -C loader shader-check      ->  build/loader/shader_check.exe [FRAMES to time, 300] [hardware | warp] */
 #define INITGUID
 #include <windows.h>

@@ -35,7 +35,7 @@ in either edition.
 | `pointer.c` | makes the cursor from the texture the game would draw, in the picture's scale; follows changes of picture, hot spot and size |
 | `mirror.c`, `mirror_card.cpp`, `mirror.hlsl` | the mirror: listener and packets on the game's thread, drawing on the present thread, the shader |
 | `mirror_font.c` | the game's fonts N times as large, on a thread of its own |
-| `fine.cpp`, `fine.hlsl`, `net.hlsl`, `weights.S` | the game's pictures 2 or 4 times as large, made on the card while he plays |
+| `fine.cpp`, `fine.hlsl`, `net.hlsl`, `weights/` | the game's pictures 2 or 4 times as large, made on the card while he plays, with `openmare\pictures.dat` (without it: as `pictures = original`, and the log says so) |
 | `film.c` | plays the films one by one through `binkplay.exe`, in a window without a border where the film belongs, over black |
 | `zoom.c` | the town larger or smaller: size of the view, glide, mouse, what the interface is told |
 | `sea.c` | the same for the sea map |
@@ -83,18 +83,21 @@ rest on the present thread; `mirror.hlsl`, compiled with `FINE`, draws with it. 
 
 | step | what |
 |---|---|
-| picture | known by a hash of its content, taken from the upload. So what is finished stays good after a new beginning of the mirror (size, loaded game), and when a season comes back |
+| picture | known by a hash of its content, taken from the upload (its own bytes only: what fills up the last four is random). So what is finished stays good after a new beginning of the mirror (size, loaded game), and when a season comes back |
 | part, piece | a part is a rectangle as the game draws it. Parts of a picture that touch there and are drawn with the same shift are one piece: a house comes in columns of 17 pixels. A piece that grows is made anew, the old one is shown meanwhile. Pictures above 512 pixels (sea map, rooms): squares of 256 |
+| shadows | black with a hard outline: only the network for outlines goes over them, in sheets of their own, 35 times as fast; never more than 2 times as large |
 | ground | drawn three times at scale 1: as ever, without its light (`bare`), and the light alone. Squares of 128 pixels of the map, made with the 34 around them that the network sees, so they meet; the light falls on them when the ground is drawn. What is drawn where on the map is remembered: a changed tile makes its square anew, one that keeps changing (surf) is left to the curve by a mark in the highest byte of `bare` |
 | sheet | the most wanted pieces (largest, middle of the view, ground first), each with 8 or 12 pixels around it, in up to 352 x 352. New ones are only cut between whole frames |
-| work | about 170 dispatches a sheet, as many after each picture shown as fit into 30 % of the time between two pictures (6 ms at most), by timestamps. The first sheet is a small one: below 0.1 million pixels a second it ends there |
-| page | 2,048 x 2,048, R8G8B8A8, 16 of them (8 on a card with less than 3 GB), 2 times as large for scale 2, 4 times for 3 and 4; the longest unused go out, never what was drawn in the last 3 seconds. Nothing on the disk, nothing in the process |
-| shown | mixed with the curve for 250 ms. A picture with many parts (people) is shown once all that was asked of it lately is there, or a walking man would change from step to step. What stands still on the screen is drawn again by the game: 32 x 32 cells become dirty rectangles (`fine_cells`, `finer`) |
+| work | about 170 dispatches a sheet, as many after each picture shown as fit into 30 % of the time between two (6 ms at most) and leave a quarter of it free beside the picture itself, by timestamps; none while the picture needs it all. The first sheet is a small one: below 0.1 million pixels a second it ends there |
+| page | 2,048 x 2,048, R8G8B8A8: 24 of them (384 MB) where Windows gives a program 6 GB of the card, 16 with 3 GB, else 8. 2 times as large for scale 2, 4 times for 3 and 4. The longest unused go out, never what was drawn within a minute (people and trees go through their steps, and it would go round for ever); no room: the curve stays. Nothing on the disk, nothing in the process |
+| shown | mixed with the curve for 250 ms. A picture with many parts (people) is shown once all that was asked of it lately is there, or a walking man would change from step to step. What stands still on the screen is drawn again by the game: 32 x 32 cells become dirty rectangles (`fine_cells`, `finer`), asked for until the place has been drawn in its last form |
 
-- **The zoomed view** has targets at a scale of its own then: the smallest whole number that gives the screen all its pixels (4 at most, less if 256 MB do not hold it). At `original`, and zoomed out, scale 1 as before.
-- **Left to the curve**: shadows, smoke, light, fog, stretched pictures, surf, pictures that are written again and again. **Left as they are**: letters, small maps and charts, lines, fills, ripples (moved by whole pixels of the game), films.
+- **The zoomed view** has targets at a scale of its own then: the smallest whole number that gives the screen all its pixels (4 at most, less if 256 MB do not hold it). Where it has exactly the screen's pixels they are taken as they are. If the drawing alone takes more than 60 % of the time between two pictures for 1.5 s (a weak card, or one that something else uses), one scale less for two minutes. At `original`, and zoomed out, scale 1 as before.
+- **Left to the curve**: smoke, light, fog, stretched pictures, surf, pictures that are written again and again. **Left as they are**: letters, small maps and charts, lines, fills, ripples (moved by whole pixels of the game), films.
 - **Houses in the fog** are drawn through a mask: colours from the same pieces, the mask between its four pixels.
-- **Tests**: `[dev] slow-pictures = on`: on any card; `pictures-ms = N`: so many ms after each picture. `shader_check` runs all 45 entries with both shaders. `stats = on`: every 10 s how much was made, in what time, how much room it takes.
+- **Tests**: `[dev] slow-pictures = on`: on any card; `pictures-ms = N`: so many ms after each picture. `shader_check` runs all 45 entries with both shaders. `stats = on`: every 10 s how much was made, in what time, how much room it takes, and what the card needs for a picture. A still screen is final when a dirty rectangle over everything changes nothing but what moves.
+- **Without a fast card at hand**: DXVK's `d3d11.dll` and `dxgi.dll` (32 bits, from a Proton) in the test prefix as native libraries, `MESA_VK_WSI_DEBUG=sw`, `display.vsync = off`: the game runs on the computer's own graphics in the hidden display.
+- **Measured, 2026-12-24, RTX 5060, 1280 x 720 at scale 2** (the interface at 1.5 on a screen of 1920 x 1080): @NUM@
 
 ## Zoom
 A view of a town draws whatever size it is told (`+0x2c`, `+0x30`, scroll buffer), so at zoom Z it is 1 / Z times as large as its place on the screen. `zoom.c` decides, `mirror.c` leads the calls, one shader step (`world` in `mirror.hlsl`) puts the town into its place.
