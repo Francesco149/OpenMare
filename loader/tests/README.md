@@ -16,5 +16,7 @@ The log must have: `default 7 argument 1234 result 14` (a typed hook changes an 
 
 Safe start: `ml.py start` three times within 5 seconds each; the third shows the question.
 
+**Trade routes** (`mods/routes`): `routes/run.py same sail save off fleet look`, each in a game of its own: a route built in the original's panel and in ours, byte by byte; two rounds sailed; loaded without mods. `routes/net.py`: a network game with it.
+
 **For hours**: `soak.py --hours 1 [--edition steam]` under wine, `soak.py --card ..` on the Windows machine with its graphics card, never shown: there the game plays itself (`soak_card.lua`) at one second a day, zooms, scrolls, opens windows, goes to
 the sea map and through the options (another size of the screen each time). A line a minute in `$OM_LOADER_WORK/soak-card-EDITION.tsv`; exit 1 if it is gone, stands still or releases a text twice.

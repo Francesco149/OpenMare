@@ -3,7 +3,7 @@
 `winmm.dll`, dropped into the folder of the player's own `Patrician3.exe` (under Wine and Proton, which prefer a `winmm.dll` of their own: the same file as `openmare\openmare.dll`, by way of `Patrician3.exe.manifest`, without any setting, for Steam's edition; GOG's needs `WINEDLLOVERRIDES=winmm=n,b`; `core/winmm.c`). The game starts as always (GOG, Steam, a shortcut); the picture, the window, the mouse and
 the comfort are ours. Deleting `winmm.dll`, the manifest and the folder `openmare\` removes it. No file of the game is changed, and the saves stay the original's.
 
-State: the way in, the picture and the mod host work for both editions (2026-12-23), and the first mods: `mods/` time, camera, gamepad, autosave, overview, letters, statistics, fixes ([which](../docs/findings/fixes.md)). Plan and order of work: [`docs/plans/mod-loader.md`](../docs/plans/mod-loader.md).
+State: the way in, the picture and the mod host work for both editions (2026-12-23), and the first mods: `mods/` time, camera, gamepad, autosave, overview, routes, letters, statistics, fixes ([which](../docs/findings/fixes.md)). Plan and order of work: [`docs/plans/mod-loader.md`](../docs/plans/mod-loader.md).
 
 ## Rules
 1. **Off means original.** With every feature switched off the game plays as without the loader: same random numbers, same saves, same picture. The recorded games prove it.

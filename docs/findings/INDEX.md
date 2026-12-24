@@ -31,6 +31,7 @@ Elsewhere: the project's state is in [`../STATUS.md`](../STATUS.md), how the por
 | [town-scrolling.md](town-scrolling.md) | Where the town's view stands: cell, origin, the rest between them; every function that reads them and whether it must know that the view can stand between two cells |
 | [parchment-windows.md](parchment-windows.md) | The game's own windows: class, life, parts to copy |
 | [overview-data.md](overview-data.md) | What a player may look up about offices, ships and towns, and how each figure is worked out |
+| [route-window.md](route-window.md) | Automatic trade routes: what each order and mark of a stop means, the six commands and their traps, how long a round takes, why a hold clogs |
 | [letters.md](letters.md) | Letters and the windows with films: their kinds, the game's own settings for them, what stops the game and the fast forward, which letters matter |
 | [statistics-pages.md](statistics-pages.md) | The statistics menu: how its tabs find their pages, the nine pages without a button, when one of them would crash |
 | [sgl-renderer.md](sgl-renderer.md) | How the exe uses the SGL: import table, bring-up, per-frame path, screenshot, bitmap calls, blend modes, fonts |
