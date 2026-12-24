@@ -52,6 +52,28 @@ end
 function input.down(name) return user32.GetAsyncKeyState(input.key(name)) < 0 and input.active() end
 function input.typing() return mem.read_u8(TYPING) ~= 0 end     -- a field for text has the keyboard
 
+input.XPAD = { UP = 0x1, DOWN = 0x2, LEFT = 0x4, RIGHT = 0x8, START = 0x10, BACK = 0x20, LS = 0x40, RS = 0x80, LB = 0x100, RB = 0x200, A = 0x1000, B = 0x2000, X = 0x4000, Y = 0x8000 }
+local pad, pad_frame, pad_before = nil, nil, 0
+function input.gamepad()                                        -- nil without one, else { lx, ly, rx, ry (-1 .. 1, up = +), lt, rt (0 .. 1), buttons, pressed (went down since the last frame), slot }
+  if pad_frame == host.frame() then return pad end
+  pad_frame = host.frame()
+  local n, buttons, lx, ly, rx, ry, lt, rt = host.pad()
+  if not n then pad, pad_before = nil, 0 return nil end
+  pad = { slot = n, buttons = buttons, pressed = bit.band(buttons, bit.bnot(pad_before)), lx = lx, ly = ly, rx = rx, ry = ry, lt = lt, rt = rt }
+  pad_before = buttons
+  return pad
+end
+-- Pressed for the player: the game and every mod see them like his own.  Nothing while another program is in front
+function input.press(name, down)                                -- down: true, false; nil: down and up again
+  local key = input.key(name)
+  if down ~= false and not input.active() then return false end
+  if down ~= false then host.press(key, true) end
+  if not down then host.press(key, false) end
+  return true
+end
+function input.wheel(notches) if input.active() then host.wheel(notches) end end        -- + is up
+function input.nudge(dx, dy) if input.active() then host.nudge(dx, dy) end end          -- moves the pointer, by pixels of the screen
+
 local ON_KEY_DOWN = 0x4c0be0                                    -- the window's WM_KEYDOWN
 local watchers = {}
 local function key_pre(ctx)

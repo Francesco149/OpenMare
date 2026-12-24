@@ -5,6 +5,7 @@
  * Error handling after recettear-mod-loader and sotes-mod-loader (core/executor.c, lua_host.c, bootguard.c). */
 #include "host.h"
 #include <math.h>
+#include <xinput.h>
 #include "lualib.h"
 #include "luajit.h"
 #include "lj_obj.h"
@@ -322,6 +323,23 @@ static int l_town_place(lua_State *L)                   /* [x, y] -> x, y; nothi
     return 2;
 }
 
+static int l_pad(lua_State *L)                          /* -> number, buttons, the sticks -1 .. 1 (up is +), the triggers 0 .. 1; nothing without a pad */
+{
+    XINPUT_GAMEPAD p;
+    const int n = om_pad(&p);
+    if (n < 0) return 0;
+    const double s[4] = { p.sThumbLX, p.sThumbLY, p.sThumbRX, p.sThumbRY };
+    lua_pushinteger(L, n); lua_pushinteger(L, p.wButtons);
+    for (int i = 0; i < 4; i += 2) {                    /* a dead zone round the middle, and from its edge on from 0 */
+        const double len = sqrt(s[i] * s[i] + s[i + 1] * s[i + 1]), k = len > 8000 ? min((len - 8000) / 24000, 1) / len : 0;
+        lua_pushnumber(L, s[i] * k); lua_pushnumber(L, s[i + 1] * k);
+    }
+    lua_pushnumber(L, p.bLeftTrigger / 255.0); lua_pushnumber(L, p.bRightTrigger / 255.0);
+    return 8;
+}
+static int l_press(lua_State *L) { om_press(luaL_checkint(L, 1), lua_toboolean(L, 2)); return 0; }
+static int l_wheel(lua_State *L) { om_wheel(luaL_checkint(L, 1)); return 0; }
+static int l_nudge(lua_State *L) { om_nudge(luaL_checknumber(L, 1), luaL_checknumber(L, 2)); return 0; }
 static int l_notice(lua_State *L) { lua_pushboolean(L, om_notice(luaL_checkstring(L, 1))); return 1; }
 static int l_notice_shown(lua_State *L) { lua_pushboolean(L, om_notice_shown()); return 1; }
 
@@ -331,7 +349,7 @@ static int lua_start(void)
         { "log", l_log }, { "loader_log", l_loader_log }, { "error", l_error }, { "main", l_main }, { "on_frame", l_on_frame }, { "frame", l_frame }, { "id", l_id },
         { "get", l_get }, { "get_on", l_get_on }, { "set", l_set }, { "stage", l_stage }, { "new_mod", l_new_mod }, { "keep", l_keep }, { "call", l_call },
         { "switch_off", l_switch_off }, { "native", l_native }, { "folders", l_folders }, { "town_place", l_town_place },
-        { "notice", l_notice }, { "notice_shown", l_notice_shown }, { NULL, NULL } };
+        { "notice", l_notice }, { "notice_shown", l_notice_shown }, { "pad", l_pad }, { "press", l_press }, { "wheel", l_wheel }, { "nudge", l_nudge }, { NULL, NULL } };
     lua_State *L = g_L = luaL_newstate();
     if (!L) { om_log("mods: no memory for Lua"); return 0; }
     lua_atpanic(L, panic);

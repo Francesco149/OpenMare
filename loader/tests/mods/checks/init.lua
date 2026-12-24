@@ -114,6 +114,8 @@ raises('a window without content', mod.ui.window, { title = 'x' })
 local win = mod.ui.window { title = 'x', content = function() error('asked without a game') end }
 is('no window', win:open(), false); is('it is closed', win:is_open(), false)
 is('a key', mod.input.key('W'), 87); is('a named key', mod.input.key('pause'), 19); is('key up', mod.input.down('f12'), false); raises('no such key', mod.input.key, 'any')
+local pad = mod.input.gamepad(); is('a gamepad or none', pad == nil or pad.lx >= -1 and pad.lx <= 1 and type(pad.buttons) == 'number', true); is('its buttons', mod.input.XPAD.Y, 0x8000)
+is('nothing is pressed in the background', mod.input.active() or not mod.input.press('f12'), true)
 
 mod.main(function() mod.log('main at frame', mod.frame()) mod.main(function() mod.log('main again at frame', mod.frame()) end) end)
 local f = 0

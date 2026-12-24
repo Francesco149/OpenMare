@@ -2,8 +2,9 @@
  *
  * The game starts binkplay.exe and waits for it.  binkplay is told to switch the monitor to 640x480, which leaves a small picture in a corner or a wrecked
  * desktop today.  Here it gets a window without a border exactly where the film belongs, above our window, which is black meanwhile; each film is a
- * process of its own, and any key or click ends it (Esc: all of them).  Whatever goes wrong with the player, the game goes on. */
+ * process of its own, and any key, click or button of a gamepad ends it (Esc, B, Start: all of them).  Whatever goes wrong with the player, the game goes on. */
 #include "display.h"
+#include <xinput.h>
 #include <stdio.h>
 
 static HWND g_player;
@@ -18,6 +19,10 @@ static int pressed(int start)                           /* 0 nothing, 1 a key or
         if (start || !now || !up || k == VK_SHIFT || k == VK_CONTROL || k == VK_MENU || k == VK_TAB || (k >= VK_LWIN && k <= VK_APPS) || (k >= VK_LSHIFT && k <= VK_LAUNCH_APP2) || k == VK_SNAPSHOT) continue;
         r = max(r, k == VK_ESCAPE ? 2 : 1);
     }
+    static WORD pad; XINPUT_GAMEPAD g = { 0 };
+    om_pad(&g);
+    if (!start && (g.wButtons & ~pad)) r = max(r, g.wButtons & (XINPUT_GAMEPAD_B | XINPUT_GAMEPAD_START) ? 2 : 1);
+    pad = g.wButtons;
     return r;
 }
 

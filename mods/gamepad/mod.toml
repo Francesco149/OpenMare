@@ -1,0 +1,36 @@
+[mod]
+name = "Gamepad"
+version = "1.0"
+authors = ["OpenMare"]
+description = "The whole game with a gamepad or on a Steam Deck. D-pad up shows what the buttons do."
+
+[loader]
+api = "1.2"
+
+[config.pad]
+type = "bool"
+default = true
+label = "Gamepad"
+description = "Right stick: pointer. Right trigger or A: click. Left trigger: right click. Left stick: moves the view. D-pad up shows all buttons."
+
+[config.deck]
+type = "bool"
+default = true
+label = "Steam Deck's own layout"
+description = "On a Steam Deck, Steam turns the buttons into keys for this game. This gives those keys (Space, E, R, F, Tab, arrows) the pad's meaning."
+
+[config.speed]
+type = "int"
+default = 100
+min = 25
+max = 300
+step = 25
+unit = " %"
+label = "Speed of the pointer"
+description = "Of the right stick of a gamepad. On a Steam Deck, Steam's own controller settings have it."
+
+[config.help]
+type = "bool"
+default = true
+label = "Show the buttons once"
+description = "The list of the buttons opens by itself in the first game with a pad. D-pad up opens it at any time."
