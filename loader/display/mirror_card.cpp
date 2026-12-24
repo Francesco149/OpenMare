@@ -144,6 +144,7 @@ static void open_fine(void)                             /* when it is wanted for
     D3D11_SAMPLER_DESC s = {}; s.Filter = D3D11_FILTER_MIN_MAG_LINEAR_MIP_POINT; s.AddressU = s.AddressV = s.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP; s.ComparisonFunc = D3D11_COMPARISON_NEVER; s.MaxLOD = D3D11_FLOAT32_MAX;
     const char *no = FAILED(dev->CreateComputeShader(draw_fine_code, sizeof draw_fine_code, NULL, &cs_draw_fine)) || FAILED(dev->CreateSamplerState(&s, &s_between)) ? "the shader is not taken" : fine_open(dev, ctx);
     g_fine = no ? -1 : 1;
+    if (!no) ctx->CSSetShader(cs_draw_fine, NULL, 0), ctx->Dispatch(1, 1, 1);
     if (no) om_log("pictures: %s: they stay as they are", no), fine_close(), fine_off = 1;
 }
 static int make_room(uint32_t pixels, uint32_t large, uint32_t scale, uint32_t view)     /* 0 = the card has not enough for this scale */

@@ -513,6 +513,8 @@ const char *fine_open(ID3D11Device *d, ID3D11DeviceContext *c)
     for (int i = 1; i < PIECES; i++) g_piece[i].next = i + 1 < PIECES ? i + 1 : 0;
     g_spare = 1; g_cells = 0; g_waiting = g_parts = g_tiles = g_blocks = g_useds = g_news = g_steps = g_at = g_windows = 0; g_showns = 0; g_rate = 0; g_measured = 0; g_ground = {}; g_ms = g_px = 0;
     forget_pictures();
+    /* The driver makes its own program of a shader at its first use, a tenth of a second and more for the large ones: now, while nobody listens (card_ready), with nothing bound */
+    for (auto &s : cs) ctx->CSSetShader(*s.to, NULL, 0), ctx->Dispatch(1, 1, 1);
     g_open = 1;
     return NULL;
 }
