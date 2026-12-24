@@ -11,6 +11,7 @@ From our sibling sotes-mod-loader (tools/deck, MIT), which has it from recettear
   tools/deck/deck fpslimit [N|0]            # the GAMESCOPE_FPS_LIMIT root atom (no effect measured; refresh N limits)
   tools/deck/deck tdp [W|reset]             # APU power cap (amdgpu power1_cap); reset = 15 W default
   tools/deck/deck power [--secs N] [--every S] [--csv F]  # sample APU W, battery W, clocks, temps, fan, game CPU%
+  tools/deck/deck rate [--secs N]           # turns per second, speed of the game's clock, CPU, memory: read from outside, so without the loader too
   tools/deck/deck awake [SECS|off|status]   # keep the Deck awake: an F24 tap every SECS (default 120) from the daemon
   tools/deck/deck input-stop                # end the input daemon (and the keep-awake)
   tools/deck/deck info                      # model, SteamOS, panel rates, AC, battery, gamescope
@@ -84,7 +85,7 @@ def cmd_key(a):
 
 
 
-def game_running(game="recettear.exe"):
+def game_running(game="Patrician3.exe"):
     r = ssh("deck", f"pgrep -f -i 'common/.*/{game}' | head -1")
     return bool(r.stdout.strip())
 
@@ -223,6 +224,31 @@ def cmd_power(a):
                                "bat_status": rows[-1]["bat_status"] if rows else None}))
 
 
+RATE = r'''import os,struct,sys,time,glob
+def pid():
+    for p in glob.glob("/proc/[0-9]*/comm"):
+        try:
+            if open(p).read().startswith("Patrician3.exe") : return int(p.split("/")[2])
+        except OSError: pass
+def rd(m,a,n=4): m.seek(a); return m.read(n)
+p=pid()
+if not p: sys.exit("not running")
+m=open(f"/proc/{p}/mem","rb",0); secs=float(sys.argv[1]) if len(sys.argv)>1 else 10
+u=lambda a: struct.unpack("<I",rd(m,a))[0]
+hz=os.sysconf("SC_CLK_TCK")
+def cpu(): s=open(f"/proc/{p}/stat").read().rsplit(")",1)[1].split(); return int(s[11])+int(s[12])
+a=(time.monotonic(),u(0x6dccec),u(0x6dccf8),cpu()); time.sleep(secs); b=(time.monotonic(),u(0x6dccec),u(0x6dccf8),cpu())
+d=b[0]-a[0]; st=dict(l.split(":",1) for l in open(f"/proc/{p}/status") if ":" in l)
+low=sum(int(x.split("-")[1].split()[0],16)-int(x.split("-")[0],16) for x in open(f"/proc/{p}/maps") if int(x.split("-")[0],16)<0x80000000 and " ---p " not in x)
+print(f"turns/s {(b[1]-a[1])/2/d:.1f}  game ms/s {(b[2]-a[2])/d:.0f}  cpu {(b[3]-a[3])/hz/d*100:.0f}%  rss {int(st['VmRSS'].split()[0])//1024} MB  mapped<2G {low>>20} MB")
+'''
+
+
+def cmd_rate(a):
+    r = ssh("deck", f"cat > /tmp/deck_rate.py <<'EOF'\n{RATE}\nEOF\npython3 /tmp/deck_rate.py {a.secs}\n", timeout=a.secs + 30)
+    print((r.stdout + r.stderr).strip())
+
+
 DEV = r'''
 import binascii, socket, sys
 port, line = int(sys.argv[1]), sys.argv[2]
@@ -296,6 +322,7 @@ def main():
     x = s.add_parser("power"); x.add_argument("--secs", type=float, default=30); x.add_argument("--every", type=float, default=1)
     x.add_argument("--csv"); x.add_argument("--game", default="Patrician3.exe"); x.add_argument("-q", "--quiet", action="store_true")
     x.set_defaults(f=cmd_power)
+    x = s.add_parser("rate"); x.add_argument("--secs", type=float, default=8); x.set_defaults(f=cmd_rate)
     x = s.add_parser("info"); x.set_defaults(f=cmd_info)
     x = s.add_parser("awake"); x.add_argument("secs", nargs="?"); x.set_defaults(f=cmd_awake)
     x = s.add_parser("input-stop"); x.set_defaults(f=cmd_input_stop)
