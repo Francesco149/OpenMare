@@ -20,6 +20,9 @@ Two games **without** the loader never write equal `.pat` files (the `.pst` are 
 | settings record | whose seat it is, his home town |
 | ship +0x24; mission event (type 27) +8..+15; letters 0x29, 0x47, 0x63, 0x83 +8 | addresses in this program's memory (route, script, text) |
 | ship +0x3c, convoy +0x18 | what this computer's view has to draw anew |
+| trade route pool | the orders in stops that belong to no route: memory as the program got it (`route_stop_alloc@0x4d4c90` grows the pool by 150 and writes only link, town and marks; the rest when a stop is taken). Read in the code; met with `routes/net.py`, where all stops in use were equal |
+| ship +0x50, +0x52 | the two ships in sight of a sailing one: looked for by each computer for its own player's ships only (`0x50dc50`, called with the drain; cleared on loading, quirk #92). Read in the code, met first with `routes/net.py` |
+| running battle | what is in the free ones of its two tables of 64 obstacles (4 words each, the first is -1): never read then (`0x604600`). Met with `routes/net.py`: 90 free on both sides, the 38 in use equal |
 | storm +0xa | countdown of its symbol: set by the computer that draws it (`ships_draw_sea@0x50d2b0`) |
 | free slots of the convoy pool; events of types 3, 4, 25 | leftover bytes; 25 (loan offers) also its cursor |
 
@@ -38,6 +41,7 @@ error has occured" and a save `NETZWERK` on both; the changed gold alone had bro
 | nofix | loader, all on | loader, `[mods] fixes = off` | same (943, 871) |
 | editions | loader, GOG | loader, Steam's code (its wrapper taken off) | same (828, 838) |
 | zoom (2026-12-24) | loader, GOG, on the sea map at 0.7, 2 and 3, sending his ship from there | loader, GOG, in the town at 0.5, 1.5 and 0.8 | same (826, 835) |
+| routes (2026-12-24, `routes/net.py`) | loader, GOG: a route by the window, taken apart, built again, sailed | the same with a route of his own | same (1,067); 6 stops in use on both, equal byte by byte |
 | load mixed | the save of "mixed", loader, both settings as there | | loads on both, same (602) |
 | load join | the save of "join", original | loader | loads on both, same (896) |
 
@@ -51,6 +55,6 @@ Pressed in the game without effect on the other side: Pause, + and -, W and S, t
   six further joins of that pairing held.
 
 ## Not tried
-Two machines, a real network, Windows, Steam's wrapper itself. Sea battles, sieges, offers and shares between players, contracts, automatic routes, hours of play. The situations the *net*
+Two machines, a real network, Windows, Steam's wrapper itself. Sea battles of a player, sieges, offers and shares between players, contracts, hours of play. (Automatic routes: `loader/tests/routes/net.py`, two players, four trades each, a battle of others under way.) The situations the *net*
 fixes act in never arose: what is shown is that they are out, not what would happen with them in. A crash fix that only one side has, when its crash comes: that side goes on, the other does what
 the original does.

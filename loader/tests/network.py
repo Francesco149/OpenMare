@@ -131,6 +131,8 @@ def as_originals(what, rec_a, rec_b, off):
             return "ship: address of its route in memory (+0x24)"
         if 62 <= off < 64:
             return "ship: changes for this computer's view (+0x3c)"
+        if 82 <= off < 86:                              # read in the code, 0x50dc50: only the ships of the player at this computer get them; not met between two originals
+            return "ship: the two ships its own player sees from it (+0x50, +0x52)"
     if what == "convoy":
         if free_convoy(rec_a, rec_b):
             return "free convoy slot: leftover memory"
@@ -152,8 +154,30 @@ def as_originals(what, rec_a, rec_b, off):
     return None
 
 
+def free_stops(u, start):
+    """the bytes of the trade route pool that belong to no route: a stop's town, marks and orders are only written when it is taken (0x4d4c90); its link, town and marks have to be equal all the same"""
+    head, count = struct.unpack_from("<HH", u, start)
+    out, k = set(), head
+    while k < count and k not in out:
+        out.add(k)
+        k = struct.unpack_from("<H", u, start + 4 + 220 * k)[0]
+    return {start + 4 + 220 * k + o for k in out for o in range(4, 220)}
+
+
+def free_obstacles(u, start):
+    """the same in the first running battle: two tables of 64 obstacles, 4 words each; the first word is -1 in a free one and the rest is never read then (0x604600).  A second battle is not looked into: its
+    differences are reported"""
+    if not u[start] or u[start + 1]:                    # none, or one in a town, which begins otherwise
+        return set()
+    p = start + 2
+    sides, ships = u[p], sum(struct.unpack_from("<2H", u, p + 1))
+    p += 39 + 4 * sides + 4 * min(sides, 2)
+    p += 2 + 4 * struct.unpack_from("<H", u, p)[0] + 4 * ships
+    return {p + 8 * k + o for k in range(128) if u[p + 8 * k:p + 8 * k + 2] == b"\xff\xff" for o in range(2, 8)}
+
+
 def compare(pa, pb, say=print):
-    """True: nothing but what two originals differ in too"""
+    """True: nothing but what two originals differ in too, or what the code shows to be no part of the common world"""
     a, b = (unpack(open(p, "rb").read()) for p in (pa, pb))
     same = True
     sa, sb = (os.path.splitext(p)[0] + ".pst" for p in (pa, pb))
@@ -172,6 +196,10 @@ def compare(pa, pb, say=print):
     known, other = collections.Counter(), []
     diffs = [i for i in range(len(a)) if a[i] != b[i]]
     r = 0
+    start = m[BLOCKS.index("routes") - 1] + 4
+    unused = free_stops(a, start) & free_stops(b, start)
+    start = m[BLOCKS.index("battles") - 1] + 4
+    obstacles = free_obstacles(a, start) & free_obstacles(b, start)
     for i in diffs:
         name = None
         if i < m[0]:
@@ -185,6 +213,7 @@ def compare(pa, pb, say=print):
                 name = as_originals(what, a[s:e], b[s:e], i - s)
                 at = (what, n, i - s)
             else:
+                name = "trade route pool: leftover memory in stops of no route" if i in unused else "battle: leftover memory in free obstacles" if i in obstacles else None
                 at = (BLOCKS[sum(1 for x in m if x < i)], 0, i)
         if name:
             known[name] += 1

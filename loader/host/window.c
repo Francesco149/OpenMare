@@ -33,6 +33,7 @@ static list g_now, g_next;
 static char g_tip[512];
 static int g_click;                                     /* 1 a click has come, with the place below */
 static v3 g_at;
+static int g_wheel, g_wheel_mine;                      /* turned since the last frame, in 1/120 of a notch; what is under the pointer takes it */
 static int g_bar_on, g_bar_x, g_bar_y0, g_bar_y1, g_bar_len, g_bar_step;
 
 static void *screen(void) { return F(0x4b9730, void *)((void *)G_SCREENS); }
@@ -134,6 +135,14 @@ static void TC w_draw(uint8_t *w, int dest, int x, int y, int z)
     C(0x4bb9b0, int, int)(back);
 }
 
+/* ---- the wheel: the game gives it to the scroll bar whose rectangle has the pointer; a cell that wants it comes first ---- */
+static void (TC *real_wheel)(uint8_t *s, int keys, int delta);
+static void TC my_wheel(uint8_t *s, int keys, int delta)
+{
+    if (g_open && g_wheel_mine && s == screen()) g_wheel += (short)delta;
+    else real_wheel(s, keys, delta);
+}
+
 /* ---- opening ---- */
 static void make(void)
 {
@@ -153,6 +162,7 @@ static void make(void)
     g_vt[0x124 / 4] = (void *)w_sub_clip;
     *(void **)g_win = g_vt;
     for (int i = 0; i < 4; i++) AT(int, g_win + 0x80 + 4 * i) = AT(int, g_win + 0x70 + 4 * i) = -1;     /* no text, no sound of its own */
+    om_hook(0x4b6a90, (void *)my_wheel, (void **)&real_wheel);
     char *ini, *copy;                                   /* the scroll bar of the ship overview: its number stands in that window's section */
     F(0x64f2c1, void *, const char *)(&ini, "./scripts/parchment.ini");
     int id = F(0x4be0b0, int, const char *, const char *, int, const char *)((void *)INI_FILES, "ShipList0", "ScrollbarID", 0, ini);
@@ -176,6 +186,7 @@ static void place(int w, int h)
     AT(int, g_win + Y) = p.y + (y < 0 ? 0 : y > t / 2 ? t / 2 : y);
     AT(int, g_win + Z) = 0;
     AT(int, g_win + W) = w; AT(int, g_win + H) = h;
+    if (AT(void *, g_win + TILES)) g_win[0x94] = 1;     /* so it chooses all tiles anew: its own way to a bigger size (0x41c420) leaves wrong ones at the right */
     F(0x41c5a0, void, int, int, char)(g_win, w, h, 0);
 }
 
@@ -195,14 +206,16 @@ static void frame(void *u)
     lua_pushinteger(L, m.x); lua_pushinteger(L, m.y);
     lua_pushinteger(L, bar_pos());
     lua_pushinteger(L, hit);
+    lua_pushinteger(L, g_wheel / 120);
+    g_wheel %= 120;
     if (g_click) { lua_pushinteger(L, g_at.x - AT(int, g_win + X)); lua_pushinteger(L, g_at.y - AT(int, g_win + Y)); }
-    int args = 4 + 2 * g_click;
+    int args = 5 + 2 * g_click;
     g_click = 0;
     host_call(L, g_mod, args, 0, "its window");
 }
 
 /* ---- what window.lua gets ---- */
-static int l_open(lua_State *L)                         /* mod, width, height, function(mouse x, y, scrolled, button, click x, y) -> its real width and height */
+static int l_open(lua_State *L)                         /* mod, width, height, function(mouse x, y, scrolled, button, notches, click x, y) -> its real width and height */
 {
     int m = luaL_checkint(L, 1), w = luaL_checkint(L, 2), h = luaL_checkint(L, 3);
     luaL_checktype(L, 4, LUA_TFUNCTION);
@@ -215,7 +228,7 @@ static int l_open(lua_State *L)                         /* mod, width, height, f
     luaL_unref(L, LUA_REGISTRYINDEX, g_ref);
     g_ref = luaL_ref(L, LUA_REGISTRYINDEX); g_mod = m;
     if (!g_registered) g_registered = 1, host_on_frame(0, LUA_NOREF, frame, NULL);
-    g_now.n = g_next.n = g_next.len = 0; g_click = 0; *g_tip = 0;
+    g_now.n = g_next.n = g_next.len = 0; g_click = g_wheel = g_wheel_mine = 0; *g_tip = 0;
     place(w, h);
     g_win[VISIBLE] = 1;
     add_child(g_win);
@@ -354,6 +367,7 @@ static int l_tip(lua_State *L)                          /* the tooltip of what t
     if (g_open && a && a[0x120]) F(0x4b8380, char, char)(a, 0);        /* the old one goes at once, the new one comes after the usual time */
     return 0;
 }
+static int l_wheel(lua_State *L) { int on = lua_toboolean(L, 1); if (!on) g_wheel = 0; g_wheel_mine = on; return 0; }      /* the wheel is for what is under the pointer, not for the scroll bar */
 static int l_room(lua_State *L)                         /* width and height of the biggest window */
 {
     int t = AT(int, G_TILE); void *town = AT(void *, G_TOWN_VIEW);
@@ -367,7 +381,7 @@ static int l_width(lua_State *L) { lua_pushinteger(L, F(0x4c1b20, int, const cha
 void window_lua(lua_State *L)
 {
     static const luaL_Reg fn[] = { { "open", l_open }, { "size", l_size }, { "close", l_close }, { "is_open", l_is_open }, { "button", l_button }, { "bar", l_bar }, { "text", l_text }, { "fill", l_fill },
-        { "picture", l_picture }, { "clip", l_clip }, { "show", l_show }, { "tip", l_tip }, { "width", l_width }, { "room", l_room }, { NULL, NULL } };
+        { "picture", l_picture }, { "clip", l_clip }, { "show", l_show }, { "tip", l_tip }, { "wheel", l_wheel }, { "width", l_width }, { "room", l_room }, { NULL, NULL } };
     lua_newtable(L);
     luaL_register(L, NULL, fn);
 }

@@ -1,0 +1,32 @@
+[mod]
+name = "Trade routes"
+version = "1.0"
+authors = ["OpenMare"]
+description = "A window for automatic trade routes: all stops, goods and prices on one page, a whole route in a few clicks."
+
+[loader]
+api = "1.3"
+
+[config.key]
+type = "string"
+default = "r"
+values = ["r", "t", "u", "f9", "f10", "f11", "insert"]
+labels = ["R", "T", "U", "F9", "F10", "F11", "Insert"]
+label = "Key"
+description = "Opens and closes the window, for the ship that is selected."
+
+[config.margin]
+type = "int"
+default = 25
+min = 5
+max = 100
+step = 5
+unit = " %"
+label = "Margin of the proposals"
+description = "Proposed routes buy up to the usual price and sell for this much more; the last town of a round takes the rest for less. Every price can be changed."
+
+[config.everything]
+type = "bool"
+default = false
+label = "Show all prices"
+description = "Also those of towns where you have neither an office nor a ship. The game itself does not show them."

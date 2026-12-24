@@ -172,6 +172,7 @@ end
 
 ---------------------------------------------------------------- routes
 local function routes(win)
+  local editor = package.loaded['openmare.routes']               -- the mod `routes`, if it is there: its window changes them
   local rows = {}
   for _, g in ipairs(D.ships()) do
     local s, i = g.ships[1][1], g.ships[1][2]
@@ -191,13 +192,15 @@ local function routes(win)
         t and t.days and { text = floor(t.days + 0.5) .. ' days', sort = t.days } or { text = '-', sort = 0 },
         t and t.days and { text = dots(t.profit), sort = t.profit, icon = 'coin', icon_right = true, color = t.profit < 0 and 'red' } or { text = '-', sort = 0 },
         { text = why, color = 'red' },
+        editor and { text = 'change', color = 'blue', click = function() editor.open(i) end, tip = 'Opens the trade route window for this ship' } or nil,
         click = function() if D.show(i) then win:close() end end,
       }
     end
   end
-  return { id = 'routes', sort = { col = 2 }, empty = 'No ship has a trade route.', rows = rows, columns = {
+  local list = { id = 'routes', sort = { col = 2 }, empty = 'No ship has a trade route.', rows = rows, columns = {
     { title = 'Ship' }, { title = 'State' }, { title = 'Stops', shrink = true, tip = 'The next one first' }, { title = 'Round', align = 'right', tip = 'The last full round since the game was loaded' },
-    { title = 'Profit', align = 'right', tip = 'Sales less purchases of that round' }, { title = 'Waits', shrink = true, tip = 'Why it cannot sail' } } }
+    { title = 'Profit', align = 'right', tip = 'Sales less purchases of that round' }, { title = 'Waits', shrink = true, tip = 'Why it cannot sail' }, editor and { title = '', sort = false } or nil } }
+  return editor and { list, { buttons = { { text = 'Set up a route', click = function() editor.open() end } } } } or list
 end
 
 ---------------------------------------------------------------- towns
@@ -221,6 +224,8 @@ local window = mod.ui.window { title = 'Overview', min_width = 736, tabs = {
   { id = 'offices', title = 'Offices', content = offices }, { id = 'goods', title = 'Goods', content = goods }, { id = 'ships', title = 'Ships', content = ships },
   { id = 'routes', title = 'Routes', content = routes }, { id = 'towns', title = 'Towns', content = towns } },
   on_tab = function() place = nil end }
+
+package.loaded['openmare.overview'] = { trip = D.trip }         -- the last round of a ship, for `routes`
 
 mod.input.on_key(function(key, again)
   if again or key ~= mod.input.key(config.get('key')) or mod.input.typing() or not mod.game.running() or mod.game.battle() then return end
