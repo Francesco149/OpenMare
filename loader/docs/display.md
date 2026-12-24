@@ -97,7 +97,8 @@ rest on the present thread; `mirror.hlsl`, compiled with `FINE`, draws with it. 
 - **Houses in the fog** are drawn through a mask: colours from the same pieces, the mask between its four pixels.
 - **Tests**: `[dev] slow-pictures = on`: on any card; `pictures-ms = N`: so many ms after each picture. `shader_check` runs all 45 entries with both shaders. `stats = on`: every 10 s how much was made, in what time, how much room it takes, and what the card needs for a picture. A still screen is final when a dirty rectangle over everything changes nothing but what moves.
 - **Without a fast card at hand**: DXVK's `d3d11.dll` and `dxgi.dll` (32 bits, from a Proton) in the test prefix as native libraries, `MESA_VK_WSI_DEBUG=sw`, `display.vsync = off`: the game runs on the computer's own graphics in the hidden display.
-- **Measured, 2026-12-24, RTX 5060, 1280 x 720 at scale 2** (the interface at 1.5 on a screen of 1920 x 1080): @NUM@
+- **Measured, 2026-12-24, RTX 5060, 1280 x 720 at scale 2** (the interface at 1.5 on a screen of 1920 x 1080): 2.2 to 2.8 million pixels a second with their surroundings; a town with all steps of its people, trees and waves (7 to 9 million) 10 to 15 s after it was entered, 3 to 4 s of them the card's; 144 pictures a second shown while it works, standing, gliding over the town (142 to 144) and at zoom 150, 200 and 300 %;
+  a picture takes the card 1.6 ms at 200 %; the game's thread 35 to 80 us for listening, the present thread 1 %; 165 to 200 MB private memory, 85 MB of pages a town, 290 to 340 zoomed. With another program that took 80 % of the card: 44 to 80 shown at 200 %, with `pictures = original` 63.
 
 ## Zoom
 A view of a town draws whatever size it is told (`+0x2c`, `+0x30`, scroll buffer), so at zoom Z it is 1 / Z times as large as its place on the screen. `zoom.c` decides, `mirror.c` leads the calls, one shader step (`world` in `mirror.hlsl`) puts the town into its place.

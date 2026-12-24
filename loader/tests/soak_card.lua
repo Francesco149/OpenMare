@@ -4,6 +4,7 @@ local STEP, SEED = 3, ...
 local ffi = require('ffi')
 pcall(ffi.cdef, [[int __stdcall PostMessageA(void*, unsigned, unsigned, int); void* __stdcall FindWindowExA(void*, void*, const char*, const char*); unsigned __stdcall GetWindowThreadProcessId(void*, unsigned*);
   unsigned __stdcall GetCurrentProcessId(void); int __stdcall GetClassNameA(void*, char*, int); void* __stdcall GetModuleHandleA(const char*); void* __stdcall GetProcAddress(void*, const char*); unsigned __stdcall GetTickCount(void);]])
+pcall(ffi.cdef, 'int __stdcall GetClientRect(void*, int*);')
 pcall(ffi.cdef, 'typedef struct { unsigned cb, faults, peak_ws, ws, a, b, c, d, pagefile, peak_pagefile, private; } om_mem; int __stdcall K32GetProcessMemoryInfo(void*, om_mem*, unsigned);')
 local u, k, mem = ffi.load('user32'), ffi.load('kernel32'), mod.mem
 local h, pid, cls = nil, ffi.new('unsigned[1]'), ffi.new('char[64]')
@@ -12,8 +13,13 @@ until h == nil or (pid[0] == k.GetCurrentProcessId() and ffi.string(cls):sub(1, 
 local zoom = ffi.cast('int (*)(int)', k.GetProcAddress(k.GetModuleHandleA('winmm.dll'), 'OpenMareZoom'))
 math.randomseed(SEED or 1)
 local R = math.random
-local W, H = mem.read_i32(0x6dcce0), mem.read_i32(0x6dcce4)     -- the window is of the game's size here
-local function click(x, y) local p = x + 65536 * y u.PostMessageA(h, 0x200, 0, p) u.PostMessageA(h, 0x201, 1, p) u.PostMessageA(h, 0x202, 0, p) end
+local W, H = mem.read_i32(0x6dcce0), mem.read_i32(0x6dcce4)
+local function click(x, y)                                      -- of the game's pixels; the window may be larger ([display] interface)
+  local r = ffi.new('int[4]') u.GetClientRect(h, r)
+  local s = math.min(r[2] / W, r[3] / H)
+  local p = math.floor((r[2] - W * s) / 2 + (x + 0.5) * s) + 65536 * math.floor((r[3] - H * s) / 2 + (y + 0.5) * s)
+  u.PostMessageA(h, 0x200, 0, p) u.PostMessageA(h, 0x201, 1, p) u.PostMessageA(h, 0x202, 0, p)
+end
 local function key(vk) u.PostMessageA(h, 0x100, vk, 1) u.PostMessageA(h, 0x101, vk, -1073741823) end
 local function fast()
   local op = ffi.new('op_t[1]')
