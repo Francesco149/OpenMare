@@ -23,13 +23,17 @@ local function fast()
   op[0].data.dwords[0] = 3
   mod.sym.call('op_submit')(mod.sym.ptr('g_session'), op)
 end
+local function mouse()                                         -- anywhere on the screen, its edges too: what lies below it is asked in every picture (tooltips)
+  local s = mem.read_u32(mem.read_u32(0x6da5fc) + 8)
+  mem.write_i32(s + 160, R(6) == 1 and R(0, 1) * (W - 1) or R(0, W - 1)) mem.write_i32(s + 164, R(4) == 1 and H - 1 or R(0, H - 1))
+end
 local count, atsea = {}, false
 local DO = {
   zoom = function() zoom(R(50, 300)) end, back = function() zoom(100) end, map = function() click(W - R(40, 220), R(60, 250)) end,
   town = function() click(R(120, W - 420), R(120, H - 130)) end, overview = function() key(0x4f) end, news = function() key(0x76) end, escape = function() key(0x1b) end,
-  sea = function() key(0x77) atsea = not atsea end,
+  sea = function() key(0x77) atsea = not atsea end, corner = function() mod.game.town_place(R(0, 1) * 1e6, R(0, 1) * 1e6) end,        -- the ends of the town's map
 }
-local PLAY = { 'zoom', 'zoom', 'zoom', 'map', 'map', 'town', 'overview', 'escape', 'news', 'back', 'sea' }
+local PLAY = { 'zoom', 'zoom', 'zoom', 'map', 'map', 'corner', 'corner', 'town', 'overview', 'escape', 'news', 'back', 'sea' }
 local next_at, began, n = 0, k.GetTickCount(), 0
 mod.on_frame(function()
   local now = k.GetTickCount()
@@ -43,6 +47,7 @@ mod.on_frame(function()
   local what = atsea and n % 3 == 0 and 'sea' or PLAY[R(#PLAY)]
   count[what] = (count[what] or 0) + 1
   DO[what]()
+  mouse()
 end)
 function OM_SOAK()
   local m, w, t = ffi.new('om_mem[1]'), mod.sym.ptr('g_game_world'), {}

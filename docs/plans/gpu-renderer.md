@@ -71,6 +71,7 @@ The sea map already moves by whole pixels.
 | 3. Full redraw on the card, CPU renderer idle | 3440x1440 and 4K game screens at full speed |
 | 4. World in its own target; zoom in and out: **done for the town** (`loader/docs/display.md` "Zoom"); the sea map is open | the wheel zooms the town, then the sea map |
 | 5. Larger pictures: tool, folder, buildings first | the town in fine detail |
+| 6. The world at the screen's own pixels, whatever the interface size: today `interface` = 1.5 on 1920x1080 is a game of 1280x720 enlarged, the town too; the world's target would be put into place at the screen's size, after the interface has been enlarged | sharp town beside large letters: what the owner plays with (2026-12-24) |
 
 Step 2, evidence (RTX 5060, Windows 11, unless noted): `shader_check`, 45 entries on random input, N = 1 to 4: 1.7 billion pixels, 0 wrong. The game with `check` and `sharp-text = off`, each frame compared at scale 1 and at scale N: about 17,000
 frames at N = 2 (town, windows, menus), 10,000 at N = 3, 10,000 at N = 4, 5,600 with the town moved by single pixels; four recorded games at N = 2 under wine, 9,179 frames: 0 differ. A town frame until the card is done: 0.1 ms at scale 1, 0.3 at
