@@ -7,17 +7,20 @@ static const om_choice filter[] = { { "sharp", "sharp" }, { "integer", "whole st
 static const om_choice pointer[] = { { "system", "system" }, { "game", "game" }, { 0 } };
 static const om_choice scroll[] = { { "smooth", "smooth" }, { "original", "in steps (original)" }, { 0 } };
 static const om_choice renderer[] = { { "original", "original" }, { "auto", "sharp (graphics card)" }, { 0 } };
+static const om_choice pictures[] = { { "original", "as in 2003" }, { "fine", "fine" }, { 0 } };
 static const om_choice fps[] = { { "50", "50 (original)" }, { "60", "60" }, { "120", "120" }, { "144", "144" }, { "auto", "as the monitor" }, { 0 } };
 extern om_choice dp_sizes[], dp_interfaces[];           /* display/size.c: named after the monitor of the moment */
 int dp_size_fixed(const om_row *r);
 static int without_card(const om_row *r) { (void)r; return !lstrcmpiA(om_get("display", "driver", "d3d11"), "gdi"); }
 static int no_zoom(const om_row *r) { return without_card(r) || !lstrcmpiA(om_ui_value("display", "renderer"), "original") || !lstrcmpiA(om_ui_value("display", "scroll"), "original"); }
+static int no_pictures(const om_row *r) { return without_card(r) || !lstrcmpiA(om_ui_value("display", "renderer"), "original") || !lstrcmpiA(om_ui_value("display", "filter"), "smooth"); }
 static const om_row display[] = {
     DISPLAY(OM_CHOICE, "Picture", "mode", "borderless", "Full screen without changing the monitor's mode, so Alt+Tab is instant, or a window of any size.", .choices = mode),
     DISPLAY(OM_CHOICE, "Screen size", "size", "auto", "How large the running game is, if its own resolution (Options, page 1) is the largest one.", .choices = dp_sizes),
     DISPLAY(OM_CHOICE, "Interface size", "interface", "auto", "Larger: texts and buttons are easier to read, and less of the town and the sea is in view.", .choices = dp_interfaces, .off = dp_size_fixed),
     DISPLAY(OM_CHOICE, "Scaling", "filter", "sharp", "How the picture is enlarged. Whole steps keeps every pixel square and may leave a black border.", .choices = filter),
-    DISPLAY(OM_CHOICE, "Letters", "renderer", "auto", "Sharp: where the picture is enlarged, the graphics card draws it with finer letters. Everything else looks the same.", .choices = renderer, .off = without_card),
+    DISPLAY(OM_CHOICE, "Letters", "renderer", "auto", "Sharp: where the picture is enlarged, the graphics card draws it with finer letters.", .choices = renderer, .off = without_card),
+    DISPLAY(OM_CHOICE, "Pictures", "pictures", "fine", "Fine: where the picture is enlarged or zoomed, houses, ships, people and the ground have clean lines instead of squares. They become finer a few seconds after they come into view. Needs a quick graphics card and sharp letters.", .choices = pictures, .off = no_pictures),
     DISPLAY(OM_CHOICE, "Frames per second", "fps", "auto", "How often a new picture is drawn. The game itself keeps its original pace.", .choices = fps),
     DISPLAY(OM_CHOICE, "Town scrolling", "scroll", "smooth", "Smooth: the town glides pixel by pixel. In steps: it jumps from cell to cell, as in 2003.", .choices = scroll),
     DISPLAY(OM_SWITCH, "Zoom with the wheel", "zoom", "on", "The mouse wheel brings the town or the sea map closer or shows more of it. Home or a click with the wheel goes back. Needs a graphics card, sharp letters and smooth scrolling.", .off = no_zoom),

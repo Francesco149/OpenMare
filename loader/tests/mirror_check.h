@@ -6,6 +6,8 @@
 #include "mirror_card.cpp"
 
 extern "C" void om_log(const char *f, ...) { va_list a; va_start(a, f); vprintf(f, a); va_end(a); printf("\n"); }
+extern "C" int om_get_int(const char *, const char *, int d) { return d; }
+static int with_fine;                                   /* the other shader, which can draw enlarged pictures too: without any the same has to come out */
 /* the letters of a font: here the coverage of the picture itself, repeated, so that the result has to be the same */
 extern "C" void font_want(const m_font *, int) {}
 extern "C" const uint8_t *font_made(int, int, uint32_t *) { return NULL; }
@@ -122,7 +124,7 @@ static int compare_calls(int scale)
     if (!large) large = (uint32_t *)VirtualAlloc(NULL, TW * TH * SCALES * SCALES * 4, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
     int bad = 0; uint64_t pixels = 0, wrong_all = 0; uint32_t calls = 0;
     m_begin *b = (m_begin *)pk_add(sizeof *b);
-    b->tag = M_BEGIN; b->scale = scale; b->w = W; b->h = H; b->targets = b->large = 5 * AREA; b->scratch = AREA; b->reference = 2 * AREA;
+    b->tag = M_BEGIN; b->fine = with_fine; b->scale = scale; b->w = W; b->h = H; b->targets = b->large = 5 * AREA; b->scratch = AREA; b->reference = 2 * AREA;
     for (auto &p : other) p = colour();
     pk_data(M_TARGET, 0, other, sizeof other, 1);
     for (int e = 0; e <= E_COUNT; e++) {                /* each alone, then all mixed */
@@ -157,7 +159,7 @@ static int compare_ripples(int scale)
 {
     enum { N = 300, X0 = 3, Y0 = 42 }; static uint8_t heights[(N * 81 + 3) & ~3]; static uint32_t now[TW * TH]; uint64_t wrong = 0, pixels = 0;
     m_begin *b = (m_begin *)pk_add(sizeof *b);
-    b->tag = M_BEGIN; b->scale = scale; b->w = W / 2; b->h = H / 2; b->targets = 5 * AREA; b->large = 3 * AREA; b->scratch = AREA; b->reference = 2 * AREA;
+    b->tag = M_BEGIN; b->fine = with_fine; b->scale = scale; b->w = W / 2; b->h = H / 2; b->targets = 5 * AREA; b->large = 3 * AREA; b->scratch = AREA; b->reference = 2 * AREA;
     for (int k = 0; k < 20; k++) {
         for (auto &p : now) p = colour();
         pk_data(M_TARGET, 3 * AREA, now, sizeof now, 1);
@@ -237,8 +239,12 @@ static int mirror(ID3D11Device *d, ID3D11DeviceContext *c, int frames)
     const char *no = card_open(d, c);
     if (no) { printf("  mirror: %s\n", no); card_close(); return 1; }
     int bad = 0;
-    for (int scale = 1; scale <= SCALES; scale++) bad += compare_calls(scale);
-    for (int scale = 1; scale <= 2; scale++) bad += compare_ripples(scale);
+    for (with_fine = 0; with_fine < 2; with_fine++) {
+        if (with_fine) printf("  the shader for enlarged pictures:\n");
+        for (int scale = 1; scale <= SCALES; scale++) bad += compare_calls(scale);
+        for (int scale = 1; scale <= 2; scale++) bad += compare_ripples(scale);
+        if (with_fine && g_fine < 1) printf("  it is not there\n"), bad++;
+    }
     static const struct { int w, h, full, scale; } t[] = { { 1280, 1024, 0, 1 }, { 1920, 1080, 0, 1 }, { 1920, 1080, 1, 1 }, { 2560, 1440, 1, 1 }, { 2048, 1152, 0, 2 }, { 1920, 1080, 0, 2 }, { 1920, 1080, 1, 2 }, { 1280, 720, 0, 3 }, { 960, 540, 0, 4 } };
     if (!bad) for (auto &k : t) time_frames(k.w, k.h, k.full, frames, k.scale);
     card_close();

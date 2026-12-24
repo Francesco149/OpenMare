@@ -2,20 +2,26 @@
 // touch its tile of 16 x 16, in the game's order, in whole numbers: the formulas of src/p3/manual/sgl_blit.c, sgl_stretch.c and sgl_fill.c, so the same result.
 // mirror_card.cpp makes the lists; one dispatch draws everything up to the next place where a surface is read that has been drawn into.
 // At scale N the same lists are drawn a second time into targets N times as wide and high: a pixel there is pixel p = P / N of the game with a place `sub` inside it.
-// Everything is reckoned for p, so the picture is that of scale 1 with every pixel repeated; only a glyph has N x N values of its own.
-struct Op { uint kind, fetch, src, pitch; int4 rect; int2 at, step; uint colour, key, palette, mask; int2 last; uint glyphs, white; };     // glyphs: place of the font's larger letters + 1
+// Everything is reckoned for p, so the picture is that of scale 1 with every pixel repeated; N x N values of their own have glyphs, and with [display] pictures = fine what has `fine`.
+struct Op { uint kind, fetch, src, pitch; int4 rect; int2 at, step; uint colour, key, palette, mask; int2 last; uint glyphs, white; int4 bounds; uint4 fine; };     // glyphs: place of the font's larger letters + 1
+// fine: only looked at in targets larger than the game's.  x: 0 = the old pixel repeated; else 1 | weight << 8 of the enlarged picture (0 .. 256) over the cubic curve; y: its page | K << 16, so many times as large; z: its place there, x | y << 16;
+// w: a mark for the bare ground, + 1.  bounds: the part of the picture that belongs together (x0, y0, x1, y1): nothing beyond is looked at.  The ground: where the block begins in its buffer
 struct Tile { uint target, pitch; int2 place, size; uint first, count; };
 StructuredBuffer<Op> ops : register(t0);
 StructuredBuffer<Tile> tiles : register(t1);
 StructuredBuffer<uint> lists : register(t2);
 ByteAddressBuffer store : register(t3);           // pictures and palettes
 ByteAddressBuffer letters : register(t4);         // the fonts N times as large, 8 bits of coverage
+StructuredBuffer<uint> zoomed_view : register(t5); // the targets of the zoomed town and sea map, where they have a scale of their own
+Texture2DArray<float4> pages : register(t6);      // the enlarged pictures: fine.cpp
+SamplerState between : register(s0);
 RWStructuredBuffer<uint> targets : register(u0);  // the surfaces that are drawn into, one behind the other
 RWStructuredBuffer<uint> plain : register(u3);    // those of scale 1, where `targets` are the larger ones
-cbuffer C : register(b0) { uint screen, reference; uint2 size; uint scale, from, at, width; };
+cbuffer C : register(b0) { uint screen, reference; uint2 size; uint scale, from, at, first; };       // first: of the tiles that are meant
 static uint2 sub;
 uint place_of(uint first, uint pitch, uint2 q) { return first * scale * scale + (q.y * scale + sub.y) * pitch * scale + q.x * scale + sub.x; }
 
+// FINE: draw() for as long as enlarged pictures are wanted.  At scale 1 it gives what the other gives, and `check` proves it.
 #define KEY 0
 #define BLEND 1
 #define COPY 2
@@ -38,6 +44,7 @@ uint place_of(uint first, uint pitch, uint2 q) { return first * scale * scale + 
 #define WORLD 7
 #define RIPPLE 8
 #define LAYER 9
+#define GROUND 10
 #define LINE 1
 #define STEEP 2
 #define UP 4
@@ -63,8 +70,15 @@ uint4 smooth(Op o, int2 n)                        // positions with 15 bits of f
     int4 left = ((c - a) * f.y >> 16) + (a >> 1), right = ((d - b) * f.y >> 16) + (b >> 1);
     return (uint4)(((right - left) * f.x >> 16) + (left >> 1) >> 5) & 0xffff;
 }
-float3 world_at(Op o, uint src, int2 q)           // a pixel of the town's own target; it exists at scale 1 only
+float3 world_at(Op o, uint src, int2 q)           // a pixel of the town's own target; white: its scale, where it has one of its own
 {
+#ifdef FINE
+    [branch] if (o.white > 1) {
+        q = clamp(q, int2(o.colour, o.key) * (int)o.white, o.last * (int)o.white + (int)o.white - 1);
+        const uint z = zoomed_view[src * o.white * o.white + q.y * o.pitch * o.white + q.x];
+        return float3(z >> 16 & 255, z >> 8 & 255, z & 255);
+    }
+#endif
     q = clamp(q, int2(o.colour, o.key), o.last);
     uint k = src + q.y * o.pitch + q.x, s = scale > 1 ? plain[k] : targets[k];
     return float3(s >> 16 & 255, s >> 8 & 255, s & 255);
@@ -72,8 +86,13 @@ float3 world_at(Op o, uint src, int2 q)           // a pixel of the town's own t
 float4 cubic(float f) { return float4(((-0.5 * f + 1) * f - 0.5) * f, (1.5 * f - 2.5) * f * f + 1, ((-1.5 * f + 2) * f + 0.5) * f, (0.5 * f - 0.5) * f * f); }
 float3 world(Op o, uint src, int2 n)              // the zoomed town: at: the corner of what is seen; step: pixels of the town for one of the game's
 {
-    float step = asfloat(o.step.x), one = step / scale;                       // one: .. for one of this target
-    float2 x = asfloat(o.at) + (n + (sub + 0.5) / scale) * step;
+#ifdef FINE
+    const uint its = max(o.white, 1);
+#else
+    const uint its = 1;
+#endif
+    float step = asfloat(o.step.x) * its, one = step / scale;                 // one: .. for one of this target
+    float2 x = asfloat(o.at) * its + (n + (sub + 0.5) / scale) * step;
     float3 c = 0;
     if (one > 1.001) {                            // smaller: every pixel counts with the area it has in this one
         float2 lo = x - one * 0.5, hi = x + one * 0.5; int2 a = (int2)floor(lo); float all = 0;
@@ -110,9 +129,70 @@ uint ripple(Op o, int2 n)                         // 59e8e0 for one pixel of a b
     int h = byte_at(k), down = (int)byte_at(k + 9) - h, right = (int)byte_at(k + 1) - h;
     int2 q = clamp(o.at + n + int2(right / 4 * 2, down / 2), int2(o.colour, o.key), o.last);
     uint i = o.src + q.y * o.pitch + q.x;
+#ifdef FINE
+    if (o.white > 1) i = place_of(o.src, o.pitch, q);
+    int4 c = (int4)split(scale > 1 && o.white < 2 ? plain[i] : targets[i]);
+#else
     int4 c = (int4)split(scale > 1 ? plain[i] : targets[i]);
+#endif
     return join(uint4(max(c.xyz - down, 0), c.w));
 }
+#ifdef FINE
+// ---- pictures with more pixels than the game's
+float4 texel(Op o, int2 q)                        // r g b times coverage, 0 .. 255; coverage, 0 .. 1
+{
+    q = clamp(q, o.bounds.xy, o.bounds.zw - 1);
+    const uint k = q.y * o.pitch + q.x, s = o.fetch == PIXELS ? store.Load(o.src + k * 4) : store.Load(o.palette + byte_at(o.src + k) * 4);
+    const float a = o.kind == KEY ? s != o.key : o.kind == BLEND ? (s >> 24) / 255.0 : 1;
+    return float4(float3(s >> 16 & 255, s >> 8 & 255, s & 255) * a, a);
+}
+float4 curve(Op o, float2 x)                      // the cubic one, between the four pixels around it
+{
+    const float2 f = x - 0.5; const int2 a = (int2)floor(f); const float4 u = cubic(f.x - a.x), v = cubic(f.y - a.y);
+    float4 c = 0; float3 lo = 255, hi = 0;
+    for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) {
+        const float4 s = texel(o, a + int2(i, j) - 1);
+        c += s * u[i] * v[j];
+        if ((i == 1 || i == 2) && (j == 1 || j == 2) && s.w > 0) lo = min(lo, s.xyz / s.w), hi = max(hi, s.xyz / s.w);
+    }
+    c.xyz = clamp(c.xyz / max(c.w, 0.01), lo, max(lo, hi));
+    c.w = saturate(o.kind == KEY ? (c.w - 0.5) * 1.7 + 0.5 : c.w);
+    return c;
+}
+float4 enlarged(Op o, float2 x)                   // from its page; x: from the piece's corner, in the game's pixels
+{
+    const float k = o.fine.y >> 16; const float2 size = (o.bounds.zw - o.bounds.xy) * k;
+    const float4 c = pages.SampleLevel(between, float3((float2(o.fine.z & 0xffff, o.fine.z >> 16) + clamp(x * k, 0.5, size - 0.5)) / 2048, o.fine.y & 0xffff), 0);
+    return float4(c.xyz * 255, c.w);
+}
+float4 fine_picture(Op o, float2 x)
+{
+    const float w = (o.fine.x >> 8) / 256.0; float4 c = 0;
+    [branch] if (w < 1) c = curve(o, x);
+    [branch] if (w > 0) { const float4 e = enlarged(o, x - o.bounds.xy); c = w < 1 ? float4(lerp(c.xyz, e.xyz, c.w > 0 ? w : 1), lerp(c.w, e.w, w)) : e; }
+    return c;
+}
+float3 rgb(uint s) { return float3(s >> 16 & 255, s >> 8 & 255, s & 255); }
+uint around(Op o, uint place, int2 q) { const int2 r = int2(o.pitch, o.key); q = (q % r + r) % r; return plain[place + q.y * r.x + q.x]; }        // the ground's buffer goes round
+float3 ground(Op o, int2 q)                       // the town's ground: enlarged as one picture without its light (palette: its place), then the light (mask) on it.  mark 1: a tile that moves
+{
+    float w = (o.fine.x >> 8) / 256.0; float3 c = 0, l = 0;
+    const float2 x = q + (sub + 0.5) / scale, f = x - 0.5; const int2 a = (int2)floor(f); const float2 r = f - a;
+    if (around(o, o.palette, q) >> 24 == 1) w = 0;
+    [branch] if (w < 1) {
+        const float4 u = cubic(r.x), v = cubic(r.y); float3 lo = 255, hi = 0;
+        for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) {
+            const float3 s = rgb(around(o, o.palette, a + int2(i, j) - 1));
+            c += s * u[i] * v[j];
+            if ((i == 1 || i == 2) && (j == 1 || j == 2)) lo = min(lo, s), hi = max(hi, s);
+        }
+        c = clamp(c, lo, hi);
+    }
+    [branch] if (w > 0) c = lerp(c, enlarged(o, x - o.bounds.xy).xyz, w);
+    for (int k = 0; k < 4; k++) l += rgb(around(o, o.mask, a + int2(k & 1, k >> 1))) * (k & 1 ? r.x : 1 - r.x) * (k >> 1 ? r.y : 1 - r.y);
+    return c * l / 128;
+}
+#endif
 bool on_line(Op o, int2 p)                        // at: the first pixel; pitch: how many; src: the fraction of the minor axis there; step.x: what a step adds to it
 {
     int2 d = p - o.at;
@@ -127,7 +207,7 @@ bool on_line(Op o, int2 p)                        // at: the first pixel; pitch:
 [numthreads(16, 16, 1)]
 void draw(uint3 group : SV_GroupID, uint3 l : SV_GroupThreadID)      // group.x: the tile; group.y: which of the N x N parts of it
 {
-    Tile t = tiles[group.x];
+    Tile t = tiles[first + group.x];
     uint2 large = t.place * scale + uint2(group.y % scale, group.y / scale) * 16 + l.xy;
     int2 p = large / scale;
     sub = large - p * scale;
@@ -142,6 +222,15 @@ void draw(uint3 group : SV_GroupID, uint3 l : SV_GroupThreadID)      // group.x:
             int2 n = p - o.rect.xy;
             if (o.fetch == WORLD || o.fetch == LAYER) { d = zoomed(o, n, d); continue; }
             if (o.fetch == RIPPLE) { d = ripple(o, n); continue; }
+#ifdef FINE
+            [branch] if (o.fetch == GROUND) { d = scale > 1 ? whole(ground(o, (o.at >> 16) + n)) : targets[place_of(o.src, o.pitch, (o.at >> 16) + n)]; continue; }
+            [branch] if (o.fine.x && scale > 1) {
+                const float4 f = fine_picture(o, (o.at >> 16) + n + (sub + 0.5) / scale);
+                if (o.kind == KEY) { d = whole(lerp(rgb(d), f.xyz, f.w)); continue; }
+                v = uint4(f.zyx + 0.5, f.w * 255 + 0.5); s = join(v);
+            }
+            else
+#endif
             if (o.fetch >= SMOOTH && o.fetch != SWAPPED) v = smooth(o, n);
             else {
                 if (o.fetch == SWAPPED) {         // of every four pixels the middle two change places, in whole groups of four from column `at` on (engine quirk 119)
@@ -166,6 +255,13 @@ void draw(uint3 group : SV_GroupID, uint3 l : SV_GroupThreadID)      // group.x:
                 }
                 v = split(s);
             }
+#ifdef FINE
+            if (o.fine.w) {                       // the bare ground: its highest byte is the mark
+                if (o.kind == KEY ? s != o.key : o.kind == COPY) d = s & 0xffffff | (o.fine.w - 1) << 24;
+                else if (o.kind == BLEND) { v = v * c >> 8; d = join((v * v.w + e * (256 - v.w) & 0xffff) >> 8) & 0xffffff | e.w << 24; }
+                continue;
+            }
+#endif
             if (o.kind == KEY) { if (s != o.key) d = s; }
             else if (o.kind == COPY) d = o.fetch >= SMOOTH ? join(v & 0x8000 ? 0 : v) : s;
             else if (o.kind == BLEND) { v = v * c >> 8; d = join((v * v.w + e * (256 - v.w) & 0xffff) >> 8); }

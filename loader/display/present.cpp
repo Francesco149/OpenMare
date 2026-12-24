@@ -104,8 +104,8 @@ static HRESULT mirror_draw(void)                        /* what has arrived; not
 {
     const uint8_t *p; uint32_t n;
     if (g_dev && !dp.renderer != !g_mirror) { if (dp.renderer) mirror_open(); else mirror_close(); }         /* the player has switched it */
-    static int asked; uint32_t room, large, scale; const int limit = card.limit;
-    if (g_mirror && !g_warming) if (const int k = dp_mirror_asked(&room, &large, &scale)) card_prepare(room, large, scale), asked = k;
+    static int asked; uint32_t room, large, scale, view; int fine; const int limit = card.limit;
+    if (g_mirror && !g_warming) if (const int k = dp_mirror_asked(&room, &large, &scale, &view, &fine)) card_prepare(room, large, scale, view, fine), asked = k;
     if (asked && g_mirror && card_ready()) dp_mirror_ready(asked), asked = 0;
     if (g_warming && card_ready()) g_warming = 0, dp_mirror_want(1);
     if (card.limit != limit) om_log("mirror: no room on the graphics card for %d times the size", card.limit + 1);
@@ -363,6 +363,7 @@ static DWORD WINAPI run(void *)
         }
         if (SUCCEEDED(hr)) hr = resize(c.right, c.bottom);
         if (SUCCEEDED(hr)) hr = draw(take());
+        if (SUCCEEDED(hr) && g_mirror && !g_warming) card_after(1);
         if (SUCCEEDED(hr)) { bad = 0; worked = 1; continue; }
         om_log("display: the device is lost (%08lx, reason %08lx), a new one is made", (unsigned long)hr, (unsigned long)(g_dev ? g_dev->GetDeviceRemovedReason() : 0));
         close();

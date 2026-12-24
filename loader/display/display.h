@@ -44,7 +44,7 @@ void dp_mirror_moved(const void *bits, int sx, int sy, int dx, int dy, int w, in
 void dp_mirror_written(const void *bits);               /* the back buffer was changed in a way nobody describes */
 int dp_mirror_next(const uint8_t **p, uint32_t *n);     /* the thread with the device: the next packet .. */
 void dp_mirror_drawn(void);                             /* .. is done */
-int dp_mirror_asked(uint32_t *targets, uint32_t *large, uint32_t *scale); /* the game's thread needs buffers of this size; the answer is .. */
+int dp_mirror_asked(uint32_t *targets, uint32_t *large, uint32_t *scale, uint32_t *view, int *fine); /* the game's thread needs buffers of this size; the answer is .. */
 void dp_mirror_ready(int number);                       /* .. the number from there, once the card has them */
 void dp_mirror_want(int on);                            /* everything anew, please; 0 = no more */
 void dp_mirror_trust(void);                             /* a comparison was right */
@@ -101,6 +101,7 @@ int dp_zoom_gliding(void);
 int dp_zoom_hide(void);
 int dp_zoom_tooltip(int x, int y, int w, int h);
 void dp_zoom_tell(double want);
+int dp_zoom_anew(void);                                 /* the ground is drawn from its tiles again */
 int dp_zoom_blind(void);                                /* a host: nothing is drawn */
 
 /* sea.c: the same for the sea map */

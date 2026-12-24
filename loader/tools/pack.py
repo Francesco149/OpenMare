@@ -86,7 +86,8 @@ def licenses():
     if read(lj) != read(os.environ["LUAJIT_SRC"], "COPYRIGHT"):
         stop("third_party/luajit/COPYRIGHT is not that of the LuaJIT that is built ($LUAJIT_SRC): copy it again")
     return {"OpenMare.txt": read(ROOT, "LICENSE"), "MinHook.txt": read(ROOT, "loader", "third_party", "minhook", "LICENSE.txt"),
-            "LuaJIT.txt": read(lj), "mingw-w64-runtime.txt": mingw, "gcc-runtime.txt": GCC_NOTE.encode()}
+            "LuaJIT.txt": read(lj), "mingw-w64-runtime.txt": mingw, "gcc-runtime.txt": GCC_NOTE.encode(),
+            "Real-ESRGAN.txt": read(ROOT, "loader", "display", "weights", "LICENSE-Real-ESRGAN.txt")}
 
 
 def mods():

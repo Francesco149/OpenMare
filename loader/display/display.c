@@ -3,6 +3,7 @@
  * The renderer library keeps drawing on the CPU.  It gets a DirectDraw of ours (ddraw.c) instead of the system's or GOG's; the finished pictures go to
  * present.cpp, which shows them with Direct3D 11 from a thread of its own; window.c owns the window and translates the mouse. */
 #include "display.h"
+#include "mirror.h"
 #include "../ui/ui.h"
 #include <stdlib.h>
 
@@ -57,7 +58,7 @@ static HMODULE WINAPI my_LoadLibraryA(LPCSTR name)
     return m;
 }
 
-static const char *const mode[] = { "borderless", "window", NULL }, *const filter[] = { "sharp", "integer", "smooth", NULL }, *const pointer[] = { "game", "system", NULL }, *const renderer[] = { "original", "mirror", "check", "auto", NULL };
+static const char *const mode[] = { "borderless", "window", NULL }, *const filter[] = { "sharp", "integer", "smooth", NULL }, *const pointer[] = { "game", "system", NULL }, *const renderer[] = { "original", "mirror", "check", "auto", NULL }, *const pictures[] = { "original", "fine", NULL };
 
 static int heard(const char *key, const char *v)        /* a new value from the options screen: 1 = it acts already */
 {
@@ -65,6 +66,7 @@ static int heard(const char *key, const char *v)        /* a new value from the 
     if (!strcmp(key, "fps")) return om_pace_set(v);
     if (!strcmp(key, "size") || !strcmp(key, "interface")) return 1;    /* size.c reads them when the game is entered next */
     if (!strcmp(key, "scroll")) return dp_scroll_set(v);
+    if (!strcmp(key, "pictures")) { fine_wanted = choice("pictures", "fine", pictures); return 1; }
     if (!strcmp(key, "renderer") || !strcmp(key, "zoom")) dp_mirror_forgive();
     if (!strcmp(key, "zoom")) return dp_zoom_set(om_get_int("display", "zoom", 1));
     if (!strcmp(key, "renderer") && !dp.gdi) { dp.renderer = choice("renderer", "auto", renderer); dp_mirror_hook(); dp_present_wake(); return 1; }
@@ -101,6 +103,7 @@ void om_display_init(void)
     dp.pointer = choice("pointer", "system", pointer);
     dp.gdi = choice("driver", "d3d11", driver);
     dp.renderer = dp.gdi ? ORIGINAL : choice("renderer", "auto", renderer);
+    fine_wanted = !dp.gdi && choice("pictures", "fine", pictures);
     dp.vsync = om_get_int("display", "vsync", 1);
     dp.confine = om_get_int("display", "confine", 1);
     dp.monitor = om_get_int("display", "monitor", 0);
