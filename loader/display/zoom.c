@@ -197,6 +197,12 @@ static int over(POINT p, const int *v)                  /* the mouse is above th
     const int w = dp_zoom.on ? dp_zoom.w : v[W], h = dp_zoom.on ? dp_zoom.h : v[H];
     return !AT(int, 0x6cc3bc) && p.x >= v[X] && p.y >= v[Y] && p.x < v[X] + w && p.y < v[Y] + h;       /* 6cc3bc: open parchment windows */
 }
+void dp_zoom_tell(double want)                          /* .. and how to get back */
+{
+    char t[60];
+    wsprintfA(t, want == 1 ? "Zoom 100%%" : "Zoom %d%%   (Home: 100%%)", (int)(want * 100 + 0.5));
+    om_notice(t);
+}
 static void step(int way, POINT p)
 {
     static const double steps[] = { 0.5, 0.65, 0.8, 1, 1.25, 1.5, 2, 2.5, 3 };
@@ -204,8 +210,10 @@ static void step(int way, POINT p)
     if (way > 0) { for (int i = 0; i < 9; i++) if (steps[i] > g_want * 1.01) { to = steps[i]; break; } }
     else if (way < 0) { to = lo; for (int i = 8; i >= 0; i--) if (steps[i] < g_want * 0.99) { to = max(steps[i], lo); break; } }
     else to = 1;
-    if (to == g_want) return;
+    const int same = to == g_want;
     g_want = to;
+    dp_zoom_tell(g_want);
+    if (same) return;
     g_mx = p.x - v[X]; g_my = p.y - v[Y];
     g_seen = 1;
     if (dp_zoom.on) glide();
@@ -223,12 +231,21 @@ int dp_zoom_wheel(POINT p, int delta)                   /* 1 = it was for the zo
     for (; sum <= -120; sum += 120) step(-1, p);
     return 1;
 }
-int dp_zoom_key(int key)                                /* Ctrl+0: back to 1 */
+int dp_zoom_click(POINT p)                              /* the middle button, pressed and released without moving: back to 1 */
+{
+    const int *v = town();
+    if (dp_sea_click(p)) return 1;
+    if (!g_enabled || !om_town_smooth || !may(v) || !over(p, v) || g_want == 1) return 0;
+    step(0, p);
+    return 1;
+}
+int dp_zoom_key(int key)                                /* Home, Ctrl+0: back to 1 */
 {
     int *v = town();
-    if ((key != '0' && key != VK_NUMPAD0) || GetKeyState(VK_CONTROL) >= 0) return 0;
+    const int home = key == VK_HOME && !AT(uint8_t, 0x6dd5de), zero = (key == '0' || key == VK_NUMPAD0) && GetKeyState(VK_CONTROL) < 0;        /* 6dd5de: a field for text has the keyboard */
+    if (!(home || zero)) return 0;
     if (dp_sea_key()) return 1;
-    if (!g_enabled || !may(v)) return 0;
+    if (!g_enabled || !om_town_smooth || !may(v)) return 0;
     step(0, (POINT){ v[X] + (dp_zoom.on ? dp_zoom.w : v[W]) / 2, v[Y] + (dp_zoom.on ? dp_zoom.h : v[H]) / 2 });
     return 1;
 }

@@ -148,15 +148,23 @@ static void step(int way, POINT p)
     if (way > 0) { for (int i = 0; i < 9; i++) if (steps[i] > g_want * 1.01) { to = steps[i]; break; } }
     else if (way < 0) { to = min(lo, g_want); for (int i = 8; i >= 0; i--) if (steps[i] < g_want * 0.99) { to = max(steps[i], lo); break; } }
     else to = 1;
-    if (to == g_want) return;
-    g_want = to; g_mx = p.x - v[X]; g_my = p.y - v[Y]; g_seen = 1;
+    const int same = to == g_want;
+    g_want = to;
+    dp_zoom_tell(to);
+    if (same) return;
+    g_mx = p.x - v[X]; g_my = p.y - v[Y]; g_seen = 1;
     if (dp_sea.on) follow(v), glide();
 }
 static POINT middle(const int *v) { return (POINT){ v[X] + (dp_sea.on ? dp_sea.w : v[W]) / 2, v[Y] + (dp_sea.on ? dp_sea.h : v[H]) / 2 }; }
+static int over(POINT p)                                /* the mouse is above the map, and nothing else wants it */
+{
+    const int *v = sea();
+    return g_enabled && dp.renderer && may(v) && !AT(int, 0x6cc3bc) && p.x >= v[X] && p.y >= v[Y] && p.x < v[X] + (dp_sea.on ? dp_sea.w : v[W]) && p.y < v[Y] + (dp_sea.on ? dp_sea.h : v[H]);
+}
 int dp_sea_wheel(POINT p, int delta)                    /* 1 = it was for the zoom */
 {
-    static int sum; int *v = sea();
-    if (!g_enabled || !dp.renderer || !may(v) || AT(int, 0x6cc3bc) || p.x < v[X] || p.y < v[Y] || p.x >= v[X] + (dp_sea.on ? dp_sea.w : v[W]) || p.y >= v[Y] + (dp_sea.on ? dp_sea.h : v[H])) return sum = 0;
+    static int sum;
+    if (!over(p)) return sum = 0;
     if (GetKeyState(VK_MBUTTON) < 0) return 1;          /* the map is being dragged */
     if (sum * delta < 0) sum = 0;
     sum += delta;
@@ -164,6 +172,7 @@ int dp_sea_wheel(POINT p, int delta)                    /* 1 = it was for the zo
     for (; sum <= -120; sum += 120) step(-1, p);
     return 1;
 }
+int dp_sea_click(POINT p) { if (!over(p) || g_want == 1) return 0; step(0, p); return 1; }
 int dp_sea_key(void) { if (!g_enabled || !may(sea())) return 0; step(0, middle(sea())); return 1; }
 int dp_sea_zoom(double *z, int set)                     /* for tests: the middle stays */
 {

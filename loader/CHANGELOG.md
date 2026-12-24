@@ -1,0 +1,24 @@
+# The mod loader's versions
+
+The text of the newest version becomes the text of its release (`.github/workflows/loader.yml`, a tag `loader-vX.Y.Z` makes a draft).
+
+## 0.1.0 (not released yet)
+
+The first version. Unzip it into the folder that has `Patrician3.exe`, start the game as always. For the game from GOG or Steam. No file of the game is changed; to remove it, delete `winmm.dll` and the folder `openmare`.
+
+**Picture**
+- Any monitor: borderless or in a window, Alt+Tab, Alt+Enter, widescreen up to 2684 x 1842; larger monitors get an enlarged picture with sharp letters
+- As many pictures a second as the monitor shows, and a town that scrolls smoothly
+- The mouse wheel brings the town up to three times closer, or shows four times as much of it
+
+**Playing**
+- A pause that stops the world while you look around and give orders; 14 speeds instead of five; W A S D and the middle mouse button; autosaves in turn
+- O: offices, goods, ships, routes and towns in one window
+- Good news collected in one line; news of pirates without a window that stops the game
+- The nine finished statistics pages that no button of the original opens
+
+**Repaired**: crashes, freezes and wrong figures of the original. Repairs that change the rules are there too, switched off. Everything is a switch under Options -> Enhancements.
+
+**Not tried yet**: graphics cards of AMD and Intel, the Steam Deck, network games between two real computers. Other mods for this game: one or the other, the loader stays off beside them.
+
+What works and what does not, with pictures: https://francesco149.github.io/OpenMare/modern.html

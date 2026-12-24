@@ -94,11 +94,13 @@ extern dp_zoom_state dp_zoom, dp_sea;                   /* never both `on` */
 int dp_zoom_set(int on);
 int dp_zoom_wheel(POINT game, int delta);
 int dp_zoom_key(int key);
+int dp_zoom_click(POINT game);
 void dp_zoom_point(int *x, int *y);                     /* a pixel of the screen -> of the view */
 void dp_zoom_moved(int *view, double x, double y);
 int dp_zoom_gliding(void);
 int dp_zoom_hide(void);
 int dp_zoom_tooltip(int x, int y, int w, int h);
+void dp_zoom_tell(double want);
 int dp_zoom_blind(void);                                /* a host: nothing is drawn */
 
 /* sea.c: the same for the sea map */
@@ -106,6 +108,7 @@ void dp_sea_set(int on);
 void dp_sea_turn(double want);
 int dp_sea_wheel(POINT game, int delta);
 int dp_sea_key(void);
+int dp_sea_click(POINT game);
 int dp_sea_zoom(double *z, int set);
 int dp_sea_hide(void);
 

@@ -69,6 +69,7 @@ Remove-Item C:\om-try\in.zip
 
 
 def ssh(*c, **k):
+    k.setdefault("stdin", subprocess.DEVNULL)           # else it eats what `lua -` is to read
     return subprocess.run(["ssh", HOST, *c], **k)
 
 

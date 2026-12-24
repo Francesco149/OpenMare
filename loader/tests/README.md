@@ -15,3 +15,6 @@ The log must have: `default 7 argument 1234 result 14` (a typed hook changes an 
 **Network games**: `network.py` plays a host and a guest and compares the two saves (its help; `docs/findings/network-with-loader.md`).
 
 Safe start: `ml.py start` three times within 5 seconds each; the third shows the question.
+
+**For hours**: `soak.py --hours 1 [--edition steam]` under wine, `soak.py --card ..` on the Windows machine with its graphics card, never shown: there the game plays itself (`soak_card.lua`) at one second a day, zooms, scrolls, opens windows, goes to
+the sea map and through the options (another size of the screen each time). A line a minute in `$OM_LOADER_WORK/soak-card-EDITION.tsv`; exit 1 if it is gone, stands still or releases a text twice.

@@ -67,29 +67,8 @@ end
 
 ---------------------------------------------------------------- mod.ui
 local ui = {}
-local COUNT, TIMES = 0x488, 0x7d0                               -- in the game screen: lines of messages at the left edge, and until when each stays
-local mine                                                      -- the time of the last line that came from here
-function ui.notice_shown()
-  local s = mem.read_ptr(GAME_SCREEN)
-  if not mine or not s then return false end
-  for i = 0, mem.read_u8(s + COUNT) - 1 do if mem.read_u32(s + TIMES + 4 * i) == mine then return true end end
-  return false
-end
-function ui.notice(text)                                        -- a line in the game's own font, where it says "Game speed"; gone after a few seconds
-  if not game.running() then return false end
-  local s = mem.read_ptr(GAME_SCREEN)
-  if mem.read_u8(s + COUNT) == 1 and ui.notice_shown() then     -- the new one takes the place of the old one
-    mem.write_u32(s + TIMES, 0)
-    sym.call('ui_game_screen_expire_messages', 'char __thiscall (void *this)')(ffi.cast('void *', s))
-  end
-  local str = ffi.new('char *[1]')                              -- a CString; add_message destroys it
-  sym.call(0x64f2c1, 'void *__thiscall (void *this, const char *text)')(str, tostring(text))
-  sym.call('ui_game_screen_add_message', 'void __thiscall (void *this, char *text)')(ffi.cast('void *', s), str[0])
-  local n = mem.read_u8(s + COUNT)
-  mine = n > 0 and mem.read_u32(s + TIMES + 4 * (n - 1)) or nil
-  return true
-end
-
+function ui.notice_shown() return game.running() and host.notice_shown() end
+function ui.notice(text) return game.running() and host.notice(tostring(text)) end  -- a line in the game's own font, where it says "Game speed"; gone after a few seconds (ui/notice.c)
 return function(m, window)                                              -- the tables for one mod
   local own = setmetatable({}, { __index = input })
   function own.on_key(f)                                        -- f(key, again) before the game sees a key that goes down; true = the game does not get it

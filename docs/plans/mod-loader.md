@@ -47,17 +47,17 @@ renderer comes later as a second listener on the same blits, checked against the
 
 | part | where | state |
 |---|---|---|
-| picture: own DirectDraw, window, mouse, Direct3D 11, pointer, films | `loader/display/`, `loader/docs/display.md` | works under wine, both editions; shaders right on the owner's card (`loader/tests/shader_check.cpp`); the game on Windows 11 with the owner's card, on a desktop that is never shown (`loader/tools/wintry.py run --card`): 144 of 144 pictures a second at 1920x1080 while scrolling, 0.55 ms of the game's thread each, 150 MB, Alt+Enter; not yet seen by a person |
+| picture: own DirectDraw, window, mouse, Direct3D 11, pointer, films | `loader/display/`, `loader/docs/display.md` | works under wine, both editions; shaders right on the owner's card (`loader/tests/shader_check.cpp`); the game on Windows 11 with the owner's card, on a desktop that is never shown (`loader/tools/wintry.py run --card`): 144 of 144 pictures a second at 1920x1080 while scrolling, 0.55 ms of the game's thread each, 150 MB, Alt+Enter; the owner has played it (2026-12-24): "it feels good"; his two finds, a crash at the map's end at zoom 3 and shadows that ran away, are mended |
 | mod host: Lua, native mods, `mod.*`, names of `kb/` | `loader/host/`, `loader/docs/mods.md` | works; `loader/tests/run.py` |
 | settings pages in the game's options screen, for mods too | `loader/ui/`, `findings/options-screen.md` | works |
 | more than 50 pictures a second | `loader/core/pace.c`, `findings/frame-rate.md` | works, 144 on Windows; not yet seen by a person |
-| hours of play | `loader/tests/soak.py` | found quirk 154 and a full table of types in the mod host, both mended. Since then an hour each in both editions at a second a day (ten years, 415,000 pictures) without a fault; private memory +28 and +65 MB from the growing world, level over 300,000 pictures at normal speed |
+| hours of play | `loader/tests/soak.py` | found quirks 154 and 156 and a full table of types in the mod host, all mended. `--card`: on the real card, with zoom, sea map and options: 52 minutes and ten years until quirk 156, memory level at 180 to 214 MB; again after the fix: open. Since then an hour each in both editions at a second a day (ten years, 415,000 pictures) without a fault; private memory +28 and +65 MB from the growing world, level over 300,000 pictures at normal speed |
 | real pause, speeds, WASD, rotating autosaves | `mods/` | work, the pause also under a film, the news and letters; in a network game they step back (`findings/network-with-loader.md`) |
 | zip, build on GitHub | `loader/tools/pack.py`, `.github/workflows/loader.yml` | works; nightly pre-releases wait for the variable `OPENMARE_NIGHTLY` |
 | the town scrolls by the pixel | `loader/display/scroll.c`, `findings/town-scrolling.md` | works under wine, both editions; the feel at 144 on a real screen is open |
 | any screen size, widescreen | `findings/screen-modes.md`, `loader/display/size.c` | works under wine at eight sizes |
 | the overview window, windows for mods | `mods/overview`, `mod.ui.window` | works |
-| 27 mistakes of the original as switches | `mods/fixes`, `findings/fixes.md` | proven one by one in staged situations |
+| 39 switches for mistakes of the original | `mods/fixes`, `findings/fixes.md` | proven one by one in staged situations |
 | fewer interruptions by news, the nine hidden statistics pages | `mods/letters`, `mods/statistics`, `findings/letters.md`, `findings/statistics-pages.md` | work, single and network games (`findings/network-with-loader.md`) |
 | network games | `findings/network-with-loader.md`, `loader/tests/network.py` | the same world on both computers, two copies on one machine under wine: with and without the loader, different settings, GOG with Steam's code, saves loaded again; not tried: two real machines, Windows |
 | the recorded games with the loader inside | `loader/tests/off.py`, rhost `--attach` | all 123 with everything switched off: the same random numbers, pictures and files as without it (two state words apart, both explained); again before a release |
@@ -66,9 +66,10 @@ renderer comes later as a second listener on the same blits, checked against the
 
 Then:
 1. A real run on Windows by the owner: the GOG copy is ready at `C:\om-play\Patrician III` on cutestation (updated from the zip); Steam's wrapped exe needs Steam running.
-2. Comfort, second set, ranked in `reference/mods-and-wishes.md`: the open fixes in `findings/fixes.md`.
+2. Comfort, second set, ranked in `reference/mods-and-wishes.md`. Of the fixes only those for network games are open (`findings/fixes.md`).
 3. The GPU renderer in the order of `plans/gpu-renderer.md`: mirror, sharp text, zoom, larger pictures.
-4. Release: zip built by a workflow, page on the site; hours of play on clean copies of both editions (`loader/tests/soak.py`); the owner's go.
+4. Release: hours of play on both editions (`loader/tests/soak.py`, `--card`), `loader/tests/off.py`, the owner's go. Then: `loader/CHANGELOG.md` gets its date, tag `loader-v0.1.0` = `OM_VERSION`; the workflow builds and
+   makes a **draft** with these notes; publish it on GitHub; `LOADER_DOWNLOAD` in `tools/site/build.py` shows the download on the site.
 Document on the way: names and records in `kb/`, findings in `docs/findings/`, one page per loader part in `loader/docs/`.
 
 ## Rules that bind
