@@ -154,7 +154,7 @@ static void turn(void)
         if (!dp_zoom.need) { asked = 0; g_seen = can; if (can) g_left.town = -1; return; }
         if (!asked) asked = GetTickCount() | 1;
         if (!g_blind && !dp_mirror_trusted()) {
-            if ((int)(GetTickCount() - asked) > 5000) dp_zoom_gives_up("the graphics card does not take part"), g_want = 1, asked = 0;
+            if ((int)(GetTickCount() - asked) > (dp_mirror_off ? 0 : 5000)) dp_zoom_gives_up("the graphics card does not take part"), g_want = 1, asked = 0;
             return;
         }
         asked = 0;

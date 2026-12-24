@@ -9,11 +9,11 @@ local h, pid, cls = nil, ffi.new('unsigned[1]'), ffi.new('char[64]')
 repeat h = u.FindWindowExA(nil, h, nil, nil) if h ~= nil then u.GetWindowThreadProcessId(h, pid) u.GetClassNameA(h, cls, 64) end
 until h == nil or (pid[0] == k.GetCurrentProcessId() and ffi.string(cls):sub(1, 4) == 'Afx:')
 local zoom = ffi.cast('int (*)(int)', k.GetProcAddress(k.GetModuleHandleA('winmm.dll'), 'OpenMareZoom'))
-local KEY = { O = 0x4f, F8 = 0x77, Esc = 0x1b, Home = 0x24 }
+local KEY = { O = 0x4f, F6 = 0x75, F8 = 0x77, Esc = 0x1b, Home = 0x24 }
 local function windows() return mem.read_u32(0x6cc3bc) ~= 0 end -- a parchment is open
--- a step: numbers are zooms, words are keys, STAT the statistics (a click on the coins at the top), all in one turn; `win` = a window has to be open afterwards, `no` = none
+-- a step: numbers are zooms, words are keys, all in one turn; EDGE: the mouse is in a corner of the screen meanwhile, so the view scrolls while the zoom begins or ends; `win` = a window has to be open afterwards, `no` = none
 local ONE = {}
-for _, w in ipairs { 'O', 'STAT' } do
+for _, w in ipairs { 'O', 'F6' } do                               -- a window of a mod, the game's own list of ships
   for _, s in ipairs {
     { 150 }, { w, 'win' }, { 100 }, { 200 }, { 'Home' }, { 'CLOSE', 'no' },                       -- opened while zoomed; open while it begins; the end by key
     { w, 'win' }, { 70 }, { 100 }, { 'CLOSE', 'no' },                                             -- smaller, and back
@@ -25,12 +25,15 @@ local STEPS = {}
 for _, view in ipairs { 'town', 'sea map' } do
   STEPS[#STEPS + 1] = { view = view }
   for _, s in ipairs(ONE) do STEPS[#STEPS + 1] = s end
-  for _, s in ipairs { { 150 }, { 'OPTIONS' }, { 'BACK' }, { 'O', 'win' }, { 100 }, { 'CLOSE', 'no' } } do STEPS[#STEPS + 1] = s end
+  for _, s in ipairs { { 150 }, { 100, 'EDGE' }, { 200, 'EDGE' }, { 100, 'EDGE' }, { 70, 'EDGE' }, { 100, 'EDGE' }, { 150 }, { 'OPTIONS' }, { 'BACK' }, { 'O', 'win' }, { 100 }, { 'CLOSE', 'no' } } do STEPS[#STEPS + 1] = s end
 end
 local at, left, now, bad, since = 0, 0, nil, 0, 0
 local function key(vk) u.PostMessageA(h, 0x100, vk, 1) u.PostMessageA(h, 0x101, vk, -1073741823) end
-local W = mem.read_i32(0x6dcce0)
-local function click(x, y) local p = x + 65536 * y u.PostMessageA(h, 0x200, 0, p) u.PostMessageA(h, 0x201, 1, p) u.PostMessageA(h, 0x202, 0, p) end
+local W, H, corner = mem.read_i32(0x6dcce0), mem.read_i32(0x6dcce4), 0
+local function mouse()
+  local s, edge = mem.read_u32(mem.read_u32(0x6da5fc) + 8), now and now[2] == 'EDGE'
+  mem.write_i32(s + 160, edge and corner * (W - 1) or math.floor(W / 2)) mem.write_i32(s + 164, edge and corner * (H - 1) or math.floor(H / 2))
+end
 local function missing(s)                                       -- what it has not done yet, or nil
   for _, x in ipairs(s) do
     local why = type(x) == 'number' and math.abs(zoom(0) - x) > 5 and not (x == 70 and zoom(0) < 100) and 'zoom ' .. zoom(0) or x == 'win' and not windows() and 'no window' or x == 'no' and windows() and 'a window'
@@ -40,6 +43,7 @@ local function missing(s)                                       -- what it has n
 end
 mod.on_frame(function()
   if at > #STEPS then return end
+  if mod.game.running() then mouse() end
   left = left - 1
   if left > 0 then return end
   local why = now and missing(now)
@@ -48,14 +52,14 @@ mod.on_frame(function()
   at = at + 1
   now = STEPS[at]
   if not now then return end
-  left, since = TURNS, k.GetTickCount()
+  left, since, corner = TURNS, k.GetTickCount(), 1 - corner
   local t = {}
   for i, x in ipairs(now) do t[i] = tostring(x) end
   now.name = at .. ' ' .. (now.view or table.concat(t, ' '))
   mod.log('zoom test: ' .. now.name)
   if now.view == 'sea map' then key(KEY.F8) end
   for _, x in ipairs(now) do
-    if type(x) == 'number' then zoom(x) elseif KEY[x] then key(KEY[x]) elseif x == 'OPTIONS' or x == 'BACK' or (x == 'CLOSE' and windows()) then key(KEY.Esc) elseif x == 'STAT' then click(W - 230, 14) end      -- with nothing open Escape leads to the options
+    if type(x) == 'number' then zoom(x) elseif KEY[x] then key(KEY[x]) elseif x == 'OPTIONS' or x == 'BACK' or (x == 'CLOSE' and windows()) then key(KEY.Esc) end      -- with nothing open Escape leads to the options
   end
 end)
 function OM_ZOOM_TEST() return ('%d of %d, not done %d %s'):format(math.min(at, #STEPS), #STEPS, bad, at > #STEPS and 'END' or '') end
