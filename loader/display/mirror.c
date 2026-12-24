@@ -263,7 +263,7 @@ static void finer(void)                                 /* what has got finer pi
     if (n > 48) n = 1, r[0].x = x0, r[0].y = y0, r[0].w = x1 - x0, r[0].h = y1 - y0;                     /* the renderer library keeps a list of rectangles: not too many */
     for (int i = 0; i < n; i++) {
         const int x = r[i].x * CELL_SIZE, y = r[i].y * CELL_SIZE, w = min(r[i].w * CELL_SIZE, I32(0x6dcce0) - x), h = min(r[i].h * CELL_SIZE, I32(0x6dcce4) - y);
-        if (w > 0 && h > 0) ((int (__cdecl *)(int, int, int, int))(uintptr_t)0x4bb130)(x, y, w, h);
+        if (w > 0 && h > 0) ((int (__cdecl *)(int, int, int, int))(uintptr_t)0x4bb130)(x, y, x + w, y + h);         /* left, top, right, bottom */
     }
 }
 static void redraw(void) { finer(); if (g_anew) g_anew = 0, g_redraw |= dp_zoom_anew(); if (g_redraw) g_redraw = 0, ((int (__cdecl *)(int, int, int, int))(uintptr_t)0x4bb130)(0, 0, I32(0x6dcce0), I32(0x6dcce4)); }
