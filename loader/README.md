@@ -1,9 +1,9 @@
 # The mod loader: Patrician III on a modern machine
 
-`winmm.dll`, dropped into the folder of the player's own `Patrician3.exe`. The game starts as always (GOG, Steam, a shortcut); the picture, the window, the mouse and
-the comfort are ours. Deleting `winmm.dll` and the folder `openmare\` removes it. No file of the game is changed, and the saves stay the original's.
+`winmm.dll`, dropped into the folder of the player's own `Patrician3.exe` (under Wine and Proton, which prefer a `winmm.dll` of their own: the same file as `openmare\openmare.dll`, by way of `Patrician3.exe.manifest`, without any setting, for Steam's edition; GOG's needs `WINEDLLOVERRIDES=winmm=n,b`; `core/winmm.c`). The game starts as always (GOG, Steam, a shortcut); the picture, the window, the mouse and
+the comfort are ours. Deleting `winmm.dll`, the manifest and the folder `openmare\` removes it. No file of the game is changed, and the saves stay the original's.
 
-State: the way in, the picture and the mod host work for both editions (2026-12-23), and the first mods: `mods/` time, camera, autosave, overview, letters, statistics, fixes ([which](../docs/findings/fixes.md)). Plan and order of work: [`docs/plans/mod-loader.md`](../docs/plans/mod-loader.md).
+State: the way in, the picture and the mod host work for both editions (2026-12-23), and the first mods: `mods/` time, camera, gamepad, autosave, overview, letters, statistics, fixes ([which](../docs/findings/fixes.md)). Plan and order of work: [`docs/plans/mod-loader.md`](../docs/plans/mod-loader.md).
 
 ## Rules
 1. **Off means original.** With every feature switched off the game plays as without the loader: same random numbers, same saves, same picture. The recorded games prove it.
@@ -15,7 +15,8 @@ State: the way in, the picture and the mod host work for both editions (2026-12-
 ## How it hangs together
 ```
 winmm.dll ── the game imports it, and Windows looks in the game's folder first
- ├─ core/     pace.c  turns per second ([display] fps = 50 | 60 .. 360 | auto); findings/frame-rate.md
+ ├─ core/     pad.c  a gamepad by XInput; keys and clicks pressed for the player
+ │            pace.c  turns per second ([display] fps = 50 | 60 .. 360 | auto); findings/frame-rate.md
  │            winmm.c  passes the 193 real functions on        loader.c  start-up at the game's first GetCommandLineA (Steam's wrapper has
  │            edition.c  which build; Steam's = GOG's            decrypted the code by then, and nothing of the game has run)
  │            imports.c hook.c  import tables, function hooks   frame.c  the place between two frames     log.c crash.c settings.c
@@ -48,7 +49,7 @@ another mod (`others.c`; `[loader] beside_others = on` starts it all the same), 
 
 If the folder cannot be written, all of it goes to `%LOCALAPPDATA%\OpenMare\`. The environment variable `OPENMARE_OFF` makes the DLL a plain `winmm.dll`.
 
-Parts: [the display](docs/display.md) (picture, window, mouse, films, their settings).
+Parts: [the display](docs/display.md) (picture, window, mouse, films, their settings). The Steam Deck: [`steam-deck.md`](../docs/findings/steam-deck.md), driven with `tools/deck/deck`.
 
 ## Working on it
 ```
@@ -57,6 +58,7 @@ python3 loader/tools/ml.py start gog          # or steam: a copy of the game, un
 python3 loader/tools/ml.py do 'wait 5; shot menu; click 400 300'
 python3 loader/tools/ml.py start gog --ini 'dev.server=on' --mods 'loader/examples/almanac'
 python3 loader/tools/ml.py lua 'mod.sym.get("g_frame_count")'
+python3 loader/tools/ml.py start steam --manifest --screen 1280x800     # the way in of Proton; SteamDeck=1 in the environment: the Deck's buttons as keys
 python3 loader/tools/ml.py log                # stop when done
 python3 loader/tools/wintry.py stage          # the same on the Windows machine, where nobody sees or hears it: run, click, key, shot, lua, log, stop (--help)
 nix develop --command python3 loader/tests/run.py      # the mod host without the game (tests/README.md)

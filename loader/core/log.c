@@ -50,6 +50,7 @@ void om_log_open(HMODULE self)
     wchar_t *e = om_game_dir;
     for (wchar_t *q = om_game_dir; *q; q++) if (*q == L'\\') e = q + 1;
     *e = 0;
+    if (e - om_game_dir > 10 && !_wcsicmp(e - 10, L"\\openmare\\")) e[-9] = 0;                /* under Proton this is openmare\openmare.dll (Patrician3.exe.manifest) */
     _snwprintf(p, MAX_PATH - 1, L"%lsopenmare\\", om_game_dir);
     if (!start_in(p)) {                                 /* a folder the player may not write to */
         DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", p, MAX_PATH - 16);

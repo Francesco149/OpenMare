@@ -25,8 +25,8 @@ play (plus it could be interesting to get it to be playable on steamdeck as well
 
 ## Known facts that decide the design
 - **Editions: solved.** GOG's and Steam's exe are the same program, eleven bytes apart once Steam's wrapper has decrypted it; all addresses of `kb/` hold for both (`findings/editions.md`).
-- **The way in: solved.** `winmm.dll` (an import of the exe, not on Windows' list of known DLLs) starts at the game's first `GetCommandLineA`, after the decryption and before `WinMain`. Open: Steam's *wrapped* exe on
-  Windows with Steam running; so far its unwrapped copy was run under wine.
+- **The way in: solved.** `winmm.dll` (an import of the exe, not on Windows' list of known DLLs) starts at the game's first `GetCommandLineA`, after the decryption and before `WinMain`. Steam's *wrapped* exe runs under Proton with Steam (2026-12-24). Open: the same on
+  Windows, and `Patrician3.exe.manifest` (the way in for Proton, `core/winmm.c`) on Windows: it must change nothing there. **Before a release.**
 - **Others are there already** (`reference/mods-and-wishes.md`): three projects with widescreen and fixes, releases in December 2026. One of them is also a `winmm.dll`, one a `version.dll`, one a new `ddraw_Dll.dll`: beside them the loader
   stays off and says so (`core/others.c`). What nobody has: smooth motion, a proof that the game under it is the original, sizes above the sea map's.
 - **GOG's wrapper** runs Direct3D in exclusive full screen and maps the mouse; with a DirectDraw of ours it is out of the way, and its window layer has to be ours (`findings/gog-ddraw-wrapper.md`, quirks #26, #100).
@@ -39,7 +39,7 @@ play (plus it could be interesting to get it to be playable on steamdeck as well
 3. With all mods off the game plays as the original: same random numbers, same end state, same picture at 1280x1024. The recorded games prove it with the loader inside.
 4. Bug fixes are single switches with the quirk's number, **off** unless they change nothing a player could rely on; saves stay readable by the original in every case.
 5. Settings in the game's own options screen where possible (the siblings' way), an overlay only for developers.
-6. Steam Deck: later (another project is using it). Keep to what works under Proton (`steamdeck/` and `docs/STEAMDECK.md` of the siblings), so that it is not a rewrite.
+6. Steam Deck: done 2026-12-24 ([`steam-deck.md`](../findings/steam-deck.md)); it is also the proof for Steam's wrapped exe with Steam running.
 
 ## Order of work
 Done 2026-12-23: the design (`loader/README.md`), the way in with both editions. **Changed against the first plan:** the original renderer stays and draws on the CPU; only the DirectDraw below it is replaced. A GPU
@@ -59,6 +59,7 @@ renderer comes later as a second listener on the same blits, checked against the
 | the overview window, windows for mods | `mods/overview`, `mod.ui.window` | works |
 | 39 switches for mistakes of the original | `mods/fixes`, `findings/fixes.md` | proven one by one in staged situations |
 | fewer interruptions by news, the nine hidden statistics pages | `mods/letters`, `mods/statistics`, `findings/letters.md`, `findings/statistics-pages.md` | work, single and network games (`findings/network-with-loader.md`) |
+| gamepads, the Steam Deck | `mods/gamepad`, `core/pad.c`, `findings/steam-deck.md` | works on the Deck and with a test pad under wine; a real pad on Windows not tried |
 | network games | `findings/network-with-loader.md`, `loader/tests/network.py` | the same world on both computers, two copies on one machine under wine: with and without the loader, different settings, GOG with Steam's code, saves loaded again; not tried: two real machines, Windows |
 | the recorded games with the loader inside | `loader/tests/off.py`, rhost `--attach` | all 123 with everything switched off: the same random numbers, pictures and files as without it (two state words apart, both explained); again before a release |
 | another mod in the folder, a patched exe | `loader/core/others.c` | the loader stays off and says why; tried with stand-ins, not with the real rivals |

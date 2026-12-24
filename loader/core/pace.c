@@ -30,7 +30,8 @@ static uint32_t g_slice, g_slice_ms = SLICE;            /* TOTAL at the last sli
 
 static int clamp(int hz) { return hz < 50 ? 50 : hz > 360 ? 360 : hz; }
 static int g_monitor = 50, g_hooked;
-static void set_hz(int hz) { if (hz != g_hz) { g_hz = hz; om_log("pace: %d turns per second", hz); } }
+static void set_hz(int hz) { static int told; if (hz != g_hz && hz != told) om_log("pace: %d turns per second", told = hz); g_hz = hz; }
+int  om_pace_probe(int hz) { if (g_hooked && g_auto) g_hz = clamp(hz); return g_hooked && g_auto; }     /* for a moment; 0 = the player has chosen a number */
 void om_pace_set_auto(int hz) { g_monitor = clamp(hz); if (g_auto) set_hz(g_monitor); }
 int om_pace_set(const char *v)
 {

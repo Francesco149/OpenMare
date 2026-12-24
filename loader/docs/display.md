@@ -13,6 +13,7 @@ in either edition.
 | `filter` | `sharp`, `integer`, `smooth` | sharp: the picture's pixels stay sharp squares at any scale, only their seams are mixed. integer: whole multiples only, with wider black bars. smooth: bilinear |
 | `scroll` | `smooth`, `original` | smooth: town, harbour and battles glide by single pixels, at the original's speed, and may stand between two cells. original: whole cells of 34 x 22. Acts at once |
 | `zoom` | `on`, `off` | the wheel over the town: larger up to 3 times, smaller down to half; over the sea map: up to 3 times, down to the whole map; each keeps its own; **Home**, Ctrl+0 or a click with the wheel: back to 1. Needs `renderer` other than original, for the town also `scroll = smooth`. Off: nothing of it is hooked (from the next start, if it was on). See "Zoom" |
+| `fps` | `auto`, `50`, `60` .. `360` | turns of the game a second. auto: the monitor's rate. Under Wine and Proton, which always say 60, it is measured (`display.c`, `measure`): the smallest multiple of the screen's real rate from 50 on, so 80 at 40 Hz |
 | `slow-card` | written by the loader | the name of a graphics card that did not keep up eight times within minutes: `auto` does not try it again until the player touches "Letters" or "Zoom" |
 | `vsync` | `on`, `off` | off: shown at once, may tear where the system allows it |
 | `pointer` | `system`, `game` | system: the game's pointer as a cursor of Windows, at the screen's rate. game: drawn into the picture, as in 2003 |

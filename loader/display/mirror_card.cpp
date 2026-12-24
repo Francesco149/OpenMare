@@ -69,10 +69,11 @@ static ID3D11Buffer *bytes_to_read(uint32_t bytes, ID3D11ShaderResourceView *&v)
     return b;
 }
 struct numbers { uint32_t screen, reference, w, h, scale, from, at, unused; };           /* cbuffer C */
-static numbers g_numbers;                               /* what is in b_const */
+/* The numbers are written before every dispatch, changed or not.  With DXVK 2.7.1 (Proton 11.0) a dispatch did not wait for the one that wrote the pixels it reads, if nothing else
+ * happened between them: shader_check on a Steam Deck had 230,000 wrong pixels of 187 million, other ones in each run, and none with this (docs/findings/steam-deck.md) */
 static void run(ID3D11ComputeShader *cs, const numbers &n, ID3D11UnorderedAccessView *u0, ID3D11UnorderedAccessView *u1, ID3D11UnorderedAccessView *u2, ID3D11UnorderedAccessView *u3, uint32_t x, uint32_t y)
 {
-    if (memcmp(&g_numbers, &n, sizeof n)) g_numbers = n, ctx->UpdateSubresource(b_const, 0, NULL, &n, 0, 0);
+    ctx->UpdateSubresource(b_const, 0, NULL, &n, 0, 0);
     ID3D11UnorderedAccessView *u[4] = { u0, u1, u2, u3 }, *none[4] = {};
     ctx->CSSetShader(cs, NULL, 0); ctx->CSSetConstantBuffers(0, 1, &b_const); ctx->CSSetUnorderedAccessViews(0, 4, u, NULL);
     ctx->Dispatch(x, y, 1);
@@ -108,7 +109,7 @@ void card_close(void)
     drop(cs_draw); drop(cs_show); drop(cs_check); drop(cs_enlarge); drop(q_ready); for (auto &q : q_done) drop(q);
     drop(b_ops); drop(b_tiles); drop(b_lists); drop(b_store); drop(b_letters); drop(b_targets); drop(b_large); drop(b_result); drop(b_back); drop(b_const);
     if (g) VirtualFree(g, 0, MEM_RELEASE);
-    g = NULL; dev = NULL; ctx = NULL; g_begin = {}; card.serial = 0; card.w = card.h = card.scale = 0; g_numbers = {}; g_room = 0;
+    g = NULL; dev = NULL; ctx = NULL; g_begin = {}; card.serial = 0; card.w = card.h = card.scale = 0; g_room = 0;
     g_ops = g_links = g_slots = 0; g_areas = 0;
 }
 static void ask(void) { const D3D11_QUERY_DESC q = { D3D11_QUERY_EVENT, 0 }; drop(q_ready); if (SUCCEEDED(dev->CreateQuery(&q, &q_ready))) ctx->End(q_ready), ctx->Flush(); }

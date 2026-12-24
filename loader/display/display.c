@@ -76,6 +76,35 @@ static int heard(const char *key, const char *v)        /* a new value from the 
     return 0;
 }
 
+/* Wine says 60 whatever the screen does, and on a Steam Deck the player changes it while he plays (40 to 60, 45 to 90 on the newer one; a limit of 30).  So there it is measured: when more
+ * pictures are made than shown, those shown are the screen's.  The game then makes the smallest multiple from 50 on, 80 turns at 40 Hz: each picture is as far from the last as the next.
+ * Whether the screen could show more is only seen by making more: for a moment at the start and every two minutes. */
+static void measure(int hz)
+{
+    static DWORD t0; static LONG made0, shown0, sum; static DWORD ms; static int calm, was, probe, wait = 3;
+    LONG made, shown; const DWORD t = GetTickCount(), dt = t - t0;
+    dp_present_counts(&made, &shown);
+    const LONG m = made - made0, s = shown - shown0;
+    t0 = t; made0 = made; shown0 = shown;
+    if (dt > 3000 || m < 25) { calm = 0; return; }      /* a film, a game being loaded */
+    const int rate = (int)(s * 1000.0 / dt + 0.5);
+    if (rate >= 24 && m > s + s / 25 + 1) {
+        if (!calm || abs(rate - was) > 1) calm = 0, sum = 0, ms = 0;
+        was = rate; sum += s; ms += dt;
+        if (++calm < 3) return;
+        int real = (int)(sum * 1000.0 / ms + 0.5);
+        if (real >= hz - hz / 20 && real <= hz + hz / 20) real = hz;            /* a hitch in between, not a screen of 58 */
+        int turns = real;
+        while (turns < 50) turns += real;
+        om_pace_set_auto(turns);
+        calm = probe = 0; wait = 120;
+        return;
+    }
+    calm = 0;
+    if (probe && !--probe) om_pace_set_auto(hz), wait = 120;            /* nothing was dropped: the computer or the screen has no limit to be found */
+    else if (!probe && --wait <= 0 && om_pace_probe(2 * hz)) probe = 5;
+}
+
 static void watch(void)                                 /* the rate of the monitor that shows the game, for `fps = auto` */
 {
     static DWORD last; static int hz = -1;
@@ -85,6 +114,9 @@ static void watch(void)                                 /* the rate of the monit
     DEVMODEA d = { .dmSize = sizeof d };
     if (!GetMonitorInfoA(MonitorFromWindow(dp.hwnd, MONITOR_DEFAULTTOPRIMARY), (MONITORINFO *)&m) || !EnumDisplaySettingsA(m.szDevice, ENUM_CURRENT_SETTINGS, &d)) return;
     int now = d.dmDisplayFrequency;
+    static int wine = -1;
+    if (wine < 0) wine = dp.vsync && GetProcAddress(GetModuleHandleA("ntdll.dll"), "wine_get_version");
+    if (wine && hz > 1) measure(hz);
     if (now % 10 == 9) now++;                           /* 59 is 59.94, 143 and 119 likewise: turns a little too many are dropped, too few would be seen */
     if (now == 143 || now == 164) now++;
     if (now == hz) return;
