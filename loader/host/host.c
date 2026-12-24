@@ -198,6 +198,7 @@ static void WINAPI my_ExitProcess(UINT code)
     static void (WINAPI *real)(UINT);
     if (!real) real = (void *)GetProcAddress(GetModuleHandleA("kernel32.dll"), "ExitProcess");
     if (GetCurrentThreadId() == om_thread) {
+        om_pad_stop();
         LARGE_INTEGER hz;
         if (code != 3 && code < 0xc0000000) good_start();       /* 3 = abort(), others = the crash's own number */
         om_settings_tick(1);

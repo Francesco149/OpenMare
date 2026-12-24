@@ -6,6 +6,7 @@
 
 static DWORD (WINAPI *get_state)(DWORD, XINPUT_STATE *);
 static volatile LONG g_slot = -1;
+static HANDLE g_thread, g_end;
 
 /* To ask for a pad that is not there takes Windows milliseconds, and Wine's first answer half a second: a thread looks for one, the game's thread only reads the one that was found */
 static DWORD WINAPI look(void *u)
@@ -17,15 +18,22 @@ static DWORD WINAPI look(void *u)
         if (m) *(void **)&get_state = (void *)GetProcAddress(m, "XInputGetState");
     }
     if (!get_state) { om_log("gamepad: this system has no XInput"); return 0; }
-    for (;; Sleep(2000)) for (int i = 0; i < 4 && g_slot < 0; i++) {
+    do for (int i = 0; i < 4 && g_slot < 0; i++) {
         XINPUT_STATE s;
         if (!get_state(i, &s)) { om_log("gamepad: number %d", i + 1); InterlockedExchange(&g_slot, i); }
-    }
+    } while (WaitForSingleObject(g_end, 2000) == WAIT_TIMEOUT);
+    return 0;
+}
+void om_pad_stop(void)                                  /* before the process ends: a thread killed in the middle of LoadLibrary can keep it from ending */
+{
+    if (!g_thread) return;
+    SetEvent(g_end);
+    WaitForSingleObject(g_thread, 3000);
 }
 int om_pad(XINPUT_GAMEPAD *p)                           /* the game's thread; -1 = none, else its number */
 {
-    static HANDLE thread; XINPUT_STATE s;
-    if (!thread) thread = CreateThread(NULL, 0, look, NULL, 0, NULL);
+    XINPUT_STATE s;
+    if (!g_thread) g_end = CreateEventA(NULL, TRUE, FALSE, NULL), g_thread = CreateThread(NULL, 0, look, NULL, 0, NULL);
     const LONG i = g_slot;
     if (i < 0) return -1;
     if (get_state(i, &s)) { om_log("gamepad: number %ld is gone", i + 1); InterlockedExchange(&g_slot, -1); return -1; }

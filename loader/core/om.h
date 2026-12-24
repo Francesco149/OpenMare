@@ -66,6 +66,7 @@ int  om_pace_probe(int hz);
 /* pad.c */
 struct _XINPUT_GAMEPAD;
 int  om_pad(struct _XINPUT_GAMEPAD *p);                 /* a gamepad's state; -1 = there is none.  The game's thread */
+void om_pad_stop(void);                                 /* before the end of the process */
 void om_press(int key, int down), om_wheel(int notches), om_nudge(double dx, double dy);
 
 double om_turn_ms(void);                                /* length of this turn; exact, where the game's own number is in whole ms */
