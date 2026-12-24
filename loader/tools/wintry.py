@@ -88,6 +88,9 @@ def stage(a):
         z = os.path.join(t, "in.zip")
         with zipfile.ZipFile(z, "w", zipfile.ZIP_DEFLATED) as f:
             f.write(os.path.join(ROOT, "build", "loader", "winmm.dll"), "winmm.dll")
+            if a.manifest:                              # as in the player's zip: core/winmm.c, om_manifest_tidy
+                f.write(os.path.join(ROOT, "build", "loader", "winmm.dll"), "openmare/openmare.dll")
+                f.write(os.path.join(ROOT, "loader", "core", "Patrician3.exe.manifest"), "Patrician3.exe.manifest")
             for m in glob.glob(a.mods, root_dir=ROOT):
                 for d, _, fs in os.walk(os.path.join(ROOT, m)):
                     for x in fs:
@@ -188,7 +191,7 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--steam", action="store_true")
     sp = ap.add_subparsers(dest="c", required=True)
-    p = sp.add_parser("stage"); p.set_defaults(fn=stage); p.add_argument("--mods", default="mods/*")
+    p = sp.add_parser("stage"); p.set_defaults(fn=stage); p.add_argument("--mods", default="mods/*"); p.add_argument("--manifest", action="store_true")
     p = sp.add_parser("run"); p.set_defaults(fn=run); p.add_argument("--seconds", type=int, default=120); p.add_argument("--ini"); p.add_argument("--card", action="store_true"); p.add_argument("args", nargs="*")
     p = sp.add_parser("lua"); p.set_defaults(fn=lua); p.add_argument("code")
     p = sp.add_parser("click"); p.set_defaults(fn=click)

@@ -31,6 +31,9 @@ int  om_is_the_game(void);                              /* by the header alone: 
 int  om_edition(void);                                  /* reads the code; makes Steam's equal to GOG's */
 extern const char *om_edition_name;
 
+/* ---- winmm.c ---- */
+void om_manifest_tidy(void);                            /* on Windows: the manifest for Proton goes */
+
 /* ---- others.c: other mods in the game's folder ---- */
 enum { OM_ALONE, OM_NO_DISPLAY, OM_STAY_OFF };
 int  om_others(int known);                              /* tells the player, once, why the loader stays off; `known` = the build is */

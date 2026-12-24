@@ -10,7 +10,7 @@ Everything here was driven over ssh with `tools/deck/deck` (`--help`; how it wor
 | `winmm.dll` in the folder alone | not loaded: Wine prefers its own. The launch option `WINEDLLOVERRIDES="winmm=n,b" %command%` was needed until now |
 | **`Patrician3.exe.manifest`** beside the exe | sends the name `winmm.dll` to `openmare\openmare.dll`, the same file under a name Wine has none for. **No launch option, no prefix to edit, no script**: unzip and play. `loadFrom` is in the `ntdll.dll` of every Proton from 7 to 11 |
 | GOG's edition | its exe has a manifest of its own (GOG's, for high-DPI screens), which counts instead: under plain Wine it still needs the override |
-| Windows | the manifest is meant to change nothing there, **not tried**: before a release |
+| Windows 11 (tried with a small program of the same name) | takes the manifest too, if the game was never started before: then `openmare.dll` is the loader, which works. But with the manifest left behind and the folder deleted the program does not start (0xc0000135). So on Windows the loader deletes it at the first start (`om_manifest_tidy`), and that acts at once |
 | Steam's wrapper | no trouble: the loader begins at the first `GetCommandLineA`, 0.2 s after the start |
 | the first start of the game, with or without the loader | Steam's install script runs `P3Setup.exe`: "Test all", then a question and an OK for each screen mode. 1280x1024 is "Not available" (the panel is 800 high). Once only. The loader does not need its result |
 

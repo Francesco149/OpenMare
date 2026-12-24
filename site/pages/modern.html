@@ -89,7 +89,7 @@ Your saves stay readable by the original.</p>
 <p>Windows has a file of this name for sound and timers. The game asks for it, and Windows looks in the game's folder first: so ours is started, and passes every call on to the real one. Many fixes for old games start this way, and a virus scanner can be suspicious of an unknown, unsigned one.
 All of its source is open, and GitHub builds the download from it (<a href="{{gh}}/tree/master/loader">loader/</a>).</p>
 <h3>How do I remove it?</h3>
-<p>Delete <code>winmm.dll</code> and the folder <code>openmare</code>. That is all. Saves made with it open in the original.</p>
+<p>Delete <code>winmm.dll</code>, the folder <code>openmare</code> and, if it is there, <code>Patrician3.exe.manifest</code>. That is all. Saves made with it open in the original.</p>
 <h3>Something is wrong. Where is the log?</h3>
 <p><code>openmare\openmare.log</code>, and <code>openmare.previous.log</code> for the start before. If the game's folder cannot be written to: <code>%LOCALAPPDATA%\OpenMare</code>. The loader writes no names of people or folders into it; read it before you send it if you use mods, which can write there too.
 Reports go <a href="{{gh}}/issues">here</a>, with the log and "GOG" or "Steam".</p>
