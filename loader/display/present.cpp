@@ -385,6 +385,7 @@ static DWORD WINAPI run_mirror(void *)                  /* in a host: draws and 
     for (mirror_open(); WaitForSingleObject(g_wake, 20) != WAIT_FAILED; ) {
         const HRESULT hr = mirror_draw();
         if (FAILED(hr)) { om_log("mirror: %08lx", (unsigned long)hr); mirror_close(); return 0; }
+        if (g_mirror && !g_warming) card_after();
     }
     return 0;
 }
