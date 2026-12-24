@@ -48,7 +48,7 @@ typedef struct {                                        /* the ripples of the zo
 typedef struct { uint8_t tag, large, unused[2]; uint32_t serial, frame; } m_frame;        /* M_CHECK: the picture of the CPU is at `reference`; large: the picture of scale N has to be that of scale 1 as well.  M_FRAME: the screen is finished */
 
 /* only with m_begin.fine (fine.cpp) */
-typedef struct { uint8_t tag, bpp, palette, unused; uint32_t at; uint16_t w, h; } m_picture;       /* the next M_STORE at `at` are this picture, then its palette of 1,024 bytes, if it has one */
+typedef struct { uint8_t tag, bpp; uint16_t slot; uint32_t at; uint16_t w, h; uint32_t palette; } m_picture;       /* picture `slot` of mirror.c (1 .. 4096): the next M_STORE at `at` are this picture, then its palette of 1,024 bytes, if it has one */
 typedef struct { uint8_t tag, scale, unused[2]; uint32_t world, white; uint16_t w, h; } m_view;     /* the next calls into `world` (and `white`, ~0 = none) are drawn at this scale.  1: as everything else */
 typedef struct {                                        /* the town's ground: its buffer goes round.  Pixel x, y of the buffer is x + map_x, y + map_y of the map, or a whole buffer more */
     uint8_t tag, unused[3]; uint32_t at, bare, light; uint16_t w, h; int32_t map_x, map_y, left, top; uint32_t town;         /* bare, light: targets of the same size for the ground without its light, and the light.  left, top: the first pixel of the map that is there */
@@ -60,6 +60,7 @@ typedef struct {                                        /* the town's ground: it
 typedef struct {
     int w, h, scale; uint32_t serial;                   /* the newest finished picture, of w * scale x h * scale; serial 0 = none */
     volatile int no_world;                              /* .. nor for the zoomed town */
+    volatile int view_limit;                            /* the zoomed view at no larger a scale than this for now: the card is weak, or busy with something else.  0 = no limit */
     volatile int no_view;                               /* .. nor for that at a larger scale */
     volatile int limit;                                 /* the card had no room for a larger scale than this; 0 = nothing is known */
     volatile uint32_t fonts;                            /* epoch << 8 | a bit for each font whose larger letters are in use */
@@ -104,7 +105,7 @@ void fine_ground(const m_ground *g);
 int fine_tile(const m_call *c);                         /* a call into the ground: its mark */
 int fine_ground_copy(int sx, int sy, int x0, int y0, int x1, int y1, int scale, int on_screen, fine_op *to, int room);
 void fine_frame(void);                                  /* M_FRAME */
-void fine_work(ID3D11UnorderedAccessView *targets, ID3D11ShaderResourceView *store_view, int whole, double ms);     /* after a picture is shown, which took the card `ms`.  whole: nothing is half drawn at the moment, so pieces may be cut out */
+void fine_work(ID3D11UnorderedAccessView *targets, ID3D11ShaderResourceView *store_view, int whole, double ms, int view_scale);     /* after a picture is shown, which took the card `ms`; view_scale: that of the zoomed view in it.  whole: nothing is half drawn at the moment, so pieces may be cut out */
 void card_tell(void (*log)(const char *, ...));         /* the calls where the last comparison failed */
 void card_after(void);                                  /* the picture is on its way to the screen: time for fine.cpp */
 #endif

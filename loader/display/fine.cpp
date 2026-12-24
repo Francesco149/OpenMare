@@ -10,6 +10,7 @@
 #include "om.h"
 #include "mirror.h"
 #include <d3d11.h>
+#include <dxgi1_4.h>
 #include <math.h>
 #include <stdlib.h>
 #include <initializer_list>
@@ -38,20 +39,24 @@ static int same(rect a, rect b) { return !memcmp(&a, &b, sizeof a); }
 static uint32_t g_now, g_frame;                         /* ms, since the start; pictures drawn */
 
 /* ---- what lies in the store ---- */
-struct picture { uint32_t at; uint64_t id; uint16_t w, h; uint8_t bpp, black, open; uint32_t restless, changed; int next; };      /* black: a shadow.  open: its parts may be shown.  restless: so often it was written to, one shortly after the other */
-enum { PICTURES = 8192, BUCKETS = 8192 };
-static picture g_pic[PICTURES]; static int g_pics, g_pic_of[BUCKETS];
+struct picture { uint32_t at; uint64_t id; uint16_t w, h; uint8_t bpp, hard, black, open; uint32_t restless, changed; int next; };      /* hard: its palette knows full and empty pixels only.  black: a shadow.  open: its parts may be shown.  restless: so often it was written to, one shortly after the other */
+enum { PICTURES = 4097, BUCKETS = 8192 };              /* as many as mirror.c has: its number is the place in the list */
+static picture g_pic[PICTURES]; static int g_pic_of[BUCKETS];
 static struct { m_picture p; uint32_t left, size; uint64_t h; int i; } g_coming;
 static uint32_t spot(uint64_t h) { return uint32_t(h >> 40) & (BUCKETS - 1); }
 static picture *at_place(uint32_t at) { for (int i = g_pic_of[spot(mix(1, at))]; i; i = g_pic[i].next) if (g_pic[i].at == at) return &g_pic[i]; return NULL; }
-static void forget_pictures(void) { g_pics = 1; memset(g_pic_of, 0, sizeof g_pic_of); g_coming.left = 0; }
+static void forget_pictures(void) { memset(g_pic, 0, sizeof g_pic); memset(g_pic_of, 0, sizeof g_pic_of); g_coming.left = 0; }
+static void unlink_picture(int n) { for (int *i = &g_pic_of[spot(mix(1, g_pic[n].at))]; *i; i = &g_pic[*i].next) if (*i == n) { *i = g_pic[n].next; break; } }
 void fine_picture(const m_picture *p)
 {
+    if (!p->slot || p->slot >= PICTURES) return;
     picture *k = at_place(p->at);
-    if (!k) {
-        if (g_pics == PICTURES) forget_pictures();
-        k = &g_pic[g_pics]; int &b = g_pic_of[spot(mix(1, p->at))];
-        *k = {}; k->at = p->at; k->next = b; b = g_pics++;
+    if (k != &g_pic[p->slot]) {                          /* the slot had another picture, the place too */
+        if (k) unlink_picture(int(k - g_pic)), *k = {};
+        k = &g_pic[p->slot];
+        if (k->w) unlink_picture(p->slot);
+        int &b = g_pic_of[spot(mix(1, p->at))];
+        *k = {}; k->at = p->at; k->w = p->w; k->next = b; b = p->slot;
     }
     g_coming.p = *p; g_coming.i = int(k - g_pic); g_coming.size = (p->w * p->h * p->bpp + 3) & ~3u; g_coming.left = g_coming.size + (p->palette ? 1024 : 0);
     g_coming.h = mix(mix(p->bpp, p->w), p->h);
@@ -59,43 +64,50 @@ void fine_picture(const m_picture *p)
 void fine_store(uint32_t at, const uint8_t *p, uint32_t bytes)
 {
     if (!g_coming.left || at != g_coming.p.at + g_coming.size + (g_coming.p.palette ? 1024 : 0) - g_coming.left || bytes > g_coming.left) return;
-    uint64_t h = g_coming.h; uint32_t i = 0;
-    for (; i + 8 <= bytes; i += 8) { uint64_t v; memcpy(&v, p + i, 8); h = mix(h, v); }
-    if (i < bytes) { uint32_t v; memcpy(&v, p + i, 4); h = mix(h, v); }
+    /* The same picture has to give the same number however it is cut into packets, and the bytes that fill up its last four are nobody's */
+    const uint32_t begins = g_coming.size + (g_coming.p.palette ? 1024 : 0) - g_coming.left, real = g_coming.p.w * g_coming.p.h * g_coming.p.bpp;
+    uint64_t h = g_coming.h;
+    for (uint32_t i = 0; i < bytes; i += 4) {
+        uint32_t v; memcpy(&v, p + i, 4);
+        const uint32_t at_byte = begins + i;
+        if (at_byte < g_coming.size && at_byte + 4 > real) v &= (1u << (real - at_byte) * 8) - 1;
+        h = (h ^ v) * 0x9e3779b97f4a7c15ull; h ^= h >> 32;
+    }
     g_coming.h = h; g_coming.left -= bytes;
     if (g_coming.left) return;
     picture &k = g_pic[g_coming.i];
     if (k.id == h) return;
     if (k.id && k.w == g_coming.p.w && k.h == g_coming.p.h) k.restless = g_now - k.changed < 2000 ? k.restless + 1 : 0;
     else k.restless = 0;
-    k.id = h; k.w = g_coming.p.w; k.h = g_coming.p.h; k.bpp = g_coming.p.bpp; k.changed = g_now; k.open = k.black = 0;
+    k.id = h; k.w = g_coming.p.w; k.h = g_coming.p.h; k.bpp = g_coming.p.bpp; k.changed = g_now; k.open = 0; k.hard = 1; k.black = g_coming.p.palette != 0;
     if (g_coming.p.palette) {
         const uint32_t *c = (const uint32_t *)(p + bytes - 1024);
-        k.black = 1;
-        for (int j = 0; j < 256; j++) if (c[j] >> 24 && (c[j] & 0xf8f8f8)) k.black = 0;
+        for (int j = 0; j < 256; j++) { if (c[j] >> 24 && c[j] >> 24 != 255) k.hard = 0; if (c[j] >> 24 && (c[j] & 0xf8f8f8)) k.black = 0; }
     }
 }
 
 /* ---- pages: 2,048 x 2,048, in cells of 32 x 32 ---- */
 static ID3D11Device *dev; static ID3D11DeviceContext *ctx;
 static ID3D11Texture2D *t_pages; static ID3D11ShaderResourceView *v_pages; static ID3D11UnorderedAccessView *u_pages;
-enum { MAX_PAGES = 16, PIECES = 8192 };
-static int g_pages; static uint64_t g_taken[MAX_PAGES][ACROSS]; static uint32_t g_cells;
+enum { MAX_PAGES = 24, OLD_MS = 60000, PIECES = 16384 };
+static int g_pages; static uint64_t g_taken[MAX_PAGES][ACROSS]; static uint32_t g_cells, g_in[MAX_PAGES];      /* taken: all, of each page */
 enum { FREE, WANTED, WORKING, DONE };
 struct piece {
     uint64_t id; rect r, all;                           /* the picture's content with how it is drawn; what lies in the page; what belongs together, as far as the network may look */
-    uint32_t at, palette, key, used; uint16_t pitch, page, jobs; uint8_t state, k, kind, bpp, x, y, w, h, on, whole;      /* at .. key: where it lies in the store.  x .. h: cells.  k: times as large.  whole (a block): nothing was missing around it */
+    uint32_t at, palette, key, used; uint16_t pitch, page, jobs; uint8_t state, k, kind, bpp, x, y, w, h, on, whole, shadow;      /* at .. key: where it lies in the store.  x .. h: cells.  k: times as large.  whole (a block): nothing was missing around it.  shadow: only its outline is made, 35 times as fast */
     int next, block, score;
 };
 static piece g_piece[PIECES]; static int g_piece_of[BUCKETS], g_spare; static int g_waiting;
-static struct { uint32_t pieces, sheets; double ms, px; } S;
+static struct { uint32_t pieces, sheets; double ms, px, here, most; } S;           /* here, most: of this thread, ms */
+struct clock_here { LARGE_INTEGER a; clock_here() { QueryPerformanceCounter(&a); } ~clock_here() { LARGE_INTEGER b, f; QueryPerformanceCounter(&b); QueryPerformanceFrequency(&f); const double ms = double(b.QuadPart - a.QuadPart) * 1e3 / f.QuadPart; S.here += ms; if (ms > S.most) S.most = ms; } };
 
 static uint32_t piece_spot(uint64_t id) { return spot(mix(7, id)); }
 static void put_cells(piece &p, int on)
 {
     const uint64_t m = (p.w == 64 ? ~0ull : (1ull << p.w) - 1) << p.x;
     for (int y = p.y; y < p.y + p.h; y++) { if (on) g_taken[p.page][y] |= m; else g_taken[p.page][y] &= ~m; }
-    g_cells += on ? p.w * p.h : -(p.w * p.h);
+    const int n = on ? p.w * p.h : -(p.w * p.h);
+    g_cells += n; g_in[p.page] += n;
 }
 static void free_piece(int i)
 {
@@ -110,25 +122,28 @@ static int place(piece &p)                              /* 1 = it has its cells 
     const int w = ((p.r.x1 - p.r.x0) * p.k + CELL - 1) / CELL, h = ((p.r.y1 - p.r.y0) * p.k + CELL - 1) / CELL;
     if (w > ACROSS || h > ACROSS) return 0;
     for (;;) {
-        for (int g = 0; g < g_pages; g++) for (int y = 0; y + h <= ACROSS; y++) {
+        static int first;                               /* where there was room the last time */
+        for (int i = 0; i < g_pages; i++) if (const int g = (first + i) % g_pages; g_in[g] + w * h <= ACROSS * ACROSS) for (int y = 0; y + h <= ACROSS; y++) {
             uint64_t taken = 0; int j = 0;
             for (; j < h; j++) { taken |= g_taken[g][y + j]; if (taken == ~0ull) break; }
             if (j < h) { y += j; continue; }
             const uint64_t m = w == 64 ? ~0ull : (1ull << w) - 1;
-            for (int x = 0; x + w <= ACROSS; x++) if (!(taken >> x & m)) { p.page = g; p.x = x; p.y = y; p.w = w; p.h = h; put_cells(p, 1); return 1; }
+            for (int x = 0; x + w <= ACROSS; x++) if (!(taken >> x & m)) { first = g; p.page = g; p.x = x; p.y = y; p.w = w; p.h = h; put_cells(p, 1); return 1; }
         }
-        int old = 0;                                    /* the one nobody has asked for the longest time; not what was drawn in the last seconds: that would go round for ever */
+        int old = 0;                                    /* the one nobody has asked for the longest time; not what was drawn within a minute: people and trees go through their steps, and it would go round for ever */
         for (int i = 1; i < PIECES; i++) if (g_piece[i].state == DONE && (!old || int(g_piece[i].used - g_piece[old].used) < 0)) old = i;
-        if (!old || g_now - g_piece[old].used < 3000) return 0;
+        if (!old || g_now - g_piece[old].used < OLD_MS) return 0;
         free_piece(old);
     }
 }
 static int new_piece(uint64_t id)                       /* 0 = no room in the list */
 {
+    static uint32_t full_at;
     if (!g_spare) {
         int old = 0;
+        if (full_at && int(g_now - full_at) < 500) return 0;
         for (int i = 1; i < PIECES; i++) if (g_piece[i].state != WORKING && (!old || int(g_piece[i].used - g_piece[old].used) < 0)) old = i;
-        if (!old || g_now - g_piece[old].used < 3000) return 0;
+        if (!old || g_now - g_piece[old].used < OLD_MS / 4) { full_at = g_now | 1; return 0; }
         free_piece(old);
     }
     const int i = g_spare; piece &p = g_piece[i]; int &b = g_piece_of[piece_spot(id)];
@@ -138,7 +153,7 @@ static int new_piece(uint64_t id)                       /* 0 = no room in the li
 }
 
 /* ---- parts ---- */
-struct part { uint64_t key, id; rect r; int now, next; uint32_t since, frame, asked; int dx, dy; uint8_t on, settled; };      /* now: the piece that is shown, next: a better one that is wanted.  since: when it was seen first */
+struct part { uint64_t key, id; rect r; int now, next; uint32_t since, frame, asked; int dx, dy; uint8_t on, settled, want; };      /* now: the piece that is shown, next: a better one that is wanted.  since: when it was seen first.  want: so many times as large */
 enum { PARTS = 32768 };
 static part g_part[PARTS]; static int g_parts;
 static int g_used[4096], g_useds, g_new[2048], g_news;  /* the parts of this frame; those among them that have no piece */
@@ -171,7 +186,7 @@ static int find_piece(uint64_t id, rect r, int k)       /* one that has all of t
     }
     return best;
 }
-static void source(piece &p, const m_call *c, const picture *k, int kind) { p.at = c->src; p.palette = c->palette; p.key = c->key & 0xffffff; p.pitch = k->w; p.bpp = k->bpp; p.kind = kind; }
+static void source(piece &p, const m_call *c, const picture *k, int kind) { p.at = c->src; p.palette = c->palette; p.key = c->key & 0xffffff; p.pitch = k->w; p.bpp = k->bpp; p.kind = kind; p.shadow = kind == BLEND && k->black && k->hard; }
 static int part_of(uint64_t key)                        /* its place in the list; new: key 0 */
 {
     uint32_t i = uint32_t(key >> 20) % PARTS;
@@ -188,7 +203,7 @@ static void out(fine_op *o, const piece *p, uint32_t w, rect bounds)
 static void one(const m_call *c, picture *k, int kind, rect r, rect all, int fixed, int scale, int on_screen, rect seen, fine_op *o)
 {
     const uint64_t id = mix(mix(k->id, kind), kind == KEY ? c->key & 0xffffff : 0), key = mix(mix(id, uint64_t(uint32_t(r.x0)) << 32 | uint32_t(r.y0)), uint64_t(uint32_t(r.x1)) << 32 | uint32_t(r.y1)) | 1;
-    const int i = part_of(key), want = wanted_k(scale); part &q = g_part[i];
+    const int i = part_of(key), want = kind == BLEND && k->black ? 2 : wanted_k(scale); part &q = g_part[i];
     o->x0 = seen.x0; o->y0 = seen.y0; o->x1 = seen.x1; o->y1 = seen.y1;
     if (!q.key) {
         if (g_parts > PARTS * 3 / 4) { out(o, NULL, 0, all); return; }                          /* fine_frame makes room */
@@ -200,10 +215,10 @@ static void one(const m_call *c, picture *k, int kind, rect r, rect all, int fix
     if (q.frame != g_frame) { q.frame = g_frame; q.on = 0; if (g_useds < 4096) g_used[g_useds++] = i; }
     else if (dy == q.dy && abs(dx - q.dx) == r.x1 - r.x0) q.on |= 1;
     else if (dx == q.dx && abs(dy - q.dy) == r.y1 - r.y0) q.on |= 2;
-    q.dx = dx; q.dy = dy; q.asked = g_now;
+    q.dx = dx; q.dy = dy; q.asked = g_now; q.want = want;
     if (!alive(q.now, id, r)) q.now = 0;
     if (!still(q.next, id, r)) q.next = 0;
-    if (q.next && g_piece[q.next].state == DONE && k->open) { if (!q.now) q.since = g_now; q.now = q.next; q.next = 0; }
+    if (q.next && g_piece[q.next].state == DONE && k->open) { if (!q.now) q.since = g_now; else g_piece[q.now].used = g_now - OLD_MS; q.now = q.next; q.next = 0; }       /* the smaller one may go */
     if (!q.next && (!q.now || g_piece[q.now].k < want)) {
         q.next = find_piece(id, r, want);
         if (!q.next && fixed) {
@@ -225,7 +240,7 @@ int fine_call(const m_call *c, int kind, int scale, int on_screen, int x0, int y
     const int stretched = c->entry >= E_STRETCH;
     if (!k || !k->id || c->sx < 0 || c->sy < 0 || c->sx + c->sw > k->w || c->sy + c->sh > k->h || x0 >= x1 || y0 >= y1) return 0;
     const rect r = { c->sx, c->sy, c->sx + c->sw, c->sy + c->sh }, seen = { x0, y0, x1, y1 };
-    const int curve = kind == OTHER || stretched || k->black || k->restless > 3 || (kind == BLEND && k->bpp == 1);            /* shadows, smoke, light, fog; pictures that are written pixel by pixel: the cubic curve is all they get */
+    const int curve = kind == OTHER || stretched || k->restless > 3 || (kind == BLEND && k->bpp == 1 && !k->hard);            /* smoke, light, fog; pictures that are written pixel by pixel: the cubic curve is all they get */
     if (curve || c->w < 3 || c->h < 3) { to->x0 = x0; to->y0 = y0; to->x1 = x1; to->y1 = y1; out(to, NULL, 0, r); if (stretched) to->fine[0] |= 2; return 1; }
     if (c->w <= MOST && c->h <= MOST) { one(c, k, kind, r, r, 0, scale, on_screen, seen, to); return 1; }
     /* a large one, the sea map or a room: in squares of the picture's own, each with a pixel more around it */
@@ -256,11 +271,10 @@ static void group(void)
             }
         }
         int i = 0;
-        for (int j = g_piece_of[piece_spot(q.id)]; j; j = g_piece[j].next) if (g_piece[j].id == q.id && same(g_piece[j].r, r) && g_piece[j].k >= 2 && g_piece[j].state != DONE) i = j;
+        for (int j = g_piece_of[piece_spot(q.id)]; j; j = g_piece[j].next) if (g_piece[j].id == q.id && same(g_piece[j].r, r) && g_piece[j].k >= q.want) i = j;
         if (!i && !(i = new_piece(q.id))) return;
         piece &p = g_piece[i];
-        p.r = p.all = r; p.on = alone ? on : 0;
-        if (!p.k) p.k = 2;
+        if (p.state == WANTED) p.r = p.all = r, p.on = alone ? on : 0, p.k = q.want;
         for (int j = 0; j < g_useds; j++) { part &o = g_part[g_used[j]]; if (o.id == q.id && !o.next && within(o.r, r)) o.next = i; }
         q.next = i;
     }
@@ -350,6 +364,7 @@ int fine_ground_copy(int sx, int sy, int x0, int y0, int x1, int y1, int scale, 
         if (b->next && g_piece[b->next].state == DONE) {
             piece &p = g_piece[b->next];
             if (!b->now) b->since = g_now;
+            if (b->now) g_piece[b->now].used = g_now - OLD_MS;
             b->now = b->next; b->next = 0; b->have = meet(q, p.all); b->whole = p.whole;
         }
         const int fits = b->now && within(s, b->have), complete = within(q, there());
@@ -383,6 +398,7 @@ int fine_ground_copy(int sx, int sy, int x0, int y0, int x1, int y1, int scale, 
 /* ---- the end of a picture ---- */
 void fine_frame(void)
 {
+    const clock_here measured;
     static uint32_t start;
     if (!start) start = GetTickCount() - 1000;
     group();
@@ -409,7 +425,7 @@ void fine_frame(void)
 }
 
 /* ---- the card's work ---- */
-struct numbers { int32_t window[4], piece[4], from[2]; uint32_t kind, fetch, place, pitch, palette, key; int32_t ring[2], origin[2], to[4], part[4]; uint32_t goes_on, soft, none[2]; };     /* cbuffer J of fine.hlsl */
+struct numbers { int32_t window[4], piece[4], from[2]; uint32_t kind, fetch, place, pitch, palette, key; int32_t ring[2], origin[2], to[4], part[4]; uint32_t goes_on, outline, shadow, none; };     /* cbuffer J of fine.hlsl */
 struct tex { ID3D11Texture2D *t; ID3D11ShaderResourceView *s; ID3D11UnorderedAccessView *u; };
 struct layer { ID3D11ComputeShader *cs; ID3D11Buffer *b[2]; int in, last; };                                     /* a dispatch of a network: its weights; last: the next one reads what this one wrote */
 static tex g_colour[2], g_cover, g_feature[2], g_edge, g_drift[2]; static ID3D11ShaderResourceView *v_cover[2]; static ID3D11UnorderedAccessView *u_edge[2];
@@ -498,12 +514,14 @@ const char *fine_open(ID3D11Device *d, ID3D11DeviceContext *c)
     if (!read_net(fine_net, fine_net_end, g_net, g_nets) || !read_net(fine_edges, fine_edges_end, g_edges, g_edge_n)) return "the weights cannot be read";
     const D3D11_QUERY_DESC q[2] = { { D3D11_QUERY_TIMESTAMP_DISJOINT, 0 }, { D3D11_QUERY_TIMESTAMP, 0 } };
     for (auto &t : g_time) if (FAILED(d->CreateQuery(&q[0], &t.whole)) || FAILED(d->CreateQuery(&q[1], &t.from)) || FAILED(d->CreateQuery(&q[1], &t.to))) return "it cannot tell the time";
-    /* 256 MB of pages on a card with 3 GB or more, else 128 */
-    IDXGIDevice *x = NULL; IDXGIAdapter *a = NULL; DXGI_ADAPTER_DESC ad = {};
+    /* 384 MB of pages where Windows gives a program 6 GB of the card, 256 MB with 3, else 128.  (The adapter's description ends at 4 GB in a program of 32 bits.) */
+    IDXGIDevice *x = NULL; IDXGIAdapter *a = NULL; IDXGIAdapter3 *a3 = NULL; DXGI_ADAPTER_DESC ad = {}; DXGI_QUERY_VIDEO_MEMORY_INFO vm = {};
     if (SUCCEEDED(d->QueryInterface(__uuidof(IDXGIDevice), (void **)&x)) && SUCCEEDED(x->GetAdapter(&a))) a->GetDesc(&ad);
-    drop(a); drop(x);
+    if (a && SUCCEEDED(a->QueryInterface(__uuidof(IDXGIAdapter3), (void **)&a3))) a3->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &vm);
+    drop(a3); drop(a); drop(x);
+    const uint64_t gb = 1ull << 30, there_is = ad.DedicatedVideoMemory < 1u << 30 ? 0 : vm.Budget ? vm.Budget : ad.DedicatedVideoMemory;       /* 0: a card without memory of its own */
     tex p = {};
-    for (g_pages = ad.DedicatedVideoMemory >= 3000u << 20 ? MAX_PAGES : MAX_PAGES / 2; g_pages >= 4 && !make(p, PAGE, PAGE, g_pages, DXGI_FORMAT_R8G8B8A8_UNORM); g_pages /= 2) drop(p);
+    for (g_pages = there_is >= 6 * gb ? 24 : there_is >= 3 * gb ? 16 : 8; g_pages >= 4 && !make(p, PAGE, PAGE, g_pages, DXGI_FORMAT_R8G8B8A8_UNORM); g_pages /= 2) drop(p);
     if (g_pages < 4) return "no room for the pictures";
     t_pages = p.t; v_pages = p.s; u_pages = p.u;
     if (!g_tile) g_tile = (tile *)VirtualAlloc(NULL, TILES * sizeof *g_tile, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
@@ -511,7 +529,7 @@ const char *fine_open(ID3D11Device *d, ID3D11DeviceContext *c)
     if (!g_tile) return "no memory";
     memset(g_taken, 0, sizeof g_taken); memset(g_piece, 0, sizeof g_piece); memset(g_piece_of, 0, sizeof g_piece_of); memset(g_part, 0, sizeof g_part); memset(g_block, 0, sizeof g_block); memset(g_shown, 0xff, sizeof g_shown);
     for (int i = 1; i < PIECES; i++) g_piece[i].next = i + 1 < PIECES ? i + 1 : 0;
-    g_spare = 1; g_cells = 0; g_waiting = g_parts = g_tiles = g_blocks = g_useds = g_news = g_steps = g_at = g_windows = 0; g_showns = 0; g_rate = 0; g_measured = 0; g_ground = {}; g_ms = g_px = 0;
+    g_spare = 1; g_cells = 0; memset(g_in, 0, sizeof g_in); g_waiting = g_parts = g_tiles = g_blocks = g_useds = g_news = g_steps = g_at = g_windows = 0; g_showns = 0; g_rate = 0; g_measured = 0; g_ground = {}; g_ms = g_px = 0;
     forget_pictures();
     /* The driver makes its own program of a shader at its first use, a tenth of a second and more for the large ones: now, while nobody listens (card_ready), with nothing bound */
     for (auto &s : cs) ctx->CSSetShader(*s.to, NULL, 0), ctx->Dispatch(1, 1, 1);
@@ -543,7 +561,7 @@ static int true_still(const piece &p)                   /* what it is made from 
 }
 static step *add(ID3D11ComputeShader *cs, int numbers, int w, int h, float cost)
 {
-    step &s = g_step[g_steps++]; s = {}; s.cs = cs; s.numbers = numbers; s.x = (w + 7) / 8; s.y = (h + 7) / 8; s.cost = cost * s.x * s.y * 64;
+    step &s = g_step[g_steps++]; s = {}; s.cs = cs; s.numbers = numbers; s.x = (w + 7) / 8; s.y = (h + 7) / 8; s.cost = cost * s.x * s.y * 64 + 2e4f;                   /* what any dispatch takes, however small */
     g_sheet_cost += s.cost;
     return &s;
 }
@@ -576,9 +594,12 @@ struct wish { float s; int i; };
 static int __cdecl more_wanted(const void *a, const void *b) { const float d = ((const wish *)b)->s - ((const wish *)a)->s; return d > 0 ? 1 : d < 0 ? -1 : 0; }
 static int begin_sheet(ID3D11ShaderResourceView *store, ID3D11UnorderedAccessView *targets)
 {
+    static uint32_t full_at;                            /* everything there is in use: it looks again after half a second */
+    if (full_at && int(g_now - full_at) < 500) return 0;
+    full_at = 0;
     static const float zero[4] = {};
     const int fast = g_rate > 0 && g_measured >= 3, limit = g_fixed ? int(SHEET) : fast ? high(128, low(SHEET, int(sqrtf(1.0e6f / (g_rate * 16))) & ~7)) : 128;       /* a dispatch of 1 ms at most, if the card is known */
-    int x = 0, y = 0, row = 0, used_w = 0, keys = 0;
+    int x = 0, y = 0, row = 0, used_w = 0, keys = 0, shadows = -1;                     /* shadows: a sheet has only them, or none */
     g_windows = g_steps = g_at = g_nn = 0; g_sheet_px = g_sheet_cost = 0;
     static wish list[PIECES]; int n_list = 0;
     for (int i = 1; i < PIECES; i++) {
@@ -593,8 +614,10 @@ static int begin_sheet(ID3D11ShaderResourceView *store, ID3D11UnorderedAccessVie
         const int best = list[at].i;
         piece &p = g_piece[best];
         if (!true_still(p)) { free_piece(best); continue; }
+        if (shadows < 0) shadows = p.shadow;
+        if (p.shadow != shadows) continue;
         if (p.state == WANTED) {
-            if (no_room || !place(p)) { no_room = 1; continue; }       /* everything there is in use: the curve stays until something is not */
+            if (no_room || !place(p)) { no_room = 1; full_at = g_now | 1; continue; }       /* everything there is in use: the curve stays until something is not */
             p.state = WORKING; g_waiting--; p.jobs = 0x100; p.whole = 1;
             if (p.block) p.all = there(), p.whole = within(wider(p.r, SEES - 1), p.all);
         }
@@ -614,7 +637,8 @@ static int begin_sheet(ID3D11ShaderResourceView *store, ID3D11UnorderedAccessVie
             if (p.block) n.place = g_ground.bare, n.pitch = n.ring[0] = g_ground.w, n.ring[1] = g_ground.h, n.origin[0] = -g_ground.map_x, n.origin[1] = -g_ground.map_y;
             n.to[0] = p.x * CELL + (r.x0 - p.r.x0) * p.k; n.to[1] = p.y * CELL + (r.y0 - p.r.y0) * p.k; n.to[2] = p.page; n.to[3] = p.k;
             n.part[0] = l; n.part[1] = t; n.part[2] = r.x1 - r.x0; n.part[3] = r.y1 - r.y0;
-            keys |= p.kind == KEY;
+            n.shadow = p.shadow; n.outline = p.kind == KEY || (p.kind == BLEND && p.bpp == 1);
+            keys |= n.outline;
             g_nn++; g_window[g_windows++].piece = best; p.jobs++; g_sheet_px += w * h;
             x += w; row = high(row, h); used_w = high(used_w, x);
             if (++j == across * downward) p.jobs &= 0xff;
@@ -624,14 +648,14 @@ static int begin_sheet(ID3D11ShaderResourceView *store, ID3D11UnorderedAccessVie
     const int w = (used_w + 7) & ~7, h = (y + row + 7) & ~7;
     for (auto *u : { g_colour[0].u, g_colour[1].u, g_cover.u, g_feature[0].u, g_feature[1].u }) ctx->ClearUnorderedAccessViewFloat(u, zero);      /* beside the windows there is nothing, as the network has learnt it */
     for (int i = 0; i < g_windows; i++) { step *s = add(cs_cut, i, g_numbers[i].window[2], g_numbers[i].window[3], 1); s->t[0] = store; s->u[0] = g_colour[0].u; s->u[1] = g_cover.u; s->u[2] = targets; }
-    int c = 0;
-    for (int i = 0; i < 18; i++) {
+    int c = 0, f = 0;
+    if (shadows != 1) for (int i = 0; i < 18; i++) {
         numbers &n = g_numbers[g_nn]; n = {}; n.window[2] = w; n.window[3] = h; n.from[0] = i < 14 ? 1 : 6;
         step *s = add(cs_spread, g_nn++, w, h, 1); s->t[1] = g_colour[c].s; s->u[0] = g_colour[1 - c].u; c = 1 - c;
     }
     if (keys) for (int i = 0; i < 2; i++) run_net(g_edges, g_edge_n, v_cover[i], u_edge[i], w, h);
-    const int f = run_net(g_net, g_nets, g_colour[c].s, NULL, w, h);
-    for (int i = 0; i < 3; i++) {
+    if (shadows != 1) f = run_net(g_net, g_nets, g_colour[c].s, NULL, w, h);
+    if (shadows != 1) for (int i = 0; i < 3; i++) {
         numbers &n = g_numbers[g_nn]; n = {}; n.window[2] = w; n.window[3] = h; n.from[0] = i == 1; n.from[1] = i == 2;
         step *s = add(i ? cs_blur : cs_settle, g_nn++, w, h, 16);
         s->t[1] = g_colour[c].s; s->t[3] = g_feature[f].s; s->t[5] = i ? g_drift[(i + 1) & 1].s : NULL; s->u[0] = g_drift[i & 1].u;       /* 0: into [0]; 1: [0] -> [1]; 2: [1] -> [0] */
@@ -651,7 +675,9 @@ static void end_sheet(void)
         p.jobs--;
         if (!p.jobs) p.state = DONE, p.score = 0, S.pieces++;
     }
-    S.sheets++; S.px += g_sheet_px; g_px += g_sheet_px; g_windows = g_steps = g_at = 0;
+    S.sheets++;
+    if (g_steps > 100) S.px += g_sheet_px, g_px += g_sheet_px;        /* the shadows' sheets take next to nothing */
+    g_windows = g_steps = g_at = 0;
     /* A picture with people: all of them at once, or they would change from step to step while they walk.  So nothing of a picture is shown before everything that was asked of it lately is there */
     static uint8_t wait[PICTURES]; memset(wait, 0, sizeof wait);
     for (int i = 1; i < PIECES; i++) { const piece &p = g_piece[i]; if ((p.state == WANTED || p.state == WORKING) && !p.block && g_now - p.used < 3000) if (picture *k = at_place(p.at)) wait[k - g_pic] = 1; }
@@ -675,13 +701,14 @@ static void fine_stats(void)
     if (!g_open) return;
     int n[4] = {};
     for (int i = 1; i < PIECES; i++) n[g_piece[i].state]++;
-    om_log("pictures: %u finished in %u sheets, %.2f million pixels in %.0f ms of the card; there are %d, %d wait; %u of %d MB", S.pieces, S.sheets, S.px / 1e6, S.ms, n[DONE], n[WANTED] + n[WORKING], g_cells / 256, g_pages * 16);
+    om_log("pictures: %u finished in %u sheets, %.2f million pixels in %.0f ms of the card; there are %d, %d wait; %u of %d MB.  %.0f ms of this thread, most at once %.1f", S.pieces, S.sheets, S.px / 1e6, S.ms, n[DONE], n[WANTED] + n[WORKING], g_cells / 256, g_pages * 16, S.here, S.most);
     S = {};
 }
-void fine_work(ID3D11UnorderedAccessView *targets, ID3D11ShaderResourceView *store, int whole, double picture)
+void fine_work(ID3D11UnorderedAccessView *targets, ID3D11ShaderResourceView *store, int whole, double picture, int view_scale)
 {
     static LARGE_INTEGER hz, last; static double turn = 16, drawing; LARGE_INTEGER t;
     if (!fine_ready()) return;
+    const clock_here measured;
     if (!hz.QuadPart) QueryPerformanceFrequency(&hz);
     QueryPerformanceCounter(&t);
     const double ms = double(t.QuadPart - last.QuadPart) * 1e3 / hz.QuadPart;
@@ -689,6 +716,13 @@ void fine_work(ID3D11UnorderedAccessView *targets, ID3D11ShaderResourceView *sto
     if (ms < 100) turn += (ms - turn) * 0.05;
     drawing += (picture - drawing) * (picture > drawing ? 0.3 : 0.05);
     const double period = low(int(turn * 1e3), int(om_pace_period() * 1e3)) / 1e3;       /* between two pictures as it should be: a card that falls behind must not get more to do */
+    /* The drawing alone takes too much of it: the zoomed view gets fewer pixels, until some time later */
+    static uint32_t easy, limited; static int told;
+    if (!easy || drawing < period * 0.6 || view_scale < 2) easy = g_now | 1;
+    if (int(g_now - easy) > 1500) {
+        card.view_limit = view_scale - 1; limited = g_now | 1; easy = 0; drawing = 0;
+        if (!told++) om_log("pictures: the graphics card is weak or busy: the zoomed view gets %d times the game's pixels, not %d", view_scale - 1, view_scale);
+    } else if (limited && int(g_now - limited) > 120000) card.view_limit = 0, limited = 0;
     times();
     static int stats = -1; static uint32_t said;
     if (stats < 0) stats = om_get_int("display", "stats", 0);

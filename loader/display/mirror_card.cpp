@@ -231,7 +231,7 @@ void card_after(void)
 {
     if (!g_begin.targets || !g_begin.fine || g_fine <= 0) return;
     flush();
-    fine_work(u_targets, v_in[3], !g_half, g_card_ms);
+    fine_work(u_targets, v_in[3], !g_half, g_card_ms, g_view.scale);
     g_card_ms = 0;
 }
 

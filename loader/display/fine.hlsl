@@ -8,7 +8,7 @@ cbuffer J : register(b0) {
     int2 ring, origin;                            // the ground: size of the buffer; what to add to a place of the map
     int4 to;                                      // in the page: x, y, page, K = 2 or 4 times as large
     int4 part;                                    // which of the window's pixels go there: x, y, w, h
-    uint goes_on, soft; uint2 none;               // goes_on: 1 to the side, 2 down: there the piece itself begins again
+    uint goes_on, outline, shadow, none;               // goes_on: 1 to the side, 2 down: there the piece itself begins again.  outline: it has a hard one, `edge` knows it.  shadow: black, so nothing but the outline was made
 };
 ByteAddressBuffer store : register(t0);
 Texture2DArray<float4> colours : register(t1);    // [0]: r g b, seen
@@ -91,12 +91,12 @@ float4 finished(int2 p, int2 sub)                 // one of the 4 x 4
     const int2 hi = window.xy + window.zw - 1; float3 d = 0; float al = 0;
     for (int k = 0; k < 4; k++) { const int2 o = int2(k & 1, k >> 1); d += drift.Load(int4(clamp(a + o, window.xy, hi), 0, 0)).xyz * (o.x ? r.x : 1 - r.x) * (o.y ? r.y : 1 - r.y); }
     if (kind == 2) al = 1;
-    else if (kind == 0 && !soft) { const uint i = sub.y * 4 + sub.x; al = 0.5 + (edge.Load(int4(p, i / 4, 0))[i % 4] - edge.Load(int4(p, 4 + i / 4, 0))[i % 4]) * 0.5; }
+    else if (outline) { const uint i = sub.y * 4 + sub.x; al = 0.5 + (edge.Load(int4(p, i / 4, 0))[i % 4] - edge.Load(int4(p, 4 + i / 4, 0))[i % 4]) * 0.5; }
     else {
         const float4 u = cubic(r.x), v = cubic(r.y);
         for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++) al += covers.Load(int4(clamp(a + int2(x, y) - 1, window.xy, hi), 0, 0)).x * u[x] * v[y];
     }
-    return float4(saturate(large(p, sub) + d), saturate(al));
+    return float4(shadow ? 0 : saturate(large(p, sub) + d), saturate(al));
 }
 [numthreads(8, 8, 1)]
 void finish(uint3 id : SV_DispatchThreadID)       // into its page

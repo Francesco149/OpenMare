@@ -201,7 +201,7 @@ static picture *source(uint32_t object, const surf *f, int bpp)
     p->pixels = f->pixels; p->palette = f->palette; p->w = f->w; p->h = f->h; p->dirty = 0; p->used = g_tick;
     if (g_fine && !p->font) {
         m_picture *k = room(sizeof *k);
-        if (k) *k = (m_picture){ .tag = M_PICTURE, .bpp = bpp, .palette = f->palette != 0, .at = p->at, .w = f->w, .h = f->h };
+        if (k) *k = (m_picture){ .tag = M_PICTURE, .slot = p - g_pic, .bpp = bpp, .palette = f->palette != 0, .at = p->at, .w = f->w, .h = f->h };
     }
     put_rows(M_STORE, p->at, f->pixels, f->pitch, f->w * bpp, f->h, flush);
     if (f->palette) put_rows(M_STORE, p->at + size, f->palette, 1024, 1024, 1, 0);
@@ -506,7 +506,7 @@ static int view_scale(void)                             /* so many pixels of the
 {
     const dp_zoom_state *q = zoomed(); const uint32_t n = (uint32_t)g_town_w * g_town_h * (dp_sea.on ? 2 : 1) + (dp_sea.on ? 0 : 4064 * 64 + 8 * g_target[0].w * 2);        /* the sea map: over black and over white; the town: a place for the ripples */
     if (!g_fine || q->test) return 1;
-    int s = max(1, min((int)ceil(q->z * g_scale - 0.01), SCALES));
+    int s = max(1, min((int)ceil(q->z * g_scale - 0.01), card.view_limit ? card.view_limit : SCALES));
     while (s > 1 && (uint64_t)n * s * s > g_view) s--;
     return s;
 }
