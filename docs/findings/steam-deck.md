@@ -1,0 +1,99 @@
+# The Steam Deck
+
+The loader and the original on the owner's Deck (LCD, 1280x800, 40 to 60 Hz; SteamOS 3.9.5; Steam app 33570 with Steam running, so also the first run with Steam's real, wrapped `Patrician3.exe`), 2026-12-24.
+Everything here was driven over ssh with `tools/deck/deck` (`--help`; how it works and its traps: its docstring, and `docs/STEAMDECK.md` of recettear-mod-loader, where it comes from). **No person has held it yet.**
+
+## The way in
+| | |
+|---|---|
+| Proton | Steam chooses Proton 11.0 (`proton-11.0-3`, DXVK 2.7.1) for this game by itself. The renderer was also checked with Proton Experimental (2026-12-09), the game not |
+| `winmm.dll` in the folder alone | not loaded: Wine prefers its own. The launch option `WINEDLLOVERRIDES="winmm=n,b" %command%` was needed until now |
+| **`Patrician3.exe.manifest`** beside the exe | sends the name `winmm.dll` to `openmare\openmare.dll`, the same file under a name Wine has none for. **No launch option, no prefix to edit, no script**: unzip and play. `loadFrom` is in the `ntdll.dll` of every Proton from 7 to 11 |
+| GOG's edition | its exe has a manifest of its own (GOG's, for high-DPI screens), which counts instead: under plain Wine it still needs the override |
+| Windows | the manifest is meant to change nothing there, **not tried**: before a release |
+| Steam's wrapper | no trouble: the loader begins at the first `GetCommandLineA`, 0.2 s after the start |
+| the first start of the game, with or without the loader | Steam's install script runs `P3Setup.exe`: "Test all", then a question and an OK for each screen mode. 1280x1024 is "Not available" (the panel is 800 high). Once only. The loader does not need its result |
+
+## Original against loader
+| | original | loader |
+|---|---|---|
+| menu, films | 800x600, 640x480, enlarged by gamescope, soft | 1067x800, enlarged by us, films too |
+| game | 1024x768 at most, stretched to 1066x800, black at the sides | **1280x800, pixel for pixel** |
+| zoom, sharp letters where enlarged | no | yes |
+| pictures a second | 50 | 60, or what the panel shows |
+| the panel at 40 Hz | 40 turns; the game's clock is right, but a core is busy waiting | 80 turns, every second one shown |
+| sound, films, focus, pointer | work | work (recorded from the speaker's monitor, not heard) |
+| saves | `Save/Ein/` in the game's folder; Steam has no cloud for this game | the same |
+
+**Letters at 7 inches.** At 1280x800 the game's small letters are about 1 mm high (reckoned). Options, Enhancements, Interface size 1.25 draws 1024x640 enlarged with sharp letters: easier to read, two fifths less of the town in view (the zoom makes up for it).
+The default stays 1:1, the owner decides.
+
+## Refresh rates
+gamescope holds back `Present` until the panel's next picture, and Wine says 60 Hz whatever the panel does. The game's clock does not care (1000 ms a second at every rate), but 60 turns on 40 pictures is an uneven 3:2. So `measure` in `loader/display/display.c`
+finds the real rate from pictures that are made and never shown:
+
+| panel | turns | shown |
+|---|---|---|
+| 60 | 60 | 60 |
+| 45 | 90 | 45 |
+| 40 | 80 | 40 |
+| 60 with Steam's limit of 30 | 60 | 30 |
+
+It takes three to four seconds after a change. The OLED model's 90 Hz should be found at the start by the same means: not tried.
+
+## Power (APU, W, on mains; averages of 12 to 25 s; two runs of the same differ by up to 0.3)
+| | 60 Hz | 40 Hz | processor of the game |
+|---|---|---|---|
+| original, menu | 3.4 | | 14 % |
+| original, town | 3.7 | **7.0** | 32 %, at 40 Hz 107 % |
+| loader, town | 3.7 | 3.6 to 3.7 | 29 % |
+| loader, sea map | 3.7 | | 26 % |
+| loader, town at 200 % | 4.3 | | 25 % |
+| loader, town at 50 % | 5.3 | 5.2 | 45 % |
+| loader, town, power limit 3 W | 3.4, 60 pictures | | |
+| loader, town at 50 %, limit 3 W / 4 W | 3.3, **21 pictures** / 4.2, 60 pictures | | |
+
+Near 3.5 W the chip is at its floor, so the menu and an idle town have nothing left to save, and 40 Hz saves only what the panel saves. For the battery: a limit of 4 W, which holds 60 pictures at every zoom. The town at 50 % is the one expensive view; at 40 Hz half of its
+pictures are drawn for nobody (idea: leave out `M_WORLD` for a picture that a newer one follows). Not measured: the whole Deck on battery.
+
+## The mirror on this card
+| | |
+|---|---|
+| found | with Proton 11.0 a few pixels differed at scale 1 (230 in the top bar, 9 and 14 on the sea map); after the third difference the renderer went off until the next start, and the zoom with it |
+| `shader_check.exe` | the same outside the game: 212,000 to 241,000 wrong of 187 million, other ones in each run, only at scale 1, only where a dispatch reads what the one before wrote (`sgl_rect_run`, mixed) |
+| ruled out | the shader's arithmetic (scales 2 to 4 are right, and check scale 1 too); DXVK's `relaxedBarriers`, `forceComputeUavBarriers`. `RADV_DEBUG=syncshaders` leaves 15,000 |
+| helps, each alone: 0 wrong | a `Flush` after a dispatch; copying a word out of the target; **writing the constant buffer before every dispatch** |
+| in the code | the last one, 32 bytes a dispatch (`run` in `mirror_card.cpp`). Whether DXVK or the driver is to blame was not looked into |
+| since | 0 wrong of 187 million, three runs, Proton 11.0 and Experimental; in the game with `renderer = check` 50,217 frames, town and sea map at 40, 45, 60 and 30 Hz, 0 different |
+| time | a town frame 1.0 ms of the card at 1280x1024, scale 1; 3.0 ms at 2048x1152, scale 2 |
+
+## The buttons
+Steam gives this game its layout "Keyboard (WASD) and Mouse", as every old game without a pad, and **sends no gamepad then**: a pad read by XInput alone would never be seen without a visit to Steam's settings. So `mods/gamepad` takes both: the keys of that layout
+(only on a Deck: `SteamDeck=1` in the environment), and any XInput pad (`mod.input.gamepad()`), also on Windows. A layout of our own on Steam's workshop would have to be found and chosen by each player, and would not help Windows.
+
+| Deck | Steam sends | the mod makes of it | Xbox pad |
+|---|---|---|---|
+| right pad, right stick | mouse | pointer | right stick |
+| R2, A | left button, Space | click, held as long as the button | right trigger, A |
+| L2 | right button | right click | left trigger |
+| left stick | W A S D | moves the view (`mods/camera`) | left stick |
+| L1, R1 | wheel | zoom, lists | LB, RB |
+| press left stick | Shift | zoom 100 % | either stick |
+| X | R | trade window (Space) | X |
+| Y | F | sea map (F8) and back to the town, for which the original has no key | Y |
+| B | E | closes a window; nothing without one, because Esc would open the options, and Esc does not close those | B |
+| Menu | Esc | options, saving | Menu |
+| View | Tab | overview (O) | View |
+| D-pad | arrows | up: list of the buttons, down: pause, left and right: speed; in a window the amounts 1, 5, 50, all | D-pad |
+
+- The list opens by itself in the first game with a pad, once. In a field for text all keys are letters again: Steam's keyboard (STEAM + X) reaches the fields, tried with letters that are buttons otherwise.
+- Films end with any button.
+- Tried: on the Deck with a virtual keyboard and mouse that send what Steam sends; the XInput way under wine with a virtual Xbox 360 pad. **Not tried: the real buttons, sticks and pads**, a pad on Windows, a pad with Steam's gamepad layout on the Deck.
+- Not reachable without a keyboard: second and further ships by Tab, ship groups (Ctrl + digit), chat.
+
+## Traps for the next one
+- `deck awake` presses F24 every two minutes: that ends a film. Off while looking at films.
+- An absolute pointer from uinput is ignored by gamescope, and the kernel makes a joystick of it; relative steps of 10 go through one to one. The tool goes to the corner first.
+- `gamescopectl screenshot` shows the game's layer only: no pointer, no Steam keyboard. Those: `ffmpeg -f x11grab -draw_mouse 1` on `:1`, or `-window_id` of Steam's window on `:0`.
+- A Windows program outside Steam: `proton run` with a `STEAM_COMPAT_DATA_PATH` of its own and `SteamAppId=0`; without the latter nothing starts and nothing is said.
+
