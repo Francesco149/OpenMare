@@ -62,6 +62,7 @@ extern DWORD om_thread;                                 /* the game's thread */
 /* ---- pace.c: turns of the main loop per second, [display] fps ---- */
 void om_pace_init(void);
 void om_pace_set_auto(int hz);                          /* the rate for `fps = auto`: that of the monitor the picture is on.  The game's thread, any time */
+int  om_pace_probe(int hz);
 
 double om_turn_ms(void);                                /* length of this turn; exact, where the game's own number is in whole ms */
 extern int om_town_smooth;                              /* the town scrolls by pixels (display/scroll.c): pace.c leaves its steps alone */

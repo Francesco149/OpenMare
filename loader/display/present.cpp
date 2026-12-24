@@ -20,6 +20,8 @@ static volatile LONG g_middle = 2;                      /* the buffer that waits
 static int g_write = 0, g_read = 1;                     /* the game's thread / the thread here */
 static HANDLE g_wake, g_thread; static volatile LONG g_quit, g_black, g_again;
 static HWND g_hwnd;
+static volatile LONG g_made_all, g_shown_all;
+void dp_present_counts(LONG *made, LONG *shown) { *made = g_made_all; *shown = g_shown_all; }
 static om_overlay_fn g_overlay;
 
 /* what stats = on writes into the log */
@@ -44,6 +46,7 @@ void dp_present_picture(const void *bits, int pitch, int w, int h)
     frame *f = &g_frame[g_write]; size_t n = (size_t)w * h * 4;
     LARGE_INTEGER a, b;
     static unsigned serial;
+    g_made_all++;
     if (dp.stats) QueryPerformanceCounter(&a);
     if (dp_mirror_frame(bits, pitch, w, h, ++serial)) goto done;
     if ((dp_zoom.on && !dp_zoom.test) || dp_zoom_hide()) goto done;           /* the CPU has not drawn this one, or it would only flash up */
@@ -303,7 +306,7 @@ static HRESULT draw(int fresh)                           /* fresh: there is a ne
     if (lost_at < 0) { char e[16]; lost_at = GetEnvironmentVariableA("OM_TEST_LOST", e, sizeof e) ? atoi(e) : 0; }
     if (++n == lost_at) return DXGI_ERROR_DEVICE_REMOVED;
     hr = g_swap->Present(dp.vsync ? 1 : 0, g_tearing ? DXGI_PRESENT_ALLOW_TEARING : 0);
-    InterlockedIncrement(&g_shown);
+    InterlockedIncrement(&g_shown); g_shown_all++;
     return hr;
 }
 static HRESULT resize(int w, int h)
