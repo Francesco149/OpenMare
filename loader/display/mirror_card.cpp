@@ -393,6 +393,7 @@ static int call_fine(const m_call &c, const Op &o, const m_call *source)
     if (x0 < 0 || y0 < 0 || x0 >= x1 || y0 >= y1) return 0;
     if (source) {
         if (!g_ground.w || c.src != g_ground.at || c.entry != E_COPY) return 0;
+        for (int i = 0; i < g_areas; i++) if (g_area[i].written && (g_area[i].at == g_ground.bare || g_area[i].at == g_ground.light)) { flush(); break; }     /* draw() knows of the ground itself only */
         n = fine_ground_copy(o.at[0] >> 16, o.at[1] >> 16, x0, y0, x1, y1, scale, on_screen, part, 256);
     } else if (c.entry < E_SMOOTH && !c.mode) n = fine_call(&c, o.fetch == MASKED ? int(KEY) : o.kind == KEY || o.kind == BLEND || o.kind == COPY ? int(o.kind) : 3, scale, on_screen, x0, y0, x1, y1, part, 256);
     for (int i = 0; i < n; i++) {

@@ -29,6 +29,7 @@ static volatile LONG g_trust;                           /* a comparison has been
 static LONG g_epoch;                                    /* of what is being written */
 static int g_on;                                        /* listening */
 static int g_scale = 1;                                 /* the picture on the card is so many times as wide and high */
+static int g_told_ground;                               /* the card knows where the town's ground is; not after a beginning, and that need not have another number */
 static int g_fine;                                      /* .. and the game's pictures are enlarged there (fine.cpp) */
 static struct { uint64_t ticks, bytes; uint32_t frames, calls, packets, waits; uint64_t most; } S;
 static uint32_t g_tick, g_checked; static uint64_t g_frame_ticks, g_waited;      /* g_waited: for the card, or for copies to compare with */
@@ -306,7 +307,7 @@ static void begin(uint32_t bits, int w, int h, int scale)       /* the first fra
     memset(g_bucket, 0, sizeof g_bucket); memset(g_pic, 0, sizeof g_pic);
     for (int i = 1; i <= PICTURES; i++) g_pic[i].chain = i < PICTURES ? i + 1 : 0;
     g_spare = 1; g_ring = STORE_END; g_released = 0; g_tick++; g_on = 1; g_trust = 0;
-    g_scale = scale; g_fine = fine_now(); g_fonts_sent = g_fonts_shown = 0; g_redraw = scale > 1 && g_sharp;      /* redraw: a page that stands still would never name its fonts */
+    g_scale = scale; g_fine = fine_now(); g_told_ground = 0; g_fonts_sent = g_fonts_shown = 0; g_redraw = scale > 1 && g_sharp;      /* redraw: a page that stands still would never name its fonts */
     g_targets = 3;
     for (int i = 0; i < 3; i++) g_target[i] = (target){ .at = i * n, .w = w, .h = h, .pixels = i ? 0 : bits, .stale = !i, .object = i };
     m_begin *b = room(sizeof *b);
@@ -324,7 +325,6 @@ static int find(uint32_t object, uint32_t pixels)
     return -1;
 }
 enum { X = 5, Y = 6, MAP_W = 12485, MAP_H = 12486, TOWN = 12489, LEFT = 12692, TOP = 12693 };       /* town_view_t in ints, as in scroll.c */
-static LONG g_ground_told;                              /* the beginning in which the card has heard of the ground */
 static uint32_t ground(void) { int *v = AT(int *, 0x6e51ac), *b = v ? (int *)v[332] : NULL; return b ? b[13] : 0; }      /* the town's scroll buffer */
 static int undrawn(uint32_t object) { return zoomed()->on && !zoomed()->test && object && (object == U32(SGL(0x5080b38)) || object == ground()); }      /* the CPU leaves it out, see zoom.c */
 static void paint(const target *t, int x, int y, int w, int h, uint32_t colour)
@@ -411,13 +411,13 @@ static int g_view_scale = 1;                            /* of the zoomed view in
 /* The town's ground is enlarged as one picture, before its light falls on it (fine.cpp): the card gets both apart, and where in the map its buffer is.  Before every call that has to do with it */
 static void tell_ground(void)
 {
-    static m_ground last; static uint32_t tick; static LONG epoch;
+    static m_ground last; static uint32_t tick;
     const int *v = AT(int *, 0x6e51ac); const uint32_t object = ground();
     if (!object || (zoomed()->on ? g_view_scale : g_scale) < 2) return;
     const int *b = (const int *)(uintptr_t)v[332];
     m_ground g = { .tag = M_GROUND, .map_x = v[LEFT] - v[X] + b[1] - b[5], .map_y = v[TOP] - v[Y] + b[2] - b[6], .left = v[LEFT] - v[X] + b[1], .top = v[TOP] - v[Y] + b[2],
                    .town = v[TOWN] | v[MAP_W] << 8 | (uint32_t)v[MAP_H] << 20 };
-    if (tick == g_tick && epoch == g_epoch && g.map_x == last.map_x && g.map_y == last.map_y && g.left == last.left && g.top == last.top) return;
+    if (tick == g_tick && g_told_ground && g.map_x == last.map_x && g.map_y == last.map_y && g.left == last.left && g.top == last.top) return;
     const surf f = look(object), k[2] = { { BARE, 0, f.w * 4, f.w, f.h }, { LIGHT, 0, f.w * 4, f.w, f.h } };
     const int i = find(object, f.pixels), was_stale = i < 0 || g_target[i].stale;
     const target *t = aim(object, &f);
@@ -436,10 +436,10 @@ static void tell_ground(void)
             else if (!undrawn(object)) put_rows(M_TARGET, t->at, f.pixels, f.pitch, f.w * 4, f.h, 1);
         }
     }
-    tick = g_tick; epoch = g_epoch;
-    if (!memcmp(&last, &g, sizeof g) && g_ground_told == g_epoch) return;
+    tick = g_tick;
+    if (!memcmp(&last, &g, sizeof g) && g_told_ground) return;
     m_ground *r = room(sizeof *r);
-    if (r) *r = last = g, g_ground_told = g_epoch;
+    if (r) *r = last = g, g_told_ground = 1;
 }
 static uint32_t caller(const uint32_t *sp)              /* the first address on the stack that follows a call of a thunk of the SGL in the game's code */
 {
