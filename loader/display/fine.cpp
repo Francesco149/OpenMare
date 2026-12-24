@@ -678,24 +678,38 @@ static void fine_stats(void)
     om_log("pictures: %u finished in %u sheets, %.2f million pixels in %.0f ms of the card; there are %d, %d wait; %u of %d MB", S.pieces, S.sheets, S.px / 1e6, S.ms, n[DONE], n[WANTED] + n[WORKING], g_cells / 256, g_pages * 16);
     S = {};
 }
-void fine_work(ID3D11UnorderedAccessView *targets, ID3D11ShaderResourceView *store, int whole)
+void fine_work(ID3D11UnorderedAccessView *targets, ID3D11ShaderResourceView *store, int whole, double picture)
 {
-    static LARGE_INTEGER hz, last; static double turn = 16; LARGE_INTEGER t;
+    static LARGE_INTEGER hz, last; static double turn = 16, drawing; LARGE_INTEGER t;
     if (!fine_ready()) return;
     if (!hz.QuadPart) QueryPerformanceFrequency(&hz);
     QueryPerformanceCounter(&t);
     const double ms = double(t.QuadPart - last.QuadPart) * 1e3 / hz.QuadPart;
     last = t;
     if (ms < 100) turn += (ms - turn) * 0.05;
+    drawing += (picture - drawing) * (picture > drawing ? 0.3 : 0.05);
+    const double period = low(int(turn * 1e3), int(om_pace_period() * 1e3)) / 1e3;       /* between two pictures as it should be: a card that falls behind must not get more to do */
     times();
     static int stats = -1; static uint32_t said;
     if (stats < 0) stats = om_get_int("display", "stats", 0);
     if (stats && g_now - said >= 10000) said = g_now, fine_stats();
     judge();
-    if (fine_off || (g_at == g_steps && !(whole && begin_sheet(store, targets)))) return;
+    if (fine_off) return;
+    if (g_at == g_steps) {
+        static uint32_t since; static double ms, px;     /* for the log: how long it had to do without a pause */
+        if (!whole) return;
+        if (!begin_sheet(store, targets)) {
+            if (stats && since && g_px - px > 3e5) om_log("pictures: all there after %u ms: %.2f million pixels, %.0f ms of the card", g_now - since, (g_px - px) / 1e6, g_ms - ms);
+            since = 0;
+            return;
+        }
+        if (!since) since = g_now | 1, ms = g_ms, px = g_px;
+    }
     auto &q = g_time[g_next_time % TIMES];
     if (q.busy) return;                                 /* the card is far behind: nothing more for now */
-    const double budget = g_fixed ? g_fixed : turn * 0.3 < 0.3 ? 0.3 : turn * 0.3 > 6 ? 6 : turn * 0.3;
+    double budget = period * 0.3;
+    if (budget > period * 0.75 - drawing) budget = period * 0.75 - drawing;
+    budget = g_fixed ? g_fixed : budget < 0.2 ? 0.2 : budget > 6 ? 6 : budget;
     const float may = g_rate > 0 ? float(budget * 1e6 / g_rate) : 0;
     ctx->Begin(q.whole); ctx->End(q.from);
     float cost = 0;

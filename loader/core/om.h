@@ -72,6 +72,7 @@ int  om_pad(struct _XINPUT_GAMEPAD *p);                 /* a gamepad's state; -1
 void om_pad_stop(void);                                 /* before the end of the process */
 void om_press(int key, int down), om_wheel(int notches), om_nudge(double dx, double dy);
 
+double om_pace_period(void);                            /* .. and as it should be, in ms */
 double om_turn_ms(void);                                /* length of this turn; exact, where the game's own number is in whole ms */
 extern int om_town_smooth;                              /* the town scrolls by pixels (display/scroll.c): pace.c leaves its steps alone */
 int  om_pace_set(const char *fps);                      /* a new value of the setting; 0 = only the next start can use it, because this one has no hooks (it began with 50) */

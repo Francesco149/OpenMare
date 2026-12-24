@@ -7,6 +7,7 @@
 
 extern "C" void om_log(const char *f, ...) { va_list a; va_start(a, f); vprintf(f, a); va_end(a); printf("\n"); }
 extern "C" int om_get_int(const char *, const char *, int d) { return d; }
+extern "C" double om_pace_period(void) { return 1000.0 / 60; }
 static int with_fine;                                   /* the other shader, which can draw enlarged pictures too: without any the same has to come out */
 /* the letters of a font: here the coverage of the picture itself, repeated, so that the result has to be the same */
 extern "C" void font_want(const m_font *, int) {}

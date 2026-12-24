@@ -94,6 +94,9 @@ float3 world(Op o, uint src, int2 n)              // the zoomed town: at: the co
     float step = asfloat(o.step.x) * its, one = step / scale;                 // one: .. for one of this target
     float2 x = asfloat(o.at) * its + (n + (sub + 0.5) / scale) * step;
     float3 c = 0;
+#ifdef FINE
+    if (o.white > 1 && abs(one - 1) < 0.001) return world_at(o, src, (int2)floor(x));     // a pixel for a pixel
+#endif
     if (one > 1.001) {                            // smaller: every pixel counts with the area it has in this one
         float2 lo = x - one * 0.5, hi = x + one * 0.5; int2 a = (int2)floor(lo); float all = 0;
         for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) {
@@ -183,7 +186,7 @@ float4 fine_picture(Op o, float2 x)
     return c;
 }
 float3 rgb(uint s) { return float3(s >> 16 & 255, s >> 8 & 255, s & 255); }
-uint around(Op o, uint place, int2 q) { const int2 r = int2(o.pitch, o.key); q = (q % r + r) % r; return plain[place + q.y * r.x + q.x]; }        // the ground's buffer goes round
+uint around(Op o, uint place, int2 q) { const int2 r = int2(o.pitch, o.key); q += q < 0 ? r : 0; q -= q >= r ? r : 0; return plain[place + q.y * r.x + q.x]; }        // the ground's buffer goes round
 float3 ground(Op o, int2 q)                       // the town's ground: enlarged as one picture without its light (palette: its place), then the light (mask) on it.  mark 1: a tile that moves
 {
     float w = (o.fine.x >> 8) / 256.0; float3 c = 0, l = 0;
@@ -230,6 +233,9 @@ void draw(uint3 group : SV_GroupID, uint3 l : SV_GroupThreadID)      // group.x:
         uint4 v = 0, c = split(o.colour), e = split(d);
         if (o.kind < FILL) {
             int2 n = p - o.rect.xy;
+#ifdef FINE
+            if (o.fetch == WORLD && !from) continue;                    // the zoomed view, where nobody looks at scale 1
+#endif
             if (o.fetch == WORLD || o.fetch == LAYER) { d = zoomed(o, n, d); continue; }
             if (o.fetch == RIPPLE) { d = ripple(o, n); continue; }
 #ifdef FINE

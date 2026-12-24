@@ -84,6 +84,35 @@ static void run(ID3D11ComputeShader *cs, const numbers &n, ID3D11UnorderedAccess
     ctx->Dispatch(x, y, 1);
     ctx->CSSetUnorderedAccessViews(0, 4, none, NULL);
 }
+/* [display] stats = on: how long the card needs for what, every 10 s in the log */
+enum { T_SMALL, T_LARGE, T_VIEW, T_KINDS };
+static struct { ID3D11Query *whole, *q[T_KINDS + 1]; int used, busy; } g_time[32]; static int g_time_n = -1, g_timing; static double g_took[T_KINDS], g_card_ms; static int g_took_n;      /* g_card_ms: since the last picture; fine.cpp gives the rest of the time to its network */
+static void time_begin(void)
+{
+    static int stats = -1;
+    if (stats < 0) stats = om_get_int("display", "stats", 0);
+    if (!stats && !g_begin.fine) return;
+    static DWORD said;
+    if (!stats) g_took_n = 0;
+    else if (GetTickCount() - said >= 10000) {
+        said = GetTickCount();
+        if (g_took_n) om_log("mirror: the card needs for a picture: %.2f ms at scale 1, %.2f at the screen's, %.2f for the zoomed view", g_took[0] / g_took_n, g_took[1] / g_took_n, g_took[2] / g_took_n);
+        g_took_n = 0; memset(g_took, 0, sizeof g_took);
+    }
+    g_time_n = (g_time_n + 1) % 32; auto &t = g_time[g_time_n];
+    if (t.busy) {
+        D3D11_QUERY_DATA_TIMESTAMP_DISJOINT d; UINT64 v[T_KINDS + 1];
+        if (ctx->GetData(t.whole, &d, sizeof d, D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK) return;
+        for (int i = 0; i <= T_KINDS; i++) if (ctx->GetData(t.q[i], &v[i], 8, D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK) return;
+        t.busy = 0;
+        if (!d.Disjoint) { for (int i = 0; i < T_KINDS; i++) { const double ms = double(v[i + 1] - v[i]) * 1e3 / d.Frequency; g_took[i] += ms; g_card_ms += ms; } }
+    }
+    const D3D11_QUERY_DESC a = { D3D11_QUERY_TIMESTAMP_DISJOINT, 0 }, b = { D3D11_QUERY_TIMESTAMP, 0 };
+    if (!t.whole) { dev->CreateQuery(&a, &t.whole); for (auto &q : t.q) dev->CreateQuery(&b, &q); }
+    ctx->Begin(t.whole); ctx->End(t.q[0]); g_timing = 1;
+}
+static void time_mark(int kind) { if (g_timing) ctx->End(g_time[g_time_n].q[kind + 1]); }
+static void time_end(void) { if (g_timing) ctx->End(g_time[g_time_n].whole), g_time[g_time_n].busy = 1, g_timing = 0; }
 static numbers all(uint32_t scale) { return { g_begin.screen, g_begin.reference, g_begin.w, g_begin.h, scale, scale, 0, 0 }; }
 static uint32_t groups(uint32_t n) { return (n + 15) / 16; }
 
@@ -111,6 +140,7 @@ static ID3D11Query *q_done[2]; static uint32_t g_handed;       /* the last two p
 void card_close(void)
 {
     fine_close(); drop(u_view); drop(v_view); drop(b_view); drop(s_between); drop(cs_draw_fine); g_view = {}; g_ground = {}; g_room_view = 0; g_fine = 0;
+    for (auto &t : g_time) { drop(t.whole); for (auto &q : t.q) drop(q); t.busy = 0; }
     drop(u_picture); drop(v_picture); drop(t_picture); drop(u_targets); drop(u_large); drop(u_result);
     for (auto &v : v_in) drop(v);
     drop(cs_draw); drop(cs_show); drop(cs_check); drop(cs_enlarge); drop(q_ready); for (auto &q : q_done) drop(q);
@@ -201,7 +231,8 @@ void card_after(void)
 {
     if (!g_begin.targets || !g_begin.fine || g_fine <= 0) return;
     flush();
-    fine_work(u_targets, v_in[3], !g_half);
+    fine_work(u_targets, v_in[3], !g_half, g_card_ms);
+    g_card_ms = 0;
 }
 
 /* ---- the lists ---- */
@@ -227,13 +258,19 @@ static void flush(void)
         const int fine = g_begin.fine && g_fine > 0; ID3D11ComputeShader *cs = fine ? cs_draw_fine : cs_draw;
         ID3D11ShaderResourceView *more[2] = { v_view, fine ? fine_pages() : NULL }, *none[2] = {};
         if (fine) ctx->CSSetShaderResources(5, 2, more), ctx->CSSetSamplers(0, 1, &s_between);
-        if (small) run(cs, all(1), u_targets, NULL, NULL, NULL, small, 1);
+        time_begin();
+        numbers one = all(1);
+        if (fine && g_begin.scale > 1) one.from = 0;                       /* the zoomed view is not drawn at scale 1 then: nothing is compared while it is on, and after it everything is drawn anew */
+        if (small) run(cs, one, u_targets, NULL, NULL, NULL, small, 1);
+        time_mark(T_SMALL);
         if (g_begin.scale > 1 && large) run(cs, all(g_begin.scale), u_large, NULL, NULL, u_targets, large, g_begin.scale * g_begin.scale);
+        time_mark(T_LARGE);
         if (tiles > small) {
             numbers n = all(g_view.scale); n.first = small;
             ctx->CSSetShaderResources(5, 1, none);
             run(cs, n, u_view, NULL, NULL, u_targets, tiles - small, g_view.scale * g_view.scale);
         }
+        time_mark(T_VIEW); time_end();
         if (fine) ctx->CSSetShaderResources(5, 2, none);
         card.dispatches++;
     }
@@ -578,7 +615,7 @@ long card_draw(const uint8_t *p, uint32_t bytes)
             if (f->font < FONTS) g_letters[f->font].known = 1, g_letters[f->font].white = f->cell_h < 40, font_want(f, g_begin.scale), letters();
             p += sizeof *f + f->bytes;
         } else if (*p == M_CHECK) { flush(); check(1); if (g_begin.scale > 1 && ((const m_frame *)p)->large && !card.different) check(g_begin.scale); p += sizeof(m_frame); }
-        else if (*p == M_FRAME) { g_half = 0; flush(); if (g_begin.fine) fine_frame(); letters(); show(); if (!card.different) g_told = 0; card.frames++; card.serial = ((const m_frame *)p)->serial; p += sizeof(m_frame); }
+        else if (*p == M_FRAME) { g_half = 0; g_took_n++; flush(); if (g_begin.fine) fine_frame(); letters(); show(); if (!card.different) g_told = 0; card.frames++; card.serial = ((const m_frame *)p)->serial; p += sizeof(m_frame); }
         else return E_UNEXPECTED;
     }
     return g_hr;

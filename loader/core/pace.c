@@ -65,6 +65,7 @@ static void clock_init(void)
  * Returns the program time of this turn. */
 static double g_turn = SLICE;                           /* length of the turn on that grid */
 int om_town_smooth;
+double om_pace_period(void) { return 1000.0 / g_hz; }
 double om_turn_ms(void) { return g_hooked && g_hz != 50 ? g_turn : DELTA; }
 static uint32_t wait_turn(void)
 {
