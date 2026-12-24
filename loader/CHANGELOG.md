@@ -14,6 +14,7 @@ The first version. Unzip it into the folder that has `Patrician3.exe`, start the
 **Playing**
 - A pause that stops the world while you look around and give orders; 14 speeds instead of five; W A S D and the middle mouse button; autosaves in turn
 - O: offices, goods, ships, routes and towns in one window
+- R: the trade route of a ship on one page, with the prices you may know; whole routes proposed in a few clicks
 - Good news collected in one line; news of pirates without a window that stops the game
 - The nine finished statistics pages that no button of the original opens
 
