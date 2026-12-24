@@ -111,13 +111,24 @@ end
 local function tip_of(k, g, info)                               -- what the player may know about it
   local t, name = D.stop(k).town, D.goods[g]
   local s = D.town(t) .. ', ' .. name .. ': '
-  if info.may then s = s .. 'costs ' .. D.price('buy', g, t) .. ', the town pays ' .. D.price('sell', g, t) else s = s .. 'prices unknown, you have neither an office nor a ship there' end
+  if info.may then s = s .. 'costs ' .. D.price('buy', g, t) .. ', the town pays ' .. D.price('sell', g, t) else s = s .. 'prices unknown, no office or ship of yours there' end
   s = s .. (info.makes[g] and '. The town makes it well' or '')
   return s
+end
+local function last_buyer(k, g)                                 -- the next stop that does anything with the good takes it aboard again
+  local n = D.stop(k).next
+  for _ = 1, D.MOST do
+    if n == k then return false end
+    local kind = D.calls(n) and D.kind(D.stop(n).quantity[g], D.stop(n).price_limit[g])
+    if kind then return kind == 'buy' or kind == 'load' end
+    n = D.stop(n).next
+  end
+  return false
 end
 local function cells(r, k, g, info)                             -- amount, limit and price of a good at a stop
   local kind, tip = D.kind(D.stop(k).quantity[g], D.stop(k).price_limit[g]), tip_of(k, g, info)
   local n, l = amount_of(D.stop(k).quantity[g], g), math.abs(D.stop(k).price_limit[g])
+  if kind == 'sell' and l < D.usual(g) and last_buyer(k, g) then tip = 'Less than usual: the last town before the ship takes on more of it gets the rest, or the hold fills up' end
   local mark = chosen and chosen.stop == k and chosen.good == g and chosen.field
   local out = kind == 'sell' or kind == 'unload'
   r[#r + 1] = { text = kind and (out and '-' or '+') .. (n == D.ALL and 'all' or n) or '.', color = kind and COLOR[kind] or GREY, mark = mark == 'amount', tip = tip,
@@ -162,7 +173,7 @@ local function describe(k, g)                                   -- the chosen or
   end
   local place = D.position(k, g)
   if place > 0 and place < 24 then
-    line[#line + 1] = { text = 'first', tip = 'The captain deals with this good first. Now it is number ' .. place + 1 .. '. He always sells and unloads before he buys and loads.', click = function() C.order(ship, k, g, C.want(k, g), select(2, C.want(k, g)), 0) end }
+    line[#line + 1] = { text = 'first', tip = 'Deal with this good before the others. Now it is number ' .. place + 1, click = function() C.order(ship, k, g, C.want(k, g), select(2, C.want(k, g)), 0) end }
   end
   return line
 end
@@ -188,10 +199,10 @@ local function summary()
   line[1] = state == 'on' and (why and { text = 'Waits: ' .. why .. '.', color = 'red', bold = true } or { text = 'The ship sails this route.', color = 'green', bold = true })
     or state == 'repair' and { text = 'Goes on after the repair.', bold = true } or { text = 'The route does not run' .. (why and ': ' .. why or '') .. '.', color = 'red', bold = true }
   local towns = D.towns(ship)
-  if #towns > 1 then line[#line + 1] = { text = 'A round: about ' .. days(D.round(ship, towns)) .. '.', tip = 'Sailing time as the ship is now loaded, and a quarter of a day in each port. Storms, repairs and tired sailors come on top.' } end
+  if #towns > 1 then line[#line + 1] = { text = 'A round: about ' .. days(D.round(ship, towns)) .. '.', tip = 'Sailing as now loaded, and three quarters of a day in each port. Storms and repairs come on top.' } end
   local t = trip()
   if t then line[#line + 1] = { text = 'The last one: ' .. days(t.days) .. ', ' .. dots(t.profit) .. ' gold.', color = t.profit < 0 and 'red', tip = 'Sales less purchases, without wages and repairs' } end
-  line[#line + 1] = { text = prices and 'hide prices' or 'show prices', tip = 'The column with what a barrel or load costs or brings there today. Without it there is room for more stops.', click = function() prices = not prices from = 1 window:show() end }
+  line[#line + 1] = { text = prices and 'hide prices' or 'show prices', tip = 'What a barrel or load costs or brings there today. Without it more stops fit.', click = function() prices = not prices from = 1 window:show() end }
   return line
 end
 
@@ -209,7 +220,7 @@ local function goods_page(win)
   local shown = {}
   for n = from, min(#ring, from + room - 1) do shown[#shown + 1] = n end
   local may, everything = D.may(), config.get('everything')
-  local columns = { { title = 'Goods', sort = false, width = 78 }, { title = 'usual', align = 'right', sort = false, width = 42, gap = 18, tip = 'The usual price of a barrel or load. Below it is cheap, above it dear.' } }
+  local columns = { { title = 'Goods', sort = false, width = 78 }, { title = 'Usual', align = 'right', sort = false, width = 42, gap = 18, tip = 'The usual price of a barrel or load. Below it is cheap, above it dear.' } }
   local infos = {}
   for _, n in ipairs(shown) do
     local k = ring[n]
@@ -289,7 +300,7 @@ local function stops_page(win)
     buttons[2] = { text = 'Remove the last', click = function() C.remove(ship, ring[#ring]) end }
     buttons[3] = { text = 'Proposals ..', click = function() show('proposals') end }
   elseif #ring == 0 then buttons[2] = { text = 'Proposals ..', click = function() show('proposals') end } end
-  return { title = 'Stops of ' .. D.name(ship), { id = 'towns', columns = { { title = 'Town' }, { title = 'Stop', tip = 'Its place in the route' }, { title = 'Distance', align = 'right', tip = 'Sailing time from ' .. D.town(base) },
+  return { title = 'Stops of ' .. D.name(ship), { id = 'towns', columns = { { title = 'Town' }, { title = 'Stop', tip = 'Its place in the route' }, { title = base < D.town_count() and 'From ' .. D.town(base) or 'Distance', align = 'right', tip = 'Sailing time to this town' },
     { title = 'You have', tip = 'Where you have an office or a ship you see the prices' }, { title = 'Makes well', shrink = true, tip = 'Cheap here most of the time' } }, rows = rows, sort = { col = 1 } }, { line = line }, { buttons = buttons } }
 end
 
@@ -327,7 +338,7 @@ local function propose(plan, no)
   show((plan or #D.ring(ship) > 0) and 'goods' or 'proposals')
 end
 local LIST = {
-  { 'Trade between the towns', 'Buys in every town what it makes well, sells there what the other towns make.', function() propose(P.trade(ship, config.get('margin'))) end, function() return #D.towns(ship) > 1 end },
+  { 'Trade between the towns', 'Buys what a town makes well, sells it in the others. The last one gets the rest for less.', function() propose(P.trade(ship, config.get('margin'))) end, function() return #D.towns(ship) > 1 end },
   { 'Collect in one office ..', 'Your other offices give what they make, or have and do not use themselves. It all goes into one.', function() hub_for = P.collect show('hub') end },
   { 'Supply from one office ..', 'The other offices get what their businesses use up, enough for a round.', function() hub_for = P.supply show('hub') end },
   { 'As another ship ..', 'Copies stops, orders and prices.', function() show('copy') end },
