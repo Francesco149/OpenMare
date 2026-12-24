@@ -2,11 +2,13 @@
 """ml.py: build the loader and try it in the real game under wine, on an X display of its own, muted: nothing appears on the desktop.
 
   ml.py build
-  ml.py start [gog|steam] [--screen WxH] [--ini 'display.mode=window; ...'] [--without] [--wm] [--mods 'loader/examples/* ...'] [-- arguments of the game]
+  ml.py start [gog|steam] [--screen WxH] [--ini 'display.mode=window; ...'] [--without | --manifest] [--wm] [--mods 'loader/examples/* ...'] [-- arguments of the game]
   ml.py do 'wait 5; shot a; click 400 300; key Return'      (tools/product/live.py; pictures land in WORK/live/shots)
                       its own words: `grab NAME` a picture with the pointer in it, `x ...` any xdotool command, `g W H X Y` a click on the game's pixel X,Y while it draws W x H, `other` opens a second program (notepad), `win` lists the windows
   ml.py lua 'return mod.sym.get("g_frame_count")'       (runs in the game; needs a start with --ini 'dev.server=on'; - = from stdin)
   ml.py log | stop
+
+--manifest: the way in that Proton takes, Patrician3.exe.manifest, instead of WINEDLLOVERRIDES.
 
 WORK = $OM_LOADER_WORK or /mnt/ephemeral/openmare/loader-work; two people at once: each a WORK and an $OM_DISPLAY (default 88) of his own.  WORK/gog and WORK/steam are copies of the player's folder, made on first use.  The steam
 one runs the exe with Steam's wrapper taken off (/mnt/ephemeral/openmare/editions/steam: wine here has no Steam); its code is Steam's."""
@@ -72,6 +74,14 @@ def start(a):
     else:
         shutil.copy(DLL, dst)
     ini = os.path.join(d, "openmare", "settings.ini")
+    way = os.path.join(d, "Patrician3.exe.manifest"), os.path.join(d, "openmare", "openmare.dll")          # as under Proton: core/winmm.c
+    for f in filter(os.path.exists, way):
+        os.remove(f)
+    if a.manifest:
+        os.makedirs(os.path.dirname(way[1]), exist_ok=True)
+        shutil.copy(os.path.join(ROOT, "loader", "core", "Patrician3.exe.manifest"), way[0])
+        shutil.move(dst, way[1])
+        os.environ["LIVE_OVERRIDES"] = ""
     if a.ini is not None:
         os.makedirs(os.path.dirname(ini), exist_ok=True)
         sec = {}
@@ -152,7 +162,7 @@ if __name__ == "__main__":
     sp.add_parser("build").set_defaults(fn=build)
     p = sp.add_parser("start"); p.set_defaults(fn=start)
     p.add_argument("edition", nargs="?", default="gog", choices=["gog", "steam"]); p.add_argument("--screen", default="1280x1024")
-    p.add_argument("--ini"); p.add_argument("--without", action="store_true"); p.add_argument("--wm", action="store_true"); p.add_argument("--mods"); p.add_argument("args", nargs="*")
+    p.add_argument("--ini"); p.add_argument("--without", action="store_true"); p.add_argument("--manifest", action="store_true"); p.add_argument("--wm", action="store_true"); p.add_argument("--mods"); p.add_argument("args", nargs="*")
     p = sp.add_parser("do"); p.set_defaults(fn=do); p.add_argument("what")
     p = sp.add_parser("lua"); p.set_defaults(fn=lua); p.add_argument("code")
     sp.add_parser("log").set_defaults(fn=log)
