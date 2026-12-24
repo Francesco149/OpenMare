@@ -4,7 +4,8 @@
  * one dispatch draws them all.  Every buffer has a fixed size; a full one only means a dispatch more.  tests/shader_check.cpp uses this file too.
  *
  * Scale N: the lists are drawn twice, into the targets of scale 1 (small, and what the CPU's picture is compared with) and into others N times as wide and high,
- * where a tile is N x N groups of the shader.  Nothing here or in the packets knows more of N than that.  Rows that the CPU sends are enlarged by the card. */
+ * where a tile is N x N groups of the shader.  Nothing here or in the packets knows more of N than that.  Rows that the CPU sends are enlarged by the card.
+ * With enlarged pictures (fine.cpp) the zoomed view has a third set of targets, at a scale of its own (g_view), and the ground of the town is kept without its light as well. */
 #include "om.h"
 #include "mirror.h"
 #include <d3d11.h>
@@ -12,10 +13,10 @@
 #include <initializer_list>
 #include "shaders.h"
 
-struct Op { uint32_t kind, fetch, src, pitch; int32_t rect[4], at[2], step[2]; uint32_t colour, key, palette, mask; int32_t last[2]; uint32_t glyphs, white; };
+struct Op { uint32_t kind, fetch, src, pitch; int32_t rect[4], at[2], step[2]; uint32_t colour, key, palette, mask; int32_t last[2]; uint32_t glyphs, white; int32_t bounds[4]; uint32_t fine[4]; };
 struct Tile { uint32_t target, pitch; int32_t x, y, w, h; uint32_t first, count; };
 enum { KEY, BLEND, COPY, ADD, ADD_COLOUR, MUL, MUL_COLOUR, MUL2, TINT, FILL, FILL_ADD, FILL_MUL };                     /* as in mirror.hlsl */
-enum { PIXELS, INDEXED, MASKED, TARGET, SMOOTH, SMOOTH_TARGET, SWAPPED, WORLD, RIPPLE, LAYER };
+enum { PIXELS, INDEXED, MASKED, TARGET, SMOOTH, SMOOTH_TARGET, SWAPPED, WORLD, RIPPLE, LAYER, GROUND };
 enum { LINE = 1, STEEP = 2, UP = 4, DIAGONAL = 8 };
 
 enum { MAX_OPS = 8192, MAX_TILES = 65536, MAX_LINKS = 1 << 18, MAX_AREAS = 32 };       /* MAX_TILES: also what one dispatch can have (65,535) and two of the largest screens */
@@ -28,10 +29,14 @@ static m_begin g_begin;
 card_state card;
 
 static ID3D11Device *dev; static ID3D11DeviceContext *ctx;
-static ID3D11Buffer *b_ops, *b_tiles, *b_lists, *b_store, *b_letters, *b_targets, *b_large, *b_result, *b_back, *b_const;
-static ID3D11ShaderResourceView *v_in[5], *v_picture; static ID3D11UnorderedAccessView *u_targets, *u_large, *u_result, *u_picture;      /* large: the targets of scale N */
-static ID3D11ComputeShader *cs_draw, *cs_show, *cs_check, *cs_enlarge; static ID3D11Texture2D *t_picture; static ID3D11Query *q_ready;
-static uint32_t g_room, g_room_large, g_room_scale;                   /* what b_targets and b_large have */
+static ID3D11Buffer *b_ops, *b_tiles, *b_lists, *b_store, *b_letters, *b_targets, *b_large, *b_result, *b_back, *b_const, *b_view;
+static ID3D11ShaderResourceView *v_in[5], *v_picture, *v_view; static ID3D11UnorderedAccessView *u_targets, *u_large, *u_view, *u_result, *u_picture;      /* large: the targets of scale N */
+static ID3D11SamplerState *s_between; static ID3D11ComputeShader *cs_draw, *cs_draw_fine, *cs_show, *cs_check, *cs_enlarge; static ID3D11Texture2D *t_picture; static ID3D11Query *q_ready;
+static uint32_t g_room, g_room_large, g_room_scale, g_room_view;      /* what b_targets, b_large and b_view have */
+static m_view g_view; static m_ground g_ground;         /* scale 1 = the zoomed view is drawn as everything else; w 0 = nothing is known of the ground */
+enum : uint32_t { NOWHERE = ~0u, VIEW_SCRATCH = 0xfffffff0u };
+static int in_view(uint32_t at) { return g_view.scale > 1 && (at == g_view.world || at == g_view.white || at == VIEW_SCRATCH); }
+static uint32_t view_place(uint32_t at) { return at == g_view.world ? 0 : uint32_t(g_view.w) * g_view.h * (at == g_view.white ? 1 : 2); }      /* in b_view, as in the others in pixels of scale 1 */
 static HRESULT g_hr;                                    /* the first failure since the packet began */
 
 template <class T> static void drop(T *&p) { if (p) { p->Release(); p = NULL; } }
@@ -52,12 +57,12 @@ static void put(ID3D11Buffer *b, uint32_t at, const void *p, uint32_t n)
     ctx->UpdateSubresource(b, 0, &x, p, 0, 0);
     card.bytes += n;
 }
-static void targets(uint32_t pixels, ID3D11Buffer *&b, ID3D11UnorderedAccessView *&v)     /* room for so many */
+static void targets(uint32_t pixels, ID3D11Buffer *&b, ID3D11UnorderedAccessView *&v, UINT more = 0)     /* room for so many */
 {
     D3D11_UNORDERED_ACCESS_VIEW_DESC u = {}; u.ViewDimension = D3D11_UAV_DIMENSION_BUFFER; u.Buffer.NumElements = pixels;
     drop(v); drop(b);
     if (!pixels) return;
-    b = buffer(pixels * 4, D3D11_BIND_UNORDERED_ACCESS, D3D11_RESOURCE_MISC_BUFFER_STRUCTURED, 4);
+    b = buffer(pixels * 4, D3D11_BIND_UNORDERED_ACCESS | more, D3D11_RESOURCE_MISC_BUFFER_STRUCTURED, 4);
     if (b) { HRESULT hr = dev->CreateUnorderedAccessView(b, &u, &v); if (FAILED(hr)) g_hr = hr; }
 }
 static ID3D11Buffer *bytes_to_read(uint32_t bytes, ID3D11ShaderResourceView *&v)
@@ -68,7 +73,7 @@ static ID3D11Buffer *bytes_to_read(uint32_t bytes, ID3D11ShaderResourceView *&v)
     if (b) { HRESULT hr = dev->CreateShaderResourceView(b, &s, &v); if (FAILED(hr)) g_hr = hr; }
     return b;
 }
-struct numbers { uint32_t screen, reference, w, h, scale, from, at, unused; };           /* cbuffer C */
+struct numbers { uint32_t screen, reference, w, h, scale, from, at, first; };            /* cbuffer C */
 /* The numbers are written before every dispatch, changed or not.  With DXVK 2.7.1 (Proton 11.0) a dispatch did not wait for the one that wrote the pixels it reads, if nothing else
  * happened between them: shader_check on a Steam Deck had 230,000 wrong pixels of 187 million, other ones in each run, and none with this (docs/findings/steam-deck.md) */
 static void run(ID3D11ComputeShader *cs, const numbers &n, ID3D11UnorderedAccessView *u0, ID3D11UnorderedAccessView *u1, ID3D11UnorderedAccessView *u2, ID3D11UnorderedAccessView *u3, uint32_t x, uint32_t y)
@@ -79,6 +84,35 @@ static void run(ID3D11ComputeShader *cs, const numbers &n, ID3D11UnorderedAccess
     ctx->Dispatch(x, y, 1);
     ctx->CSSetUnorderedAccessViews(0, 4, none, NULL);
 }
+/* [display] stats = on: how long the card needs for what, every 10 s in the log */
+enum { T_SMALL, T_LARGE, T_VIEW, T_KINDS };
+static struct { ID3D11Query *whole, *q[T_KINDS + 1]; int used, busy; } g_time[32]; static int g_time_n = -1, g_timing; static double g_took[T_KINDS], g_card_ms; static int g_took_n;      /* g_card_ms: since the last picture; fine.cpp gives the rest of the time to its network */
+static void time_begin(void)
+{
+    static int stats = -1;
+    if (stats < 0) stats = om_get_int("display", "stats", 0);
+    if (!stats && !g_begin.fine) return;
+    static DWORD said;
+    if (!stats) g_took_n = 0;
+    else if (GetTickCount() - said >= 10000) {
+        said = GetTickCount();
+        if (g_took_n) om_log("mirror: the card needs for a picture: %.2f ms at scale 1, %.2f at the screen's, %.2f for the zoomed view", g_took[0] / g_took_n, g_took[1] / g_took_n, g_took[2] / g_took_n);
+        g_took_n = 0; memset(g_took, 0, sizeof g_took);
+    }
+    g_time_n = (g_time_n + 1) % 32; auto &t = g_time[g_time_n];
+    if (t.busy) {
+        D3D11_QUERY_DATA_TIMESTAMP_DISJOINT d; UINT64 v[T_KINDS + 1];
+        if (ctx->GetData(t.whole, &d, sizeof d, D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK) return;
+        for (int i = 0; i <= T_KINDS; i++) if (ctx->GetData(t.q[i], &v[i], 8, D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK) return;
+        t.busy = 0;
+        if (!d.Disjoint) { for (int i = 0; i < T_KINDS; i++) { const double ms = double(v[i + 1] - v[i]) * 1e3 / d.Frequency; g_took[i] += ms; g_card_ms += ms; } }
+    }
+    const D3D11_QUERY_DESC a = { D3D11_QUERY_TIMESTAMP_DISJOINT, 0 }, b = { D3D11_QUERY_TIMESTAMP, 0 };
+    if (!t.whole) { dev->CreateQuery(&a, &t.whole); for (auto &q : t.q) dev->CreateQuery(&b, &q); }
+    ctx->Begin(t.whole); ctx->End(t.q[0]); g_timing = 1;
+}
+static void time_mark(int kind) { if (g_timing) ctx->End(g_time[g_time_n].q[kind + 1]); }
+static void time_end(void) { if (g_timing) ctx->End(g_time[g_time_n].whole), g_time[g_time_n].busy = 1, g_timing = 0; }
 static numbers all(uint32_t scale) { return { g_begin.screen, g_begin.reference, g_begin.w, g_begin.h, scale, scale, 0, 0 }; }
 static uint32_t groups(uint32_t n) { return (n + 15) / 16; }
 
@@ -101,9 +135,12 @@ static void letters(void)
     }
 }
 
+static int g_fine;                                      /* the shaders and sheets of fine.cpp: 0 not yet, 1 there, -1 no */
 static ID3D11Query *q_done[2]; static uint32_t g_handed;       /* the last two packets */
 void card_close(void)
 {
+    fine_close(); drop(u_view); drop(v_view); drop(b_view); drop(s_between); drop(cs_draw_fine); g_view = {}; g_ground = {}; g_room_view = 0; g_fine = 0;
+    for (auto &t : g_time) { drop(t.whole); for (auto &q : t.q) drop(q); t.busy = 0; }
     drop(u_picture); drop(v_picture); drop(t_picture); drop(u_targets); drop(u_large); drop(u_result);
     for (auto &v : v_in) drop(v);
     drop(cs_draw); drop(cs_show); drop(cs_check); drop(cs_enlarge); drop(q_ready); for (auto &q : q_done) drop(q);
@@ -132,24 +169,40 @@ const char *card_open(ID3D11Device *d, ID3D11DeviceContext *c)
     ask();
     return NULL;
 }
-static int make_room(uint32_t pixels, uint32_t large, uint32_t scale)   /* 0 = the card has not enough for this scale */
+static void open_fine(void)                             /* when it is wanted for the first time: some 60 MB for the sheets, 128 or 256 for the pictures */
 {
+    if (g_fine) return;
+    D3D11_SAMPLER_DESC s = {}; s.Filter = D3D11_FILTER_MIN_MAG_LINEAR_MIP_POINT; s.AddressU = s.AddressV = s.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP; s.ComparisonFunc = D3D11_COMPARISON_NEVER; s.MaxLOD = D3D11_FLOAT32_MAX;
+    const char *no = FAILED(dev->CreateComputeShader(draw_fine_code, sizeof draw_fine_code, NULL, &cs_draw_fine)) || FAILED(dev->CreateSamplerState(&s, &s_between)) ? "the shader is not taken" : fine_open(dev, ctx);
+    g_fine = no ? -1 : 1;
+    if (!no) ctx->CSSetShader(cs_draw_fine, NULL, 0), ctx->Dispatch(1, 1, 1);
+    if (no) om_log("pictures: %s: they stay as they are", no), fine_close(), fine_off = 1;
+}
+static int make_room(uint32_t pixels, uint32_t large, uint32_t scale, uint32_t view)     /* 0 = the card has not enough for this scale */
+{
+    if (view != g_room_view) {
+        drop(v_view); targets(view, b_view, u_view, D3D11_BIND_SHADER_RESOURCE);
+        if (view && (FAILED(g_hr) || FAILED(dev->CreateShaderResourceView(b_view, NULL, &v_view)))) { drop(u_view); drop(b_view); g_begin = {}; card.no_view = 1; g_hr = S_OK; g_room_view = 0; return 0; }
+        g_room_view = view;
+    }
     if (!b_store) b_store = bytes_to_read(M_STORE_BYTES, v_in[3]);
     if (pixels == g_room && large == g_room_large && scale == g_room_scale) return 1;
     g_room = 0;
     targets(pixels, b_targets, u_targets);
     if (SUCCEEDED(g_hr)) targets(scale > 1 ? large * scale * scale : 0, b_large, u_large);
     drop(b_letters); drop(v_in[4]);
+    if (FAILED(g_hr) && pixels > large && g_fine > 0 && !card.no_view) { drop(u_large); drop(b_large); drop(u_targets); drop(b_targets); g_begin = {}; card.no_view = 1; g_hr = S_OK; return 0; }
     if (FAILED(g_hr) && pixels > large && !card.no_world) { drop(u_large); drop(b_large); drop(u_targets); drop(b_targets); g_begin = {}; card.no_world = 1; g_hr = S_OK; return 0; }
     if (g_hr == E_OUTOFMEMORY && scale > 1) { drop(u_large); drop(b_large); g_begin = {}; card.limit = scale - 1; g_hr = S_OK; return 0; }
     if (SUCCEEDED(g_hr)) g_room = pixels, g_room_large = large, g_room_scale = scale;
     return 1;
 }
-void card_prepare(uint32_t pixels, uint32_t large, uint32_t scale)
+void card_prepare(uint32_t pixels, uint32_t large, uint32_t scale, uint32_t view, int fine)
 {
     static const UINT zero[4] = {};
     g_hr = S_OK;
-    if (make_room(pixels, large, scale) && SUCCEEDED(g_hr)) for (auto u : { u_targets, u_large }) if (u) ctx->ClearUnorderedAccessViewUint(u, zero);      /* only now Windows looks for the memory */
+    if (fine) open_fine();
+    if (make_room(pixels, large, scale, view) && SUCCEEDED(g_hr)) for (auto u : { u_targets, u_large, u_view }) if (u) ctx->ClearUnorderedAccessViewUint(u, zero);      /* only now Windows looks for the memory */
     ask();
 }
 int card_ready(void)
@@ -172,28 +225,53 @@ int card_free(void)                                     /* 0 = it still has two 
     return !d || ctx->GetData(d, NULL, 0, 0) != S_FALSE;
 }
 ID3D11ShaderResourceView *card_picture(void) { return v_picture; }
+static void flush(void);
+static int g_half;                                      /* a frame has begun and is not finished: it came in several packets */
+void card_after(void)
+{
+    if (!g_begin.targets || !g_begin.fine || g_fine <= 0) return;
+    flush();
+    fine_work(u_targets, v_in[3], !g_half, g_card_ms, g_view.scale);
+    g_card_ms = 0;
+}
 
 /* ---- the lists ---- */
 static void flush(void)
 {
-    uint32_t tiles = 0, lists = 0, large = 0;           /* large: tiles that exist at scale N too; they come first */
-    if (g_ops) for (int j = 0; j < 2 * g_areas; j++) {
-        const area &a = g_area[j % g_areas];
-        if ((a.at >= g_begin.large) != (j >= g_areas)) continue;
+    uint32_t tiles = 0, lists = 0, large = 0, small = 0;         /* large: tiles that exist at scale N too; they come first.  small: those and what exists at scale 1 only; behind it the zoomed view at its own scale */
+    if (g_ops) for (int j = 0; j < 3 * g_areas; j++) {
+        const area &a = g_area[j % g_areas]; const int view = in_view(a.at);
+        if ((view ? 2 : a.at >= g_begin.large) != j / g_areas) continue;
         const uint32_t across = (a.w + 15) / 16, n = across * ((a.h + 15) / 16);
         for (uint32_t i = 0; i < n; i++) {
             const slot &s = g->tile_slot[a.first + i];
             if (!s.count) continue;
-            g->tile[tiles++] = { a.at, a.w, int(i % across * 16), int(i / across * 16), int(a.w), int(a.h), lists, s.count };
+            g->tile[tiles++] = { view ? view_place(a.at) : a.at, a.w, int(i % across * 16), int(i / across * 16), int(a.w), int(a.h), lists, s.count };
             for (uint32_t j = s.head; j; j = g->node[j].next) g->list[lists++] = g->node[j].op;
         }
         if (a.at < g_begin.large) large = tiles;
+        if (!view) small = tiles;
     }
     if (tiles) {
         put(b_ops, 0, g->op, g_ops * sizeof(Op)); put(b_tiles, 0, g->tile, tiles * sizeof(Tile)); put(b_lists, 0, g->list, lists * 4);
         ctx->CSSetShaderResources(0, 5, v_in);
-        run(cs_draw, all(1), u_targets, NULL, NULL, NULL, tiles, 1);
-        if (g_begin.scale > 1 && large) run(cs_draw, all(g_begin.scale), u_large, NULL, NULL, u_targets, large, g_begin.scale * g_begin.scale);
+        const int fine = g_begin.fine && g_fine > 0; ID3D11ComputeShader *cs = fine ? cs_draw_fine : cs_draw;
+        ID3D11ShaderResourceView *more[2] = { v_view, fine ? fine_pages() : NULL }, *none[2] = {};
+        if (fine) ctx->CSSetShaderResources(5, 2, more), ctx->CSSetSamplers(0, 1, &s_between);
+        time_begin();
+        numbers one = all(1);
+        if (fine && g_begin.scale > 1) one.from = 0;                       /* the zoomed view is not drawn at scale 1 then: nothing is compared while it is on, and after it everything is drawn anew */
+        if (small) run(cs, one, u_targets, NULL, NULL, NULL, small, 1);
+        time_mark(T_SMALL);
+        if (g_begin.scale > 1 && large) run(cs, all(g_begin.scale), u_large, NULL, NULL, u_targets, large, g_begin.scale * g_begin.scale);
+        time_mark(T_LARGE);
+        if (tiles > small) {
+            numbers n = all(g_view.scale); n.first = small;
+            ctx->CSSetShaderResources(5, 1, none);
+            run(cs, n, u_view, NULL, NULL, u_targets, tiles - small, g_view.scale * g_view.scale);
+        }
+        time_mark(T_VIEW); time_end();
+        if (fine) ctx->CSSetShaderResources(5, 2, none);
         card.dispatches++;
     }
     g_ops = g_links = g_slots = 0; g_areas = 0; g_flushes++;
@@ -227,6 +305,8 @@ static int cut(Op *o, const m_call &c)                  /* to the target; 0 = no
     return o->rect[0] >= 0 && o->rect[1] >= 0 && o->rect[0] < o->rect[2] && o->rect[1] < o->rect[3];
 }
 /* source: the target it reads, or NULL */
+static uint32_t g_mark;                                 /* not 0: what is drawn goes into the bare ground, this into its highest byte */
+static int scale_at(uint32_t at) { return in_view(at) ? g_view.scale : at < g_begin.large ? g_begin.scale : 1; }
 static void draw(const m_call &c, Op &o, const m_call *source)
 {
     if (!cut(&o, c)) return;
@@ -247,6 +327,7 @@ static void draw(const m_call &c, Op &o, const m_call *source)
     const int whole = (o.kind == COPY && o.fetch != SMOOTH && o.fetch != SMOOTH_TARGET && o.fetch != LAYER) || (o.kind == FILL && !(o.fetch & LINE) && o.colour >> 24 == 255);
     for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++)
         enter(to, x, y, whole && x * 16 >= o.rect[0] && y * 16 >= o.rect[1] && x * 16 + 16 <= o.rect[2] && y * 16 + 16 <= o.rect[3]);
+    if (g_mark) o.fine[3] = g_mark;
     g->op[g_ops++] = o;
 }
 
@@ -298,11 +379,11 @@ static void copy(uint32_t src, int src_w, const m_call &to, int sx, int sy, int 
 {
     m_call c = to; Op o = {};
     c.src = src; c.src_w = src_w;
-    o.kind = COPY; o.fetch = TARGET; o.src = src; o.pitch = src_w; o.step[0] = o.step[1] = 65536; o.at[0] = sx << 16; o.at[1] = sy << 16;
+    o.kind = COPY; o.fetch = TARGET; o.src = in_view(src) ? view_place(src) : src; o.pitch = src_w; o.step[0] = o.step[1] = 65536; o.at[0] = sx << 16; o.at[1] = sy << 16;
     o.rect[0] = dx; o.rect[1] = dy; o.rect[2] = dx + w; o.rect[3] = dy + h;
     draw(c, o, &c);
 }
-static m_call scratch(void) { m_call c = {}; c.dst = g_begin.scratch; c.dst_w = g_begin.w; c.dst_h = g_begin.h; return c; }
+static m_call scratch(int view = 0) { m_call c = {}; c.dst = view ? uint32_t(VIEW_SCRATCH) : g_begin.scratch; c.dst_w = g_begin.w; c.dst_h = g_begin.h; return c; }
 
 static void fill(const m_call &c, Op &o)
 {
@@ -320,7 +401,7 @@ static void fill(const m_call &c, Op &o)
         if (w <= 0) return;
     }
     o.rect[0] = x0; o.rect[1] = y0; o.rect[2] = x0 + w; o.rect[3] = y0 + h;
-    if (o.kind == FILL_MUL && w > 4) {                  /* quirk 119: some pixels change places, so it is drawn from a copy */
+    if (o.kind == FILL_MUL && w > 4 && !in_view(c.dst)) {                  /* quirk 119: some pixels change places, so it is drawn from a copy */
         m_call s = scratch();
         if (w > s.dst_w || h > s.dst_h || !cut(&o, c)) { card.skipped++; return; }
         copy(c.dst, c.dst_w, s, x0, y0, 0, 0, w, h);
@@ -342,8 +423,37 @@ void card_tell(void (*log)(const char *, ...))
         if (l.x < b[2] + 1 && l.y < b[3] + 1 && l.x + l.w > b[0] && l.y + l.h > b[1]) n++, log("mirror:   entry %d into %x from %x: %d,%d %d x %d", l.entry, l.dst, l.caller, l.x, l.y, l.w, l.h);
     }
 }
+/* the same call with the game's pictures enlarged, or the ground; 0 = as ever */
+static int call_fine(const m_call &c, const Op &o, const m_call *source)
+{
+    static fine_op part[256]; const int scale = scale_at(c.dst), on_screen = !in_view(c.dst) && c.dst_w == g_begin.w && c.dst_h == g_begin.h && c.dst != g_begin.scratch;
+    if (!g_begin.fine || g_fine <= 0 || scale < 2) return 0;
+    const int x0 = o.rect[0], y0 = o.rect[1], x1 = low(o.rect[2], c.dst_w), y1 = low(o.rect[3], c.dst_h); int n = 0;
+    if (x0 < 0 || y0 < 0 || x0 >= x1 || y0 >= y1) return 0;
+    if (source) {
+        if (!g_ground.w || c.src != g_ground.at || c.entry != E_COPY) return 0;
+        for (int i = 0; i < g_areas; i++) if (g_area[i].written && (g_area[i].at == g_ground.bare || g_area[i].at == g_ground.light)) { flush(); break; }     /* draw() knows of the ground itself only */
+        n = fine_ground_copy(o.at[0] >> 16, o.at[1] >> 16, x0, y0, x1, y1, scale, on_screen, part, 256);
+    } else if (c.entry < E_SMOOTH && !c.mode) n = fine_call(&c, o.fetch == MASKED ? int(KEY) : o.kind == KEY || o.kind == BLEND || o.kind == COPY ? int(o.kind) : 3, scale, on_screen, x0, y0, x1, y1, part, 256);
+    for (int i = 0; i < n; i++) {
+        const fine_op &f = part[i]; Op p = o;
+        p.rect[0] = f.x0; p.rect[1] = f.y0; p.rect[2] = f.x1; p.rect[3] = f.y1; p.at[0] += (f.x0 - x0) * p.step[0]; p.at[1] += (f.y0 - y0) * p.step[1];
+        memcpy(p.bounds, f.bounds, sizeof p.bounds); memcpy(p.fine, f.fine, sizeof p.fine);
+        if (source) p.fetch = GROUND, p.palette = g_ground.bare, p.mask = g_ground.light, p.key = g_ground.h;
+        draw(c, p, source);
+    }
+    return n;
+}
 static void call(const m_call &c)
 {
+    if (g_ground.w && c.dst == g_ground.at && !g_mark) {         /* the ground once more: without its light, and the light */
+        const m_ground g = g_ground; m_call t = c;
+        g_ground.w = 0; call(c); g_ground = g;
+        if (c.entry == E_SMOOTH_MUL2) t.entry = E_SMOOTH, t.dst = g.light; else t.dst = g.bare, g_mark = fine_tile(&c) + 1;
+        call(t);
+        g_mark = 0;
+        return;
+    }
     if (c.dst != g_begin.screen) g_last[g_told++ & 4095] = { c.entry, c.dst, c.caller, c.entry == E_LINE ? low(c.sx, c.sw) : c.dx, c.entry == E_LINE ? low(c.sy, c.sh) : c.dy,
         c.entry == E_LINE ? abs(c.sw - c.sx) + 1 : c.w, c.entry == E_LINE ? abs(c.sh - c.sy) + 1 : c.h };
     static const uint8_t kinds[21] = { KEY, BLEND, BLEND, BLEND, KEY, BLEND, BLEND, BLEND, ADD_COLOUR, ADD, ADD_COLOUR, ADD, COPY, COPY, MUL_COLOUR, MUL, MUL2, MUL_COLOUR, MUL, BLEND, BLEND };
@@ -372,6 +482,7 @@ static void call(const m_call &c)
     if (c.from == FROM_TARGET && c.src == c.dst) {      /* into itself (the town scrolls): by way of the scratch target */
         const int w = stretch ? c.sw : c.w, h = stretch ? c.sh : c.h;
         const m_call t = scratch();
+        if (in_view(c.dst)) { card.skipped++; return; }
         int fx = high(sx, 0), fy = high(sy, 0), tx = low(sx + w + 1, c.src_w), ty = low(sy + h + 1, c.dst_h);
         if (tx - fx > t.dst_w || ty - fy > t.dst_h || t.dst == c.dst) { card.skipped++; return; }
         copy(c.src, c.src_w, t, fx, fy, 0, 0, tx - fx, ty - fy);
@@ -384,11 +495,11 @@ static void call(const m_call &c)
     o.src = src; o.pitch = src_w; o.palette = c.palette; o.mask = c.mask;
     if (c.from == FROM_TARGET) {
         o.fetch = smooth ? SMOOTH_TARGET : TARGET;
-        draw(c, o, &s);
+        if (!call_fine(c, o, &s)) draw(c, o, &s);
     } else {
         if (!stretch && c.mode && c.mode <= FONTS && g_letters[c.mode - 1].there) o.glyphs = g_letters[c.mode - 1].at + 1, o.white = g_letters[c.mode - 1].white;
         o.fetch = smooth ? SMOOTH : c.entry == E_PAL_MASK || c.entry == E_PAL_MASK_578 ? MASKED : c.palette ? INDEXED : PIXELS;
-        draw(c, o, NULL);
+        if (!call_fine(c, o, NULL)) draw(c, o, NULL);
     }
 }
 
@@ -401,6 +512,7 @@ static void world(const m_world &w)
     o.rect[0] = w.x; o.rect[1] = w.y; o.rect[2] = w.x + w.w; o.rect[3] = w.y + w.h;
     o.at[0] = int(bits(w.cx)); o.at[1] = int(bits(w.cy)); o.step[0] = o.step[1] = int(bits(w.step));
     o.colour = w.x0; o.key = w.y0; o.last[0] = w.x1 - 1; o.last[1] = w.y1 - 1;
+    if (in_view(w.src)) o.white = g_view.scale, o.src = view_place(w.src), o.palette = w.over ? view_place(w.over) : 0;
     draw(c, o, &c);
 }
 
@@ -408,11 +520,12 @@ static void world(const m_world &w)
 static void ripples(const m_ripples &r)
 {
     const int16_t *b = (const int16_t *)(&r + 1); const int across = g_begin.w / 8, count = low(r.count, across * (g_begin.h / 8));      /* the game has 4,000 at most, 800 x 600 room for 7,500 */
-    m_call s = scratch(), c = {};
+    const int view = in_view(r.dst);
+    m_call s = scratch(view), c = {};
     s.src = c.dst = r.dst; s.src_w = c.dst_w = r.dst_w; c.dst_h = r.dst_h;
     for (int i = 0; i < count; i++) {
         Op o = {}; const int x = i % across * 8, y = i / across * 8;
-        o.kind = COPY; o.fetch = RIPPLE; o.src = r.dst; o.pitch = r.dst_w; o.mask = r.heights + 81 * i; o.at[0] = b[2 * i]; o.at[1] = b[2 * i + 1];
+        o.kind = COPY; o.fetch = RIPPLE; o.src = view ? view_place(r.dst) : r.dst; o.white = view ? g_view.scale : 0; o.pitch = r.dst_w; o.mask = r.heights + 81 * i; o.at[0] = b[2 * i]; o.at[1] = b[2 * i + 1];
         o.rect[0] = x; o.rect[1] = y; o.rect[2] = x + 8; o.rect[3] = y + 8;
         o.colour = r.x0; o.key = r.y0; o.last[0] = r.x1 - 1; o.last[1] = r.y1 - 1;
         draw(s, o, &s);
@@ -470,15 +583,17 @@ long card_draw(const uint8_t *p, uint32_t bytes)
         if (*p == M_BEGIN) {
             const m_begin b = *(const m_begin *)p;
             g_ops = g_links = g_slots = 0; g_areas = 0;
-            if (!make_room(b.targets, b.large, b.scale)) return S_OK;                             /* the rest of the packet is for nobody */
+            if (b.fine) open_fine();
+            if (!make_room(b.targets, b.large, b.scale, b.view)) return S_OK;                             /* the rest of the packet is for nobody */
             memset(g_letters, 0, sizeof g_letters); g_letters_end = 0; card.fonts = b.epoch << 8;
-            g_begin = b; card.different = 0; card.serial = 0;
+            g_begin = b; card.different = 0; card.serial = 0; g_view = {}; g_ground = {}; fine_begin();
             p += sizeof b;
         } else if (!g_begin.targets) return E_UNEXPECTED;
         else if (*p == M_STORE) {
             const m_store *s = (const m_store *)p;
             if (s->flush) flush();
             put(b_store, s->at, s + 1, s->bytes);
+            if (g_begin.fine) fine_store(s->at, (const uint8_t *)(s + 1), s->bytes);
             p += sizeof *s + s->bytes;
         } else if (*p == M_TARGET) {
             const m_store *s = (const m_store *)p;
@@ -491,13 +606,16 @@ long card_draw(const uint8_t *p, uint32_t bytes)
             p += sizeof *s + s->bytes;
         } else if (*p == M_WORLD) { world(*(const m_world *)p); p += sizeof(m_world); }
         else if (*p == M_RIPPLES) { const m_ripples *r = (const m_ripples *)p; ripples(*r); p += sizeof *r + r->count * 4; }
-        else if (*p == M_CALL) { call(*(const m_call *)p); p += sizeof(m_call); }
+        else if (*p == M_PICTURE) { fine_picture((const m_picture *)p); p += sizeof(m_picture); }
+        else if (*p == M_VIEW) { flush(); g_view = *(const m_view *)p; p += sizeof(m_view); }
+        else if (*p == M_GROUND) { g_ground = *(const m_ground *)p; fine_ground(&g_ground); p += sizeof(m_ground); }
+        else if (*p == M_CALL) { g_half = 1; call(*(const m_call *)p); p += sizeof(m_call); }
         else if (*p == M_FONT) {
             const m_font *f = (const m_font *)p;
             if (f->font < FONTS) g_letters[f->font].known = 1, g_letters[f->font].white = f->cell_h < 40, font_want(f, g_begin.scale), letters();
             p += sizeof *f + f->bytes;
         } else if (*p == M_CHECK) { flush(); check(1); if (g_begin.scale > 1 && ((const m_frame *)p)->large && !card.different) check(g_begin.scale); p += sizeof(m_frame); }
-        else if (*p == M_FRAME) { flush(); letters(); show(); if (!card.different) g_told = 0; card.frames++; card.serial = ((const m_frame *)p)->serial; p += sizeof(m_frame); }
+        else if (*p == M_FRAME) { g_half = 0; g_took_n++; flush(); if (g_begin.fine) fine_frame(); letters(); show(); if (!card.different) g_told = 0; card.frames++; card.serial = ((const m_frame *)p)->serial; p += sizeof(m_frame); }
         else return E_UNEXPECTED;
     }
     return g_hr;

@@ -49,8 +49,7 @@ shown from the next frame on, the mirror starts anew from uploaded surfaces; aft
 ## On top of it
 - **Scale N.** The same lists with every rectangle times N. A picture without a larger version is repeated, so nothing changes; one with a larger version is sampled from that.
 - **Text.** Glyphs are blits from six atlases (`g_fonts@6dcd28`). Larger atlases with the same cells make sharp text with the original's widths and line breaks. First thing worth having at 4K.
-- **Larger pictures.** (Decided differently since: a network in a shader while playing, no tool, no files: [`findings/larger-pictures.md`](../findings/larger-pictures.md).) `openmare\pictures\NAME.png`, found by the name given to `sgl_LoadMemoryTexture` (loaded pictures) and the size; made on the player's machine by a tool that reads his archives and enlarges, never distributed. Palettes that change
-  (season, owner's colours) need one enlarged index picture or one picture per palette: to be decided on the first building.
+- **Larger pictures.** Planned as a folder that a tool fills from the player's archives; built without either: the card enlarges what is in view with a small network, a slice after each picture shown ([`larger-pictures.md`](../findings/larger-pictures.md)). Season and owner's colours are other contents, so other pieces.
 - **World apart from interface.** World calls go to a target of their own, composed below the interface. Since interface colours are blended over the world's, this needs the whole interface drawn in every frame: the game does that itself with
   `g_full_redraw` = 1 (which alone shows nothing: it sets the clip rectangle only, and `Blt_RC` copies the clipper's dirty rectangles, of which there are none then; one dirty rectangle over everything does both). That is 1,000 to 1,600 calls and 2.2 million pixels a frame, little for a card, too much for the CPU at large sizes: from here on the CPU draws nothing, and the check becomes a mode for tests.
 - **Zoom in**: the world's target enlarged, by pictures of scale 2 where they exist. **Zoom out**: a larger view (`set_size_xyz@598700`), the town's code fills it. The calls are clipped to the secondary, so the view needs a larger
@@ -70,7 +69,7 @@ The sea map already moves by whole pixels.
 | 2. Mirror at scale 1 in the loader, checked over all recorded games; scale N with larger **font atlases**: **done** | sharp text at 1440p and 4K |
 | 3. Full redraw on the card, CPU renderer idle | 3440x1440 and 4K game screens at full speed |
 | 4. World in its own target; zoom in and out: **done**, town and sea map (`loader/docs/display.md` "Zoom") | the wheel zooms the town, then the sea map |
-| 5. Larger pictures: tool, folder, buildings first | the town in fine detail |
+| 5. Larger pictures, made on the player's card while he plays: **done** (`loader/docs/display.md` "Larger pictures") | the town, the sea map and the windows in fine detail |
 | 6. The world at the screen's own pixels, whatever the interface size: today `interface` = 1.5 on 1920x1080 is a game of 1280x720 enlarged, the town too; the world's target would be put into place at the screen's size, after the interface has been enlarged | sharp town beside large letters: what the owner plays with (2026-12-24) |
 
 Step 2, evidence (RTX 5060, Windows 11, unless noted): `shader_check`, 45 entries on random input, N = 1 to 4: 1.7 billion pixels, 0 wrong. The game with `check` and `sharp-text = off`, each frame compared at scale 1 and at scale N: about 17,000

@@ -1,5 +1,5 @@
 // net_test.cpp: net.hlsl with real weights: right or wrong (against torch, export.py's CHECK) and how long.
-//   net_test.exe NET CHECK [w h] [min16float]       w x h: small pixels in one go, 512 x 256 unless given
+//   net.hlsl (loader/display/) lies beside it.   net_test.exe NET CHECK [w h] [min16float]       w x h: small pixels in one go, 512 x 256 unless given
 #include <windows.h>
 #include <d3d11.h>
 #include <d3dcompiler.h>

@@ -9,6 +9,7 @@ The first version. Unzip it into the folder that has `Patrician3.exe`, start the
 **Picture**
 - Any monitor: borderless or in a window, Alt+Tab, Alt+Enter, widescreen up to 2684 x 1842; larger monitors get an enlarged picture with sharp letters
 - As many pictures a second as the monitor shows, and a town that scrolls smoothly
+- Houses, ships, people, ground, sea map and windows with clean lines instead of squares wherever the picture is enlarged or you zoom in; they become finer a few seconds after they come into view. Needs a fast graphics card with Direct3D 11; without one the game looks as before (Options -> Enhancements -> Pictures)
 - The mouse wheel brings the town up to three times closer, or shows four times as much of it; over the sea map, up to three times closer, or the whole map at once
 
 **Playing**

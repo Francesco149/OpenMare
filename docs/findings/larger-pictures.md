@@ -1,7 +1,7 @@
 # Larger pictures: which method, what it costs, how it fits into the renderer
 
 Groundwork of 2026-12-24 for step 5 of [`../plans/gpu-renderer.md`](../plans/gpu-renderer.md). Tools: `loader/tools/pictures/`. The contact sheets show pictures of the game, so they are not in the repo.
-Nothing of this is in the loader yet.
+**In the loader since the same day**: [`loader/docs/display.md`](../../loader/docs/display.md) "Larger pictures" says how; what became of the recommendation: "As built" below.
 
 **Verdict.** A small convolution network, run as an ordinary D3D11 compute shader on the player's card while he plays, turns the game's art into something that looks drawn for the larger size: dither goes, edges and window bars become
 clean, colours stay. No tool to run first, no cache on the disk. The published network that suits this art best is `realesr-general-x4v3` (BSD-3-Clause, 2.4 MB). It is quick enough for real graphics cards and too slow for integrated ones, which keep the cubic curve for now: a copy with a fourteenth of the
@@ -82,7 +82,7 @@ It straightens the 2 : 1 slopes that the arithmetic version (`pictures.coverage`
 A town of 1280 x 1024 (measured in the recorded frames): 340 to 410 pieces, 0.8 to 0.95 million pixels of world, 0.3 of interface, 1.0 of ground; with surroundings about **3.2 million**. The sheets they come from hold 9 to 15 million:
 enlarging whole pictures, or the whole archive, is wasted work. New pieces while playing: 0.06 million between two moments in the same town, 0.7 to 1.3 for another town or season.
 
-`net.hlsl` (cs_5_0, texture arrays of half floats, weights as constants), D3D11 through DXVK under wine, on an Intel UHD 630 that the desktop was using too. The others are **estimates**: the UHD reached 23 % of its peak, the same share is assumed.
+`loader/display/net.hlsl` (cs_5_0, texture arrays of half floats, weights as constants), D3D11 through DXVK under wine, on an Intel UHD 630 that the desktop was using too. The others are **estimates**: the UHD reached 23 % of its peak, the same share is assumed.
 
 | | UHD 630 (measured) | Steam Deck (est.) | RTX 5060 (est.) |
 |---|---|---|---|
@@ -103,7 +103,7 @@ Result of 5,000 steps of 16 pieces of 72 x 72, on a processor (the card was take
 dither it does nothing of what the teacher does. Whether more steps or more layers are missing is not known. Next try, in this order: the same net with 100,000 steps of 32 on a card; 48 features and 12 layers (0.28 M); a smooth curve in the place of the repeated
 pixel that the network's answer is added to (the repeated pixel brings the dither in and has to be unlearnt).
 
-The **outline network** needed no more than such a run (8,000 steps of 64). It is in the repo as half floats, `loader/tools/pictures/edges16.net`; the weights of the small copy were not kept.
+The **outline network** needed no more than such a run (8,000 steps of 64). It is in the repo as half floats, `loader/display/weights/edges16.net`; the weights of the small copy were not kept.
 
 ## Recommendation
 Enlarge **on the card, in the background, while playing**, with **realesr-general-x4v3 unchanged**, on cards that do a town in 30 seconds or less; keep results in the card's memory only. Slower cards keep the cubic curve, and get the outlines, until a small network is good enough.
@@ -149,10 +149,30 @@ the original with the limits of the table above. A setting `[display] pictures =
 | 4. zoomed town at scale S | detail under the wheel |
 | 5. interface, rooms, sea map | the rest |
 
+## As built (2026-12-24)
+`loader/display/fine.cpp`; how it hangs together: [`loader/docs/display.md`](../../loader/docs/display.md) "Larger pictures". What turned out otherwise than planned above:
+
+| planned | built, and why |
+|---|---|
+| RTX 5060: 1.8 million pixels a second (estimate) | 2.2 to 2.8 measured |
+| a town: 3.2 million pixels | 7 to 9: people, trees in the wind and water have hundreds of steps, each a piece |
+| piece known by picture, version, palette, rectangle | by a hash of the content: a version changes with every upload, and everything would be made again after a loaded game |
+| shadows stay | outlines of their own: beside clean figures their steps stood out. The network for colours has nothing to say about black |
+| ground in the scroll buffer's target at scale N | in squares by their place on the map, in the pages: scrolling back finds them again |
+| until it is there the cubic curve, no fading | mixed for 250 ms: a whole house that changes in one picture is seen |
+| pages 4 times as large | 2 times for scale 2: a quarter of the room; zooming in makes the larger ones |
+| `net.hlsl` as it was | 5 variants, each layer in dispatches of 16 channels |
+
+**The weights**: `loader/display/weights/pictures.net`, sha256 `184b5b0105d40ba9feee4235b82439d964604b00ad7d09950ae168ceb14dd6e6`, made by `export.py` from <https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesr-general-x4v3.pth>, sha256 `8dc7edb9ac80ccdc30c3a5dca6616509367f05fbc184ad95b731f05bece96292`
+(made once more from the download: the same bytes). `make` puts it and `edges16.net` into one file, `openmare\pictures.dat`: in the DLL it would be in the player's zip twice.
+
+Mistakes worth remembering: a hash over an upload has to leave out the bytes that fill it up (every house was new with every upload, and the work never ended); a budget taken from the time between two pictures grows when the card falls behind; a sheet must not be cut out while a frame is half drawn (black ground);
+`sgl_AddClipRect_4i` takes left, top, right, bottom.
+
 ## Open
-- Judged on still pictures: nobody has seen it move. People of 15 pixels change 6 to 23 % more than in the game from step to step; to be looked at in step 2.
+- Movement was judged from bursts of 14 pictures, not by a person at the screen.
 - Bare walls and the sea map lose grain. If that disturbs: a little of the game's own grain back, `settle` with a smaller blur, needs no other network.
 - A small network that is good enough for integrated graphics.
-- Speed on NVIDIA, AMD and Windows' Intel driver; whether drivers compile the unrolled shader quickly (d3dcompiler: 0.8 s each, done at build time).
+- Speed on AMD and Windows' Intel driver. NVIDIA's makes its programs of the shaders in about a second, at the start.
 - Battles, siege, storm and the 37 JPEG pictures were not looked at. Night was not found.
 - On a card that other programs were using, torch returned some wrong pictures without an error (noise, blur). The small networks were run again on a processor and the tables and sheets made from that; PBRify V4 and RGT-S were not. The shader's results should be checked for that in the test mode.

@@ -114,6 +114,7 @@ def stage(a):
         z = os.path.join(t, "in.zip")
         with zipfile.ZipFile(z, "w", zipfile.ZIP_DEFLATED) as f:
             f.write(os.path.join(ROOT, "build", "loader", "winmm.dll"), "winmm.dll")
+            f.write(os.path.join(ROOT, "build", "loader", "pictures.dat"), "openmare/pictures.dat")
             if a.manifest:                              # as in the player's zip: core/winmm.c, om_manifest_tidy
                 f.write(os.path.join(ROOT, "build", "loader", "winmm.dll"), "openmare/openmare.dll")
                 f.write(os.path.join(ROOT, "loader", "core", "Patrician3.exe.manifest"), "Patrician3.exe.manifest")

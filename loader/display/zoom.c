@@ -46,6 +46,13 @@ static void anew(int *v)                                /* the ground too */
     int **buffer = (int **)v[BUFFER];
     ((void (THIS *)(void *))(uintptr_t)(*buffer)[13])(buffer);
 }
+int dp_zoom_anew(void)                                  /* mirror.c: the ground of the town in view, please; 1 = there is one */
+{
+    int *v = town();
+    if (!v || v[MAP_W] <= 0 || !v[BUFFER]) return 0;
+    anew(v);
+    return 1;
+}
 /* The ripples' field of heights has the size of the screen and forgets everything with another size.  A larger view needs a larger one; what moves in it stays.  Smaller again only in the next
  * turn (turn()): until then the game has not yet moved it along with the ground */
 enum { WAVES = 360, FIELD_W = 1, FIELD_H = 2, NOW = 6, BEFORE = 7, BLOCKS = 11, FIRST = 26 };      /* of the view, then of the field, in ints; FIRST: in int16, x and y of a block, 8 bytes each */
