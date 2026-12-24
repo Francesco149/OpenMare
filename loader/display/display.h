@@ -49,6 +49,7 @@ void dp_mirror_ready(int number);                       /* .. the number from th
 void dp_mirror_want(int on);                            /* everything anew, please; 0 = no more */
 void dp_mirror_trust(void);                             /* a comparison was right */
 void dp_mirror_redraw(void);                            /* everything on the screen is drawn in this turn */
+void dp_mirror_back(void);                              /* .. because a zoom has ended: the CPU draws the view again, and the card goes on from its surface */
 void dp_mirror_forgive(void);                           /* the player wants it tried again */
 unsigned dp_mirror_troubles(void);                      /* so many times the card has failed */
 int dp_mirror_alive(void);                              /* it listens */
@@ -103,6 +104,7 @@ int dp_zoom_gliding(void);
 int dp_zoom_hide(void);
 int dp_zoom_tooltip(int x, int y, int w, int h);
 void dp_zoom_tell(double want);
+void dp_zoom_gives_up(const char *why);                  /* a line for the player and the log */
 int dp_zoom_blind(void);                                /* a host: nothing is drawn */
 
 /* sea.c: the same for the sea map */
