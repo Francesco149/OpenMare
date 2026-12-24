@@ -12,7 +12,7 @@ in either edition.
 | `interface` | `auto`, `1` .. `3` | how much the finished picture is enlarged. auto: the smallest step (1, 1.25, 1.5, 1.75, 2, 2.5, 3 ..) at which the game is at most about 1200 high and not larger than its sea map: 2560x1440 is drawn as 2048x1152, 3840x2160 as 1920x1080, 3440x1440 as 2294x960. With `filter = integer` whole steps only |
 | `filter` | `sharp`, `integer`, `smooth` | sharp: the picture's pixels stay sharp squares at any scale, only their seams are mixed. integer: whole multiples only, with wider black bars. smooth: bilinear |
 | `scroll` | `smooth`, `original` | smooth: town, harbour and battles glide by single pixels, at the original's speed, and may stand between two cells. original: whole cells of 34 x 22. Acts at once |
-| `zoom` | `on`, `off` | the wheel over the town: larger up to 3 times, smaller down to half; **Ctrl+0**: back to 1. Needs `renderer` other than original and `scroll = smooth`. Off: nothing of it is hooked (from the next start, if it was on). See "Zoom" |
+| `zoom` | `on`, `off` | the wheel over the town: larger up to 3 times, smaller down to half; over the sea map: up to 3 times, down to the whole map; each keeps its own; **Ctrl+0**: back to 1. Needs `renderer` other than original, for the town also `scroll = smooth`. Off: nothing of it is hooked (from the next start, if it was on). See "Zoom" |
 | `slow-card` | written by the loader | the name of a graphics card that did not keep up eight times within minutes: `auto` does not try it again until the player touches "Letters" or "Zoom" |
 | `vsync` | `on`, `off` | off: shown at once, may tear where the system allows it |
 | `pointer` | `system`, `game` | system: the game's pointer as a cursor of Windows, at the screen's rate. game: drawn into the picture, as in 2003 |
@@ -35,6 +35,7 @@ in either edition.
 | `mirror_font.c` | the game's fonts N times as large, on a thread of its own |
 | `film.c` | plays the films one by one through `binkplay.exe`, in a window without a border where the film belongs, over black |
 | `zoom.c` | the town larger or smaller: size of the view, glide, mouse, what the interface is told |
+| `sea.c` | the same for the sea map |
 | `scroll.c` | the town by the pixel: [`town-scrolling.md`](../../docs/findings/town-scrolling.md). `original` hooks nothing |
 
 ## Rules worth knowing
@@ -93,7 +94,24 @@ A view of a town draws whatever size it is told (`+0x2c`, `+0x30`, scroll buffer
 - **Seen, 2026-12-24.** RTX 5060, 1920x1080, zoom 0.5, 1.5, 2, 3: a building carried and built (at 0.5, right cell), rain, fog, plague and snow, windows and news over the town, sea map and back by double click, options with another size, five saves loaded, the overview window, a film,
   and 960x600 on the 1920x1080 screen (scale 2 and zoom). wine: dragging (100 pixels of the hand are 100 of the ground), W and arrows, Ctrl+0, Alt+Tab, window mode. rhost, without pictures of the zoomed town: a sea battle and a raid on a town with zoom 2 chosen end with the random
   state of zoom 1, and their pictures are whole. **Not seen**: fire, a siege, saving by hand while zoomed (the autosave did), a battle on the card, the red of a forbidden place.
-- **Tests**: `[dev] zoom-test = on`: zoom 1 by way of the target, the CPU draws too; with `renderer = check` every picture is compared. `OpenMareZoom(percent)`, exported, 0 only asks. `[dev] patience = 4000`: for a "card" that is a program; wine's software Direct3D then shows two to four zoomed pictures a second, enough for tests.
+- **Tests**: `[dev] zoom-test = on`: zoom 1 by way of the target, the CPU draws too; with `renderer = check` every picture is compared. `OpenMareZoom(percent)`, exported, 0 only asks; the town or the sea map, whichever is shown. `[dev] patience = 4000`: for a "card" that is a program; wine's software Direct3D then shows two to four zoomed pictures a second, enough for tests.
+
+## Zoom on the sea map
+`sea.c`, with the same target, shader step, glide and rules as the town's (`dp_sea`; never `on` together with `dp_zoom`). The map has 2,400 x 1,800 pixels, so the least zoom is what fills the view: 0.68 at 1920x1080, never below 0.5.
+
+- **Three layers** (`dp_mirror_sea`), in the original's order: map, animals and the circle around a pulled route into the view's own target, then `M_WORLD`; marks straight onto the screen; ships, storms, fog, icebergs. The last ones have to lie over the marks and are blended, so they are drawn
+  twice, over black and over white, and the shader reckons from both how much of its own each pixel has and how much shows through (`m_world.over`). Only in the cells of 64 x 64 that something is drawn into.
+- **What keeps its size**: all that hangs on a town (dot, name, goods and event marks, ships' label) keeps its distance from the dot: for these four functions the table of places `6ddb90` holds zoomed ones, and the game draws them as at zoom 1 (`flat`). Numbered points of a route, wrecks: their middle goes
+  where the zoom puts it. Lines (routes, the rectangle around ships): only their ends move. Flags and arrows of ships: drawn last, beside and above the zoomed ship.
+- **Mouse** (`point`): a pixel of the screen becomes one of the view. On a mark it becomes the pixel where the mark would be without zoom, so the game's own code finds it; `dp_mirror_mark_at` knows what the last picture had there. Zoomed in, the ground a mark covered at zoom 1 still belongs to it: the area to
+  hit is larger than the mark, never smaller. `4b77f0` answers the code of the sea map so, `4499d0` gets it as an argument; who asks for the size from outside is told that on the screen.
+- **Scrolling**: the tick is made to move by a pixel or two, which tells the way; how far is time and zoom, with fractions (`my_preview`, the first thing after it). On the screen it is as fast as at zoom 1. Its two comparisons with the screen's size read ours. The corner always lies on a whole pixel of the screen, so
+  marks and map do not tremble against each other.
+- **The small map** jumps and draws its frame by the view's fields, which hold the zoomed size: nothing to do but tell it (`frame`).
+- **Mods**: `game.sea_place` speaks of the screen's pixels, as `town_place` does; `mods/camera` drags with it.
+- **Nothing of the world**: hooked are drawing, the mouse, the view's tick (place only). In a network game others may look at anything at any size.
+- **Seen, 2026-12-24, wine, 1920x1080**: the hover of every town in view at 0.68, 0.8, 1.25, 2 and 3 (128 places, none wrong), ships chosen by a click on them and beside them (nothing), by their label at the town, by the rectangle; travelling time, an order to a town, a route of three points, a route pulled; edges, middle button,
+  small map; own and others' ships, convoy flags, storm, fog, iceberg over marks; the town and back with a zoom of its own each; a window over the map. **Not seen**: a real pirate attack, wrecks, two machines.
 
 ## Tests
 `tools/ml.py start gog --wm --screen 2560x1440 --ini 'display.stats=on'`, then `do` with `grab` (with the pointer), `g W H X Y` (click a pixel of the game), `other` (a second program for Alt+Tab).

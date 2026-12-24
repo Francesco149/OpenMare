@@ -15,7 +15,7 @@
 struct Op { uint32_t kind, fetch, src, pitch; int32_t rect[4], at[2], step[2]; uint32_t colour, key, palette, mask; int32_t last[2]; uint32_t glyphs, white; };
 struct Tile { uint32_t target, pitch; int32_t x, y, w, h; uint32_t first, count; };
 enum { KEY, BLEND, COPY, ADD, ADD_COLOUR, MUL, MUL_COLOUR, MUL2, TINT, FILL, FILL_ADD, FILL_MUL };                     /* as in mirror.hlsl */
-enum { PIXELS, INDEXED, MASKED, TARGET, SMOOTH, SMOOTH_TARGET, SWAPPED, WORLD, RIPPLE };
+enum { PIXELS, INDEXED, MASKED, TARGET, SMOOTH, SMOOTH_TARGET, SWAPPED, WORLD, RIPPLE, LAYER };
 enum { LINE = 1, STEEP = 2, UP = 4, DIAGONAL = 8 };
 
 enum { MAX_OPS = 8192, MAX_TILES = 65536, MAX_LINKS = 1 << 18, MAX_AREAS = 32 };       /* MAX_TILES: also what one dispatch can have (65,535) and two of the largest screens */
@@ -243,7 +243,7 @@ static void draw(const m_call &c, Op &o, const m_call *source)
     }
     if (from) from->read = 1;
     to->written = 1;
-    const int whole = (o.kind == COPY && o.fetch != SMOOTH && o.fetch != SMOOTH_TARGET) || (o.kind == FILL && !(o.fetch & LINE) && o.colour >> 24 == 255);
+    const int whole = (o.kind == COPY && o.fetch != SMOOTH && o.fetch != SMOOTH_TARGET && o.fetch != LAYER) || (o.kind == FILL && !(o.fetch & LINE) && o.colour >> 24 == 255);
     for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++)
         enter(to, x, y, whole && x * 16 >= o.rect[0] && y * 16 >= o.rect[1] && x * 16 + 16 <= o.rect[2] && y * 16 + 16 <= o.rect[3]);
     g->op[g_ops++] = o;
@@ -396,7 +396,7 @@ static void world(const m_world &w)
 {
     m_call c = {}; Op o = {};
     c.dst = w.dst; c.dst_w = w.dst_w; c.dst_h = w.dst_h; c.src = w.src; c.src_w = w.src_w;
-    o.kind = COPY; o.fetch = WORLD; o.src = w.src; o.pitch = w.src_w; o.mask = w.filter;
+    o.kind = COPY; o.fetch = w.over ? LAYER : WORLD; o.palette = w.over; o.src = w.src; o.pitch = w.src_w; o.mask = w.filter;
     o.rect[0] = w.x; o.rect[1] = w.y; o.rect[2] = w.x + w.w; o.rect[3] = w.y + w.h;
     o.at[0] = int(bits(w.cx)); o.at[1] = int(bits(w.cy)); o.step[0] = o.step[1] = int(bits(w.step));
     o.colour = w.x0; o.key = w.y0; o.last[0] = w.x1 - 1; o.last[1] = w.y1 - 1;

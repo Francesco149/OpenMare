@@ -40,6 +40,7 @@ typedef struct {                                        /* the zoomed town into 
     uint32_t dst; uint16_t dst_w, dst_h; uint32_t src; uint16_t src_w, src_h;
     int32_t x, y, w, h, x0, y0, x1, y1;                 /* x0 .. y1: the part of src that has been drawn */
     float cx, cy, step;
+    uint32_t over;                                      /* not 0: src and this are the same calls over black and over white, to be laid over what dst has */
 } m_world;
 typedef struct {                                        /* the ripples of the zoomed town: `count` blocks of 8 x 8, their places (int16_t x, y) follow.  heights: for each 9 x 9 bytes in the store; x0 .. y1: the part of dst that is the town's */
     uint8_t tag, unused; uint16_t count; uint32_t dst; uint16_t dst_w, dst_h; uint32_t heights; int32_t x0, y0, x1, y1;

@@ -28,6 +28,10 @@ function game.town_place(x, y)                                   -- where the to
   if x then return host.town_place(x, y) end
   return host.town_place()
 end
+function game.sea_place(x, y)                                    -- the same for the sea map; nothing while it is not shown
+  if x then return host.sea_place(x, y) end
+  return host.sea_place()
+end
 local any_open = sym.call('ui_parchment_any_open', 'uint8_t __cdecl (void)')
 function game.window_open() return any_open() ~= 0 end        -- one of the parchment windows
 

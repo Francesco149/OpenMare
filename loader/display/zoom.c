@@ -26,6 +26,7 @@ static double g_px, g_py;                               /* the corner of what is
 static double g_ax, g_ay; static int g_mx, g_my;        /* this point of the map stays below this pixel of the view's place */
 static int g_bottom;                                    /* the lower edge for town_view_on_mouse and for what makes ripples */
 
+int dp_zoom_blind(void) { return g_blind; }
 static int *town(void) { return AT(int *, 0x6e51ac); }
 static int may(const int *v)                            /* a town, seen, and no battle */
 {
@@ -213,6 +214,7 @@ int dp_zoom_wheel(POINT p, int delta)                   /* 1 = it was for the zo
 {
     static int sum;
     int *v = town();
+    if (dp_sea_wheel(p, delta)) return 1;
     if (!g_enabled || !om_town_smooth || !dp.renderer || !may(v) || !over(p, v)) return sum = 0;
     if (GetKeyState(VK_MBUTTON) < 0) return 1;          /* the map is being dragged */
     if (sum * delta < 0) sum = 0;
@@ -224,7 +226,9 @@ int dp_zoom_wheel(POINT p, int delta)                   /* 1 = it was for the zo
 int dp_zoom_key(int key)                                /* Ctrl+0: back to 1 */
 {
     int *v = town();
-    if (!g_enabled || (key != '0' && key != VK_NUMPAD0) || GetKeyState(VK_CONTROL) >= 0 || !may(v)) return 0;
+    if ((key != '0' && key != VK_NUMPAD0) || GetKeyState(VK_CONTROL) >= 0) return 0;
+    if (dp_sea_key()) return 1;
+    if (!g_enabled || !may(v)) return 0;
     step(0, (POINT){ v[X] + (dp_zoom.on ? dp_zoom.w : v[W]) / 2, v[Y] + (dp_zoom.on ? dp_zoom.h : v[H]) / 2 });
     return 1;
 }
@@ -312,12 +316,14 @@ int dp_zoom_set(int on)                                 /* any time between two 
     if (on && !g_hooked) {
         om_hooks_begin();
         g_hooked = hooks() ? 1 : -1;
+        dp_sea_set(1);
         om_hooks_end();
         if (g_hooked < 0) om_log("zoom: the game is not the one it knows: off");
         else if (!g_blind) om_on_frame(turn);
     }
     if (!on) g_want = 1;                                /* turn() brings it back */
     g_enabled = dp_zoom.enabled = on && g_hooked > 0;
+    if (!on || g_hooked) dp_sea_set(on);
     g_test = g_enabled && om_get_int("dev", "zoom-test", 0);
     return 1;
 }
@@ -338,6 +344,7 @@ static int __cdecl my_end(void)
     blind();
     if (++n == g_after) g_want = g_later;
     turn();
+    dp_sea_turn(g_want);
     return r;
 }
 void om_zoom_host(int percent)
@@ -352,7 +359,7 @@ static int town_zoom(double *z, int set);
 __declspec(dllexport) int OpenMareZoom(int percent)      /* for tests, from the dev server: the middle stays; 0 only asks */
 {
     double z = percent / 100.0;
-    return town_zoom(&z, percent != 0) ? (int)(z * 100 + 0.5) : 0;
+    return dp_sea_zoom(&z, percent != 0) || town_zoom(&z, percent != 0) ? (int)(z * 100 + 0.5) : 0;
 }
 static int town_zoom(double *z, int set)
 {

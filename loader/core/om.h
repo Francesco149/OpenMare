@@ -81,6 +81,7 @@ void om_overlay(om_overlay_fn fn);
 
 /* display/scroll.c: where the town's view stands, in pixels from the corner of the map; set: goes there, as near as it can (`scroll = original`: whole cells).  0 = no town */
 int om_town_place(int *x, int *y, int set);             /* while the town is zoomed (display/zoom.c): in pixels of the screen */
+int om_sea_place(int *x, int *y, int set);              /* the same for the sea map (display/sea.c) */
 
 #define AT(t, va) (*(t *)(uintptr_t)(va))               /* a variable of the game */
 

@@ -69,7 +69,7 @@ The sea map already moves by whole pixels.
 | 1. Pixel scrolling on the CPU: **done** | the town glides at the screen's rate |
 | 2. Mirror at scale 1 in the loader, checked over all recorded games; scale N with larger **font atlases**: **done** | sharp text at 1440p and 4K |
 | 3. Full redraw on the card, CPU renderer idle | 3440x1440 and 4K game screens at full speed |
-| 4. World in its own target; zoom in and out: **done for the town** (`loader/docs/display.md` "Zoom"); the sea map is open | the wheel zooms the town, then the sea map |
+| 4. World in its own target; zoom in and out: **done**, town and sea map (`loader/docs/display.md` "Zoom") | the wheel zooms the town, then the sea map |
 | 5. Larger pictures: tool, folder, buildings first | the town in fine detail |
 
 Step 2, evidence (RTX 5060, Windows 11, unless noted): `shader_check`, 45 entries on random input, N = 1 to 4: 1.7 billion pixels, 0 wrong. The game with `check` and `sharp-text = off`, each frame compared at scale 1 and at scale N: about 17,000
@@ -79,8 +79,8 @@ frames at N = 2 (town, windows, menus), 10,000 at N = 3, 10,000 at N = 4, 5,600 
 For step 4 the world's calls need a target of their own size, drawn between entry and exit of `town_view_draw` / `ui_nav_map_draw`; the lists, the scale per target (today one N for all) and the large buffer are there. The interface has to be drawn whole
 in every frame for that: one dirty rectangle over everything a turn. The letters' method would also do for frames and icons with an alpha channel; not tried.
 
-**The sea map** needs the same around `ui_nav_map_draw@44ab70`: its size and corner (+0x2c, +0x30, map place +0x29e4) set by zoom, its dirty list (`453e30`) and its clouds at another size, its own mouse functions (`44fb40`, `448cd0`, which read a mask), names of towns and ships
-as labels, and a limit: at 1920x1080 the map (2,400 x 1,800) allows no less than about 0.68. Not begun (2026-12-24 either). `mods/camera` already asks the map for its size by vtable +0x44, +0x48, so dragging needs nothing more there.
+**The sea map: done** (`loader/docs/display.md` "Zoom on the sea map"). What was found on the way: names and marks are drawn, not part of the map's picture, from one table of places per town (`6ddb90`, 52 bytes each: dot, name, marks, ships' label, harbour); its dirty list does not matter, since everything is drawn
+in every turn; the masks of the ships (`448cd0`) are asked in the view's pixels, so ships are zoomed like the ground and only their flags keep their size. Ships and storms lie over the marks and need a layer of their own: drawn over black and over white, every blend of the SGL can be laid over anything afterwards.
 
 **Ripples in the zoomed town: done** (`loader/docs/display.md` "Zoom"). `59e8e0`: for each pixel of the active blocks, from the bytes h of a height field: dy = h(below) - h, dx = h(right) - h; the pixel at (x + 2 (dx / 4), y + dy / 2), less dy in each colour, limited to 0..255. The shader does the
 same from an untouched ground; the scratch target is large enough because it holds the finished blocks one behind the other, not the ground. The field did not cover a view larger than the screen: it had to be made larger, and three comparisons with the screen's height in what makes ripples led
