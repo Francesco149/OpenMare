@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""run.py CASE ..: the window of mods/routes in the running game, under wine, hidden and muted (ml.py; $OM_LOADER_WORK, $OM_DISPLAY).  Each case starts its own game.
+"""run.py CASE ..: the window of mods/routes in the running game, under wine, hidden and muted (ml.py; $OM_LOADER_WORK, $OM_DISPLAY; $OM_EDITION gog or steam).  Each case starts its own game.
 
   same   a route built with clicks in the original's panel and one built with clicks in our window: the stops equal byte by byte, and the player's last prices too
-  sail   a ship sails two rounds of a proposed route: every purchase and sale is one the window shows, within its amount and its price; stops marked `pass by` are passed
+  sail   a ship sails two rounds of a proposed route: every purchase and sale is one the window shows, within its amount, the money of each stop within the price limits; stops marked `pass by` are passed
   save   a game with a route of ours is saved and loaded without any mod: the same stops, and pictures of the original's panel
   off    the mod switched off: its key does nothing, nothing of it is loaded
   fleet  offices, a big ship, a copied route, a convoy (needs $OM_SAVE, see there)
@@ -20,6 +20,7 @@ ML = os.path.join(ROOT, "loader", "tools", "ml.py")
 WORK = os.environ.get("OM_LOADER_WORK", os.path.join(ROOT, "build", "loader-live"))
 PICTURES = os.path.join(WORK, "pictures")
 KIT = open(os.path.join(HERE, "kit.lua")).read()
+EDITION = os.environ.get("OM_EDITION", "gog")            # or steam
 W, H = 1920, 1080
 bad = 0
 
@@ -56,7 +57,7 @@ def start(w=1920, h=1080, mods="mods/*", ini="", new=True):
     W, H = w, h
     subprocess.run([sys.executable, ML, "stop"], capture_output=True)
     time.sleep(4)                                        # the display has to be free again
-    ml("start", "gog", "--screen", f"{w}x{h}", "--wm", "--mods", mods, "--ini", "dev.server=on; dev.patience=4000; " + ini)
+    ml("start", EDITION, "--screen", f"{w}x{h}", "--wm", "--mods", mods, "--ini", "dev.server=on; dev.patience=4000; " + ini)
     time.sleep(13)
     if new:
         menu((330, 288, 4), (688, 561, 18))
@@ -204,10 +205,11 @@ def sail():
         if len(log) >= 8 or lua("return SHIPS.ships[SHIP].flags") == "0":
             break
     lua(KIT)
-    seen, moved, wrong = [], 0, []
+    seen, moved, wrong, dear = [], 0, [], []
     for tick, k, town, a, b, before, after in log:
         a, b, k = [int(x) for x in a.split(",")], [int(x) for x in b.split(",")], int(k)
         seen.append(k)
+        least = 0                                        # what the money changes by if every barrel goes at its limit: no purchase may be dearer, no sale cheaper
         for g in range(20):
             d = b[g] - a[g]
             if not d:
@@ -216,10 +218,14 @@ def sail():
             q, l = want.get((k, g), (0, 0))
             if l == 0 or (d > 0) != (l < 0) or abs(d) > q + barrels[g]:
                 wrong.append((k, g, d, q, l))
+            least += (abs(d) * l if l > 0 else -d * -l) / barrels[g] - 1            # -1: rounding
+        if int(after) - int(before) < least:
+            dear.append((k, int(after) - int(before), round(least)))
     print("     the window said:", guess)
     print("     stops:", seen, "days of the trades:", [round((int(x[0]) - int(log[0][0])) / 256, 1) for x in log], "money:", [int(x[6]) - int(x[5]) for x in log])
     check("sail: two rounds, the stop that is passed by left out", len(seen) >= 6 and 1 not in seen and seen[:6] == [seen[0], seen[1], seen[2]] * 2, "")
     check(f"sail: {moved} purchases and sales, all as shown", moved > 3 and not wrong, str(wrong[:5] or ""))
+    check("sail: at every stop the money is at least what the limits promise", not dear, str(dear[:5] or ""))
     do("key r; wait 1.5")
     shot("sail-later")
 
@@ -235,7 +241,7 @@ def off():
 
 
 def saves():
-    return next(os.path.join(WORK, "gog", d) for d in os.listdir(os.path.join(WORK, "gog")) if d.lower() == "save") + "/Ein"
+    return next(os.path.join(WORK, EDITION, d) for d in os.listdir(os.path.join(WORK, EDITION)) if d.lower() == "save") + "/Ein"
 
 
 def load():
