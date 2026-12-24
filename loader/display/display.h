@@ -47,6 +47,7 @@ void dp_mirror_drawn(void);                             /* .. is done */
 int dp_mirror_asked(uint32_t *targets, uint32_t *large, uint32_t *scale, uint32_t *view, int *fine); /* the game's thread needs buffers of this size; the answer is .. */
 void dp_mirror_ready(int number);                       /* .. the number from there, once the card has them */
 void dp_mirror_want(int on);                            /* everything anew, please; 0 = no more */
+extern int dp_mirror_off;                               /* the card takes no part any more, until the next start */
 void dp_mirror_trust(void);                             /* a comparison was right */
 void dp_mirror_redraw(void);                            /* everything on the screen is drawn in this turn */
 void dp_mirror_back(void);                              /* .. because a zoom has ended: the CPU draws the view again, and the card goes on from its surface */

@@ -26,11 +26,12 @@ def tool(*c, **k):
 
 job = None
 if a.card:
-    print(tool("stage"))
+    if subprocess.run(TOOL + ["stage"]).returncode:
+        raise SystemExit("the folder on the Windows machine is not to be had")
     job = subprocess.Popen(TOOL + ["run", "--card", "--seconds", "170", "--ini", INI], stdout=subprocess.PIPE, text=True)
     time.sleep(25); tool("click", "800", "600", "330", "288"); time.sleep(4); tool("click", "800", "600", "688", "561"); time.sleep(20)
 else:
-    tool("start", a.edition, "--screen", "1920x1080", "--wm", "--mods", os.path.join(ROOT, "mods", "*"), "--ini", INI + "dev.server=on; dev.patience=15000")
+    tool("start", a.edition, "--screen", "1024x768", "--wm", "--mods", os.path.join(ROOT, "mods", "*"), "--ini", INI + "dev.server=on; dev.patience=15000")
     tool("do", "wait 13; g 800 600 330 288; wait 4; g 800 600 688 561; wait 18")
 print(tool("lua", "-", input=open(os.path.join(ROOT, "loader", "tests", "zoom_windows.lua")).read().replace("= ...", f"= {a.turns * (4 if a.card else 1)}", 1)), flush=True)
 t0, s = time.time(), ""
