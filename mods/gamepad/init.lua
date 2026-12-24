@@ -12,10 +12,15 @@ local on_deck = ffi.C.GetEnvironmentVariableA('SteamDeck', env, 8) == 1 and ffi.
 
 ---------------------------------------------------------------- pressing
 local sent, held = {}, {}                                       -- keys of our own that come back to on_key below; what is down, and since which button
+local now_ms = mod.sym.ptr('g_total_ms')
 local KEYS
+local tapped = {}                                               -- key -> when it is let go: some screens (the options) look at their keys once a frame, and miss one that is up again
 local function tap(name)
   local k = K(name)
-  if input.press(k) and on_deck and KEYS[k] then sent[k] = (sent[k] or 0) + 1 end
+  if tapped[k] then input.press(k, false) end
+  if not input.press(k, true) then tapped[k] = nil return end
+  tapped[k] = now_ms[0] + 60
+  if on_deck and KEYS[k] then sent[k] = (sent[k] or 0) + 1 end
 end
 local function hold(name) if not held[name] and input.press(name, true) then held[name] = true end end
 local function let(name) if held[name] then held[name] = nil input.press(name, false) end end
@@ -55,7 +60,7 @@ end
 local function in_game(f) return function() if game.running() then f() end end end
 local DOES = {
   a = 'mouse_left', rt = 'mouse_left', lt = 'mouse_right',      -- held as long as the button is
-  b = function() if game.window_open() or not game.running() then tap 'esc' end end,        -- without a window Esc opens the options, and nothing but a click leads out again
+  b = function() if game.window_open() or not game.running() then tap 'esc' end end,        -- not without a window: one press too many would open the options
   start = function() tap 'esc' end,
   x = in_game(function() tap 'space' end), y = in_game(other_view), back = in_game(function() tap 'o' end),
   ls = in_game(function() tap 'home' end), rs = in_game(function() tap 'home' end),
@@ -123,6 +128,7 @@ end
 
 local shown = mod.fs.exists('shown')
 mod.on_frame(function()
+  for k, at in pairs(tapped) do if now_ms[0] >= at or now_ms[0] < at - 100 then tapped[k] = nil input.press(k, false) end end
   for key, button in pairs(pressed) do if not input.down(key) then pressed[key] = nil up(button) end end
   local p = cfg.get('pad') and input.gamepad()
   if p and input.active() then read(p) elseif next(was) or next(held) and not next(pressed) then nothing() end

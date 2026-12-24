@@ -81,7 +81,7 @@ Steam gives this game its layout "Keyboard (WASD) and Mouse", as every old game 
 | press left stick | Shift | zoom 100 % | either stick |
 | X | R | trade window (Space) | X |
 | Y | F | sea map (F8) and back to the town, for which the original has no key | Y |
-| B | E | closes a window; nothing without one, because Esc would open the options, and Esc does not close those | B |
+| B | E | closes a window, leaves a menu and the options; nothing in the open game, where Esc would open the options | B |
 | Menu | Esc | options, saving | Menu |
 | View | Tab | overview (O) | View |
 | D-pad | arrows | up: list of the buttons, down: pause, left and right: speed; in a window the amounts 1, 5, 50, all | D-pad |
