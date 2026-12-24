@@ -161,11 +161,12 @@ def settle(large, small, k, sigma=1.5):
     return large + grow(blur(small - shrink(large, k), sigma), k, "linear")
 
 
-def finish(colour, small, al, k, pad=PAD, hard=False, sigma=0.75, back=True):
+def finish(colour, small, al, k, pad=PAD, hard=False, sigma=0.75, back=True, cover=None):
     """colour: (h + 2 pad) k x (w + 2 pad) k x 3 from any method, small, al: of prepare().  -> R G B A, h k x w k"""
+    # cover: coverage from a network (edges.py) in the place of coverage()
     if back:
         colour = settle(colour, small, k)
-    a = coverage(al, k, sigma, hard) if al.min() < 255 else np.full(colour.shape[:2], 255, np.float32)
+    a = cover if cover is not None else coverage(al, k, sigma, hard) if al.min() < 255 else np.full(colour.shape[:2], 255, np.float32)
     x = np.dstack([colour, a])[pad * k:-pad * k, pad * k:-pad * k]
     return np.clip(x + 0.5, 0, 255).astype(np.uint8)
 

@@ -1,4 +1,5 @@
 """train.py: a small network that does what a larger published one does, for slow graphics cards.   python3 train.py DATA TEACHER.pth OUT.pth FEATURES LAYERS STEPS
+Without a card: `train.py DATA TEACHER.pth ANSWERS.pt 0 0 BATCHES` first, then ANSWERS.pt in the place of TEACHER.pth.
 DATA: free pictures only (CC0: Poly Haven's renders and photographs, by its public API); no picture of the game is used.  They are treated the way the game's were:
 made small (area), often sharpened, then reduced to 24 .. 256 colours chosen for a larger piece, mostly with error diffusion.  Wanted is the teacher's answer to the same input.
 The result has the published layers (SRVGGNetCompact: 3 x 3 convolutions with PReLU, pixel shuffle, the repeated picture added), so nets.py and spandrel read it."""
@@ -10,6 +11,7 @@ import torch.nn.functional as F
 from PIL import Image, ImageFilter
 
 SIZE, BATCH = 72, 32
+DEV = os.environ.get("DEVICE") or ("cuda" if torch.cuda.is_available() else "cpu")
 
 
 class Net(nn.Module):
@@ -87,27 +89,49 @@ if __name__ == "__main__":
     data, teacher, out = sys.argv[1:4]
     features, layers, steps = map(int, sys.argv[4:7])
     from spandrel import ModelLoader
-    T = ModelLoader().load_from_file(teacher).model.eval().cuda().half()
-    net = Net(features, layers).cuda()
+    HALF = torch.float16 if DEV == "cuda" else torch.float32
+    if not teacher.endswith(".pt"):
+        T = ModelLoader().load_from_file(teacher).model.eval().to(DEV, HALF)
+    if features == 0:                                        # only the teacher's answers to STEPS batches, into OUT.pt: for a machine where he is the slow part
+        dl = iter(torch.utils.data.DataLoader(Pieces(), BATCH, num_workers=3))
+        xs, ys, t = [], [], time.time()
+        for i in range(steps):
+            x = next(dl)
+            with torch.inference_mode():
+                y = (T(x.to(DEV, HALF) / 255).clamp(0, 1) * 255 + 0.5).byte().cpu()
+            xs.append(x), ys.append(y[..., 16:-16, 16:-16].clone())
+            if i % 50 == 49:
+                print(i + 1, "%.0f s" % (time.time() - t), flush=True)
+        torch.save((torch.cat(xs), torch.cat(ys)), out)
+        os._exit(0)
+    net = Net(features, layers).to(DEV)
     print("parameters", sum(p.numel() for p in net.parameters()), "multiplications a small pixel", 9 * features * (3 + features * layers + 48), flush=True)
     opt = torch.optim.AdamW(net.parameters(), 1e-3, betas=(0.9, 0.99), weight_decay=0)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, 2e-3, total_steps=steps, pct_start=0.05, final_div_factor=100)
     ema = {k: v.detach().clone() for k, v in net.state_dict().items()}
-    dl = iter(torch.utils.data.DataLoader(Pieces(), BATCH, num_workers=5, pin_memory=True, prefetch_factor=6))
+    if teacher.endswith(".pt"):
+        X, Y = torch.load(teacher)
+    else:
+        dl = iter(torch.utils.data.DataLoader(Pieces(), BATCH, num_workers=5, pin_memory=True, prefetch_factor=6))
     t, seen, first = time.time(), 0.0, 1
     if os.path.exists(out + ".state"):
-        s = torch.load(out + ".state", map_location="cuda", weights_only=False)
+        s = torch.load(out + ".state", map_location=DEV, weights_only=False)
         net.load_state_dict(s["net"]), opt.load_state_dict(s["opt"]), sched.load_state_dict(s["sched"])
         ema, first = s["ema"], s["i"] + 1
     for i in range(first, steps + 1):
         if i % 10 == 0 and busy():
             pause({"net": net.state_dict(), "opt": opt.state_dict(), "sched": sched.state_dict(), "ema": ema, "i": i - 1}, out)
-        x = next(dl).cuda(non_blocking=True).float() / 255
-        with torch.no_grad():
-            want = T(x.half()).float().clamp(0, 1)
-        y = net(x)
         c = slice(16, -16)
-        y, want = y[..., c, c], want[..., c, c]
+        if teacher.endswith(".pt"):
+            j = torch.randint(len(X), (BATCH // 2,))
+            x, want = X[j].to(DEV).float() / 255, Y[j].to(DEV).float() / 255
+            if random.random() < 0.5:
+                x, want = x.flip(3), want.flip(3)
+        else:
+            x = next(dl).to(DEV).float() / 255
+            with torch.no_grad():
+                want = T(x.to(HALF)).float().clamp(0, 1)[..., c, c]
+        y = net(x)[..., c, c]
         loss = F.l1_loss(y, want) + sum(F.l1_loss(a, b) for a, b in zip(edges(y), edges(want))) + 0.02 * (torch.fft.rfft2(y, norm="ortho") - torch.fft.rfft2(want, norm="ortho")).abs().mean()
         opt.zero_grad(set_to_none=True)
         loss.backward()

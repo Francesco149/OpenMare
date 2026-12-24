@@ -38,7 +38,7 @@ def tag(on):
     return "x" * on[0] + "y" * on[1]
 
 
-def run(method, a, k, hard=False, back=True, sigma=0.75, rhomb=False, on=(False, False)):
+def run(method, a, k, hard=False, back=True, sigma=0.75, rhomb=False, on=(False, False), edges=True):
     if method == "repeat":
         return a.repeat(k, 0).repeat(k, 1)
     kind = P.kind(a)
@@ -52,7 +52,11 @@ def run(method, a, k, hard=False, back=True, sigma=0.75, rhomb=False, on=(False,
         if r is None:
             return None
         x = to(r.astype(np.float32), r.shape[0] // c.shape[0], k)
-    return P.finish(x, c, al, k, hard=hard, back=back, sigma=sigma)
+    e = None
+    if edges and kind == "keyed" and not hard:
+        e = raw("edges", P.name(a, kind) + tag(on))
+        e = None if e is None else to(e.astype(np.float32), 4, k)
+    return P.finish(x, c, al, k, hard=hard, back=back, sigma=sigma, cover=e)
 
 
 if __name__ == "__main__":
@@ -65,4 +69,11 @@ if __name__ == "__main__":
             if a.shape[:2] == (21, 34) and P.kind(a) == "keyed":
                 J[f.stem[:16] + "r"] = np.clip(P.prepare_rhomb(a)[0] + 0.5, 0, 255).astype(np.uint8)
     np.savez(sys.argv[2], **J)
+    E = {}                                                   # and the outlines, for edges.py
+    for d in sys.argv[3:]:
+        for f in sorted(Path(d).glob("*.npy")):
+            a = np.load(f)
+            if P.kind(a) == "keyed":
+                E[f.stem] = P.prepare(a, on=("x" in f.stem[16:], "y" in f.stem[16:]))[1].astype(np.uint8)
+    np.savez(sys.argv[2].replace(".npz", "-edges.npz"), **E)
     print(len(J), "pieces,", sum(v.shape[0] * v.shape[1] for v in J.values()), "pixels with surroundings")
