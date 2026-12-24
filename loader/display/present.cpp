@@ -21,6 +21,8 @@ static int g_write = 0, g_read = 1;                     /* the game's thread / t
 static HANDLE g_wake, g_thread; static volatile LONG g_quit, g_black, g_again;
 static HWND g_hwnd;
 static volatile LONG g_made_all, g_shown_all;
+static volatile DWORD g_held;                           /* since when the screen does not take the next picture */
+DWORD dp_present_held(void) { const DWORD t = g_held; return t ? GetTickCount() - t : 0; }
 void dp_present_counts(LONG *made, LONG *shown) { *made = g_made_all; *shown = g_shown_all; }
 static om_overlay_fn g_overlay;
 
@@ -305,7 +307,9 @@ static HRESULT draw(int fresh)                           /* fresh: there is a ne
     static int n, lost_at = -1;                         /* a test: OM_TEST_LOST=N treats the Nth picture as the loss of the device */
     if (lost_at < 0) { char e[16]; lost_at = GetEnvironmentVariableA("OM_TEST_LOST", e, sizeof e) ? atoi(e) : 0; }
     if (++n == lost_at) return DXGI_ERROR_DEVICE_REMOVED;
+    if (!g_held) g_held = GetTickCount() | 1;
     hr = g_swap->Present(dp.vsync ? 1 : 0, g_tearing ? DXGI_PRESENT_ALLOW_TEARING : 0);
+    g_held = 0;
     InterlockedIncrement(&g_shown); g_shown_all++;
     return hr;
 }
@@ -362,10 +366,12 @@ static DWORD WINAPI run(void *)
         HRESULT hr = drawn;
         if (g_ready) {                                  /* packets go on being drawn while the screen is busy */
             const HANDLE either[2] = { g_ready, g_wake };
+            g_held = GetTickCount() | 1;
             for (DWORD t = GetTickCount(); SUCCEEDED(hr) && GetTickCount() - t < 200 && WaitForMultipleObjects(g_mirror ? 2 : 1, either, FALSE, 200) == WAIT_OBJECT_0 + 1; ) hr = mirror_draw();
         }
         if (SUCCEEDED(hr)) hr = resize(c.right, c.bottom);
         if (SUCCEEDED(hr)) hr = draw(take());
+        g_held = 0;
         if (SUCCEEDED(hr)) { bad = 0; worked = 1; continue; }
         om_log("display: the device is lost (%08lx, reason %08lx), a new one is made", (unsigned long)hr, (unsigned long)(g_dev ? g_dev->GetDeviceRemovedReason() : 0));
         close();
