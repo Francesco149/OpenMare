@@ -7,7 +7,6 @@ local mem, input, game = mod.mem, mod.input, mod.game
 local town, map = mod.sym.ptr('g_town_view'), mod.sym.ptr('g_ui_nav_map')
 local mouse_x, mouse_y = mod.sym.ptr('g_mouse_x'), mod.sym.ptr('g_mouse_y')
 local visible = mod.sym.call('ui_view_is_visible', 'uint8_t __thiscall (void *this)')
-local map_center = mod.sym.call('ui_nav_map_center_on', 'int __thiscall (void *this, int x, int y)')
 local cfg = {}
 for k in pairs((mod.config.schema())) do cfg[k] = mod.config.get(k) end
 mod.config.on_change(function(k, v) cfg[k] = v end)
@@ -58,7 +57,7 @@ local function edges(keep)                                      -- the limits th
 end
 
 ---------------------------------------------------------------- dragging
-local MAP_X, MAP_Y, VIEW_X, VIEW_Y, GET_W, GET_H = 0x29e4, 0x29e6, 0x14, 0x18, 0x44, 0x48
+local VIEW_X, VIEW_Y, GET_W, GET_H = 0x14, 0x18, 0x44, 0x48
 local function size(v, slot)                                    -- asked of the view itself: a zoomed one answers with its size on the screen, its fields hold another
   return ffi.cast('int (__thiscall *)(void *)', mem.read_u32(mem.read_u32(v) + slot))(ffi.cast('void *', v))
 end
@@ -69,18 +68,15 @@ local function drag(on)
   if not view then from = nil return end
   local v, x, y = mem.addr(view), mouse_x[0], mouse_y[0]
   local is_town = view == town[0]
+  local place = is_town and game.town_place or game.sea_place   -- in pixels of the screen, zoomed or not: the ground stays below the hand
   if not from or from.v ~= v then
     local l, t = mem.read_i32(v + VIEW_X), mem.read_i32(v + VIEW_Y)
     if x < l or y < t or x >= l + size(v, GET_W) or y >= t + size(v, GET_H) then return end    -- it has to begin in the view
     from = { v = v, x = x, y = y }
-    if is_town then from.sx, from.sy = game.town_place()
-    else from.sx, from.sy = mem.read_i16(v + MAP_X), mem.read_i16(v + MAP_Y) end
+    from.sx, from.sy = place()
   end
   local dx, dy = from.x - x, from.y - y
-  if is_town then game.town_place(from.sx + dx, from.sy + dy)
-  elseif from.dx ~= dx or from.dy ~= dy then
-    map_center(view, from.sx + dx + math.floor(size(v, GET_W) / 2), from.sy + dy + math.floor(size(v, GET_H) / 2))
-  end
+  if is_town or from.dx ~= dx or from.dy ~= dy then place(from.sx + dx, from.sy + dy) end
   from.dx, from.dy = dx, dy
 end
 

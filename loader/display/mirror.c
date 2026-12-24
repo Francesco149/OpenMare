@@ -205,7 +205,8 @@ enum { TARGETS = 24 };
 typedef struct { uint32_t object, pixels, at; uint16_t w, h; uint32_t used; int stale; } target;
 static target g_target[TARGETS]; static int g_targets;  /* by place; [0] is the screen, [1] the scratch target, [2] the CPU's picture to compare with */
 static uint32_t g_room, g_large;                        /* pixels; the part that exists at scale N too.  Behind it: the zoomed town and the ground it is made from */
-enum { WORLD = 16 };                                    /* the "object" that is the town's own target */
+enum { WORLD = 16, WHITE = 24 };                        /* the "objects" that are the zoomed view's own target, and a second one of that size: see over() */
+static const dp_zoom_state *zoomed(void) { return dp_sea.on ? &dp_sea : &dp_zoom; }
 
 /* How many times as large the card draws.  auto: the smallest whole number at which the monitor gets no fewer pixels than it has; 1 = the picture is not enlarged, nobody listens */
 static int g_wish, g_forced;
@@ -291,17 +292,18 @@ static int find(uint32_t object, uint32_t pixels)
     return -1;
 }
 static uint32_t ground(void) { int *v = AT(int *, 0x6e51ac), *b = v ? (int *)v[332] : NULL; return b ? b[13] : 0; }      /* the town's scroll buffer */
-static int undrawn(uint32_t object) { return dp_zoom.on && !dp_zoom.test && object && (object == U32(SGL(0x5080b38)) || object == ground()); }      /* the CPU leaves it out, see zoom.c */
-static void black(const target *t)
+static int undrawn(uint32_t object) { return zoomed()->on && !zoomed()->test && object && (object == U32(SGL(0x5080b38)) || object == ground()); }      /* the CPU leaves it out, see zoom.c */
+static void paint(const target *t, int x, int y, int w, int h, uint32_t colour)
 {
     m_call *c = room(sizeof *c);
-    if (c) *c = (m_call){ .tag = M_CALL, .entry = E_FILL, .mode = 1, .dst = t->at, .dst_w = t->w, .dst_h = t->h, .w = t->w, .h = t->h, .colour = 0xff000000 };
+    if (c) *c = (m_call){ .tag = M_CALL, .entry = E_FILL, .mode = 1, .dst = t->at, .dst_w = t->w, .dst_h = t->h, .dx = x, .dy = y, .w = w, .h = h, .colour = colour };
 }
+static void black(const target *t) { paint(t, 0, 0, t->w, t->h, 0xff000000); }
 static target *aim(uint32_t object, const surf *f)      /* the surface as a target, with its content */
 {
     int i = find(object, f->pixels);
     if (i < 0) {
-        const uint32_t n = f->w * f->h; const int small = object == WORLD || (undrawn(object) && object == ground());
+        const uint32_t n = f->w * f->h; const int small = object == WORLD || object == WHITE || (undrawn(object) && object == ground());
         const uint32_t first = small ? g_large : 0, behind = small ? g_room : g_large;
         picture *p = known(object);
         if (p) release(p);
@@ -320,7 +322,7 @@ static target *aim(uint32_t object, const surf *f)      /* the surface as a targ
 found:;
     target *t = &g_target[i];
     t->used = g_tick;
-    if (t->stale && (object == WORLD || (undrawn(object) && object == ground()))) t->stale = 0, black(t);
+    if (t->stale && (object == WORLD || object == WHITE || (undrawn(object) && object == ground()))) t->stale = 0, black(t);
     if (t->stale) t->stale = 0, put_rows(M_TARGET, t->at, t->pixels, t->w * 4, t->w * 4, t->h, 1);
     return t;
 }
@@ -390,13 +392,14 @@ enum { LABELS = 4096 };
 static struct { m_call c; int id; } *g_label; static int g_labels;       /* what is written on the town: drawn over it afterwards, in its usual size */
 static int g_town_w, g_town_h;                          /* of the town's own target; the view itself is a little larger while scroll.c walks over its cells */
 static int32_t g_clip_was[5]; static uint32_t g_size_was;
-static target *world(void)
+static target *own(uint32_t object)
 {
-    const surf f = { WORLD, 0, g_town_w * 4, g_town_w, g_town_h };
-    const int i = find(WORLD, WORLD);
+    const surf f = { object, 0, g_town_w * 4, g_town_w, g_town_h };
+    const int i = find(object, object);
     if (i >= 0 && (g_target[i].w != f.w || g_target[i].h != f.h)) unaim(i);
-    return aim(WORLD, &f);
+    return aim(object, &f);
 }
+static target *world(void) { return own(WORLD); }
 static int letters_of(uint32_t object) { for (int i = 0; i < FONTS; i++) { const uint32_t o = U32(0x6dcd28 + 168 * i + 0x98); if (o && U32(o + 0x1c) == object) return 1; } return 0; }
 static void labels(const target *to)                    /* what belongs together moves together: its middle goes where the zoom puts it */
 {
@@ -419,40 +422,161 @@ static void labels(const target *to)                    /* what belongs together
     }
     g_labels = 0;
 }
+/* What the SGL clips by while a zoomed view draws: the rectangle instead of the clipper, which knows the screen only; and the secondary surface says it is so large: only its size is looked at, nobody writes to it */
+static void clip_to(int x0, int y0, int x1, int y1, uint32_t w, uint32_t h)
+{
+    int32_t *clip = (int32_t *)(uintptr_t)SGL(0x506e758);
+    clip[0] = x0; clip[1] = y0; clip[2] = x1; clip[3] = y1; I32(SGL(0x506e898)) = 1; U32(U32(SGL(0x5080b38)) + 0x20) = w | h << 16;
+}
+static void clip_to_view(const int *v) { clip_to(v[5], v[6], v[5] + v[11], v[6] + v[12], v[5] + v[11], v[6] + v[12]); }
+static void clip_keep(void) { memcpy(g_clip_was, (void *)(uintptr_t)SGL(0x506e758), 16); g_clip_was[4] = I32(SGL(0x506e898)); g_size_was = U32(U32(SGL(0x5080b38)) + 0x20); }
+static void clip_back(void) { memcpy((void *)(uintptr_t)SGL(0x506e758), g_clip_was, 16); I32(SGL(0x506e898)) = g_clip_was[4]; U32(U32(SGL(0x5080b38)) + 0x20) = g_size_was; }
+static void start_world(const int *v)
+{
+    g_labels = 0; g_town_w = v[5] + v[11]; g_town_h = v[6] + v[12];
+    if (!g_label) g_label = VirtualAlloc(NULL, LABELS * sizeof *g_label, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    const target *t = g_on && listening() ? world() : NULL;
+    if (t) black(t);
+}
+static int show_world(target *to)                       /* into its place on the secondary surface; *to: that */
+{
+    const dp_zoom_state *q = zoomed(); const int *v = dp_sea.on ? AT(int *, 0x6cbdd8) : AT(int *, 0x6e51ac);
+    if (!g_on || !listening()) return 0;
+    const uint32_t screen = U32(SGL(0x5080b38)); const surf f = look(screen);
+    const target *t = aim(screen, &f), *from;
+    if (t) *to = *t;
+    if (!t || !(from = world())) { broken("no place for the town"); return 0; }
+    m_world *w = room(sizeof *w);
+    if (!w) return 0;
+    static int filter = -1;
+    if (filter < 0) filter = om_get_int("dev", "zoom-filter", 0);
+    *w = (m_world){ .tag = M_WORLD, .filter = filter, .dst = to->at, .dst_w = to->w, .dst_h = to->h, .src = from->at, .src_w = from->w, .src_h = from->h, .x = q->x, .y = q->y, .w = q->w, .h = q->h,
+                    .x0 = v[5], .y0 = v[6], .x1 = from->w, .y1 = from->h, .cx = v[5] + q->cx, .cy = v[6] + q->cy, .step = q->test ? 1 : 1 / q->z };
+    return 1;
+}
 void dp_mirror_world(int begin)
 {
-    int32_t *clip = (int32_t *)(uintptr_t)SGL(0x506e758), *mode = (int32_t *)(uintptr_t)SGL(0x506e898); uint32_t *size = (uint32_t *)(uintptr_t)(U32(SGL(0x5080b38)) + 0x20); const int *v = AT(int *, 0x6e51ac);
+    const int *v = AT(int *, 0x6e51ac); target to;
     if (begin) {
-        memcpy(g_clip_was, clip, 16); g_clip_was[4] = *mode;
-        if (!dp_zoom.test) clip[0] = v[5], clip[1] = v[6], clip[2] = v[5] + v[11], clip[3] = v[6] + v[12], *mode = 1,       /* the rectangle instead of the clipper, which knows the screen only */
-            g_size_was = *size, *size = (v[5] + v[11]) | (v[6] + v[12]) << 16;     /* .. and the surface says it is as large: only its size is looked at, nobody writes to it */
-        dp_zoom.world = 1; g_labels = 0; g_town_w = v[5] + v[11]; g_town_h = v[6] + v[12];
-        if (!g_label) g_label = VirtualAlloc(NULL, LABELS * sizeof *g_label, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
-        const target *t = g_on && listening() ? world() : NULL;
-        if (t) black(t);
+        clip_keep();
+        if (!dp_zoom.test) clip_to_view(v);
+        dp_zoom.world = 1;
+        start_world(v);
         return;
     }
     dp_zoom.world = 0;
-    if (g_size_was) *size = g_size_was, g_size_was = 0;
-    memcpy(clip, g_clip_was, 16); *mode = g_clip_was[4];
-    if (!g_on || !listening()) return;
-    const uint32_t screen = U32(SGL(0x5080b38)); const surf f = look(screen);
-    const target *to = aim(screen, &f); const target t = to ? *to : (target){ 0 }, *from = world();
-    if (!to || !from) { broken("no place for the town"); return; }
-    m_world *w = room(sizeof *w);
-    if (!w) return;
-    static int filter = -1;
-    if (filter < 0) filter = om_get_int("dev", "zoom-filter", 0);
-    *w = (m_world){ .tag = M_WORLD, .filter = filter, .dst = t.at, .dst_w = t.w, .dst_h = t.h, .src = from->at, .src_w = from->w, .src_h = from->h, .x = dp_zoom.x, .y = dp_zoom.y, .w = dp_zoom.w, .h = dp_zoom.h,
-                    .x0 = v[5], .y0 = v[6], .x1 = from->w, .y1 = from->h, .cx = v[5] + dp_zoom.cx, .cy = v[6] + dp_zoom.cy, .step = dp_zoom.test ? 1 : 1 / dp_zoom.z };
-    labels(&t);
+    clip_back();
+    if (show_world(&to)) labels(&to);
+}
+
+/* ---- the zoomed sea map ----
+ * SEA_GROUND: as the town.  SEA_MARKS: what keeps its size goes straight to the screen, its middle where the zoom puts it, or, between dp_mirror_flat(1) and (0), where the game has put it.
+ * SEA_ABOVE: ships, storms and clouds are zoomed again, but lie over marks.  They are collected and drawn twice, over black and over white: every blend of the SGL is "so much of its own + so much of
+ * what is below", and the two pictures say both (m_world.over).  Only in the cells of 64 x 64 that something is drawn into */
+enum { CELL = 64, SPILL = 3 };                          /* SPILL: so far the filter looks */
+static int g_layer, g_flat, g_shift_x, g_shift_y, g_overs, g_marks; static m_call *g_over; static struct { int16_t x, y, w, h; } g_mark[512];
+static int across(double x) { return max(dp_sea.x, min((int)floor(dp_sea.x + (x - AT(int *, 0x6cbdd8)[5] - dp_sea.cx) * dp_sea.z + 0.5), dp_sea.x + dp_sea.w)); }
+static int down(double y) { return max(dp_sea.y, min((int)floor(dp_sea.y + (y - AT(int *, 0x6cbdd8)[6] - dp_sea.cy) * dp_sea.z + 0.5), dp_sea.y + dp_sea.h)); }
+static void over(const target *to)
+{
+    static uint8_t cell[64][64]; const int *v = AT(int *, 0x6cbdd8); const int nx = min((g_town_w + CELL - 1) / CELL, 64), ny = min((g_town_h + CELL - 1) / CELL, 64);
+    if (!g_overs) return;
+    memset(cell, 0, sizeof cell);
+    for (int i = 0; i < g_overs; i++) {
+        const m_call *c = &g_over[i];
+        const int x0 = max(max(c->dx, c->cx) - SPILL, 0) / CELL, y0 = max(max(c->dy, c->cy) - SPILL, 0) / CELL, x1 = (min(c->dx + c->w, c->cx + c->cw) + SPILL - 1) / CELL, y1 = (min(c->dy + c->h, c->cy + c->ch) + SPILL - 1) / CELL;
+        for (int y = y0; y <= min(y1, ny - 1); y++) for (int x = x0; x <= min(x1, nx - 1); x++) cell[y][x] = 1;
+    }
+    const target *t = own(WORLD), a = t ? *t : (target){ 0 }, *u = own(WHITE), b = u ? *u : (target){ 0 };
+    if (!t || !u || find(WORLD, WORLD) < 0) { broken("no place for the ships"); return; }
+    for (int pass = 0; pass < 4; pass++) {
+        if (pass == 1 || pass == 2) {
+            for (int i = 0; i < g_overs; i++) { m_call *c = room(sizeof *c); if (!c) return; *c = g_over[i]; c->dst = pass == 1 ? a.at : b.at; c->dst_w = a.w; c->dst_h = a.h; }
+            continue;
+        }
+        for (int y = 0; y < ny; y++) for (int x = 0; x < nx; x++) if (cell[y][x]) {
+            int n = 1;
+            while (x + n < nx && cell[y][x + n]) n++;
+            if (!pass) {
+                const int x0 = max(x * CELL - SPILL, 0), y0 = max(y * CELL - SPILL, 0), w = min((x + n) * CELL + SPILL, a.w) - x0, h = min((y + 1) * CELL + SPILL, a.h) - y0;
+                paint(&a, x0, y0, w, h, 0xff000000); paint(&b, x0, y0, w, h, 0xffffffff);
+            } else {
+                const int x0 = across(x * CELL), y0 = down(y * CELL), x1 = across((x + n) * CELL), y1 = down((y + 1) * CELL);
+                m_world *w = x0 < x1 && y0 < y1 ? room(sizeof *w) : NULL;
+                if (w) *w = (m_world){ .tag = M_WORLD, .dst = to->at, .dst_w = to->w, .dst_h = to->h, .src = a.at, .src_w = a.w, .src_h = a.h, .over = b.at, .x = x0, .y = y0, .w = x1 - x0, .h = y1 - y0,
+                    .x0 = v[5], .y0 = v[6], .x1 = a.w, .y1 = a.h, .cx = v[5] + dp_sea.cx + (x0 - dp_sea.x) / dp_sea.z, .cy = v[6] + dp_sea.cy + (y0 - dp_sea.y) / dp_sea.z, .step = 1 / dp_sea.z };
+            }
+            x += n - 1;
+        }
+    }
+}
+static void keeps_size(m_call *c)                       /* onto the screen: the middle (letters and lines: as the picture they lie on) goes where the zoom puts it */
+{
+    const int *v = AT(int *, 0x6cbdd8); const dp_zoom_state *q = &dp_sea; const uint32_t src = U32(SGL(0x506e980));
+    if (c->entry < E_FILL && !letters_of(src)) {
+        double x = c->dx + c->w * 0.5, y = c->dy + c->h * 0.5;
+        const uint32_t rgb = c->colour & 0xffffff;
+        if (q->label && src == q->arrow) y = c->dy + c->h + 8 + (rgb == 0x808080 ? 0 : q->bob);        /* it stands above the ship (whose picture has 8 empty rows there), and rises and falls as high as ever.  Grey: the target of an attack, which stands still */
+        else if (q->label) x = c->dx + (rgb == 0x0000ff ? c->w : 0), y = c->dy + c->h;                 /* a flag: the corner beside the ship.  One's own are blue and on the left */
+        g_shift_x = (int)floor(q->x + (x - v[5] - q->cx) * q->z - x + 0.5); g_shift_y = (int)floor(q->y + (y - v[6] - q->cy) * q->z - y + 0.5);
+    }
+    c->dx += g_shift_x; c->dy += g_shift_y; c->clip = 1; c->cx = q->x; c->cy = q->y; c->cw = q->w; c->ch = q->h;
+}
+static int is_ship(uint32_t src) { for (int i = 0; i < 4; i++) if (dp_sea.sprite[i] == src) return 1; return 0; }
+void dp_mirror_sea(int layer)
+{
+    static target to; static int there;
+    const int *v = AT(int *, 0x6cbdd8);
+    if (layer == SEA_GROUND) {
+        clip_keep(); clip_to_view(v);
+        if (!g_over) g_over = VirtualAlloc(NULL, LABELS * sizeof *g_over, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+        g_overs = g_marks = g_flat = there = 0;
+        start_world(v);
+    } else if (layer != SEA_ABOVE && g_layer == SEA_GROUND) there = show_world(&to);       /* the game has not come to the ships, or not even to the marks: also right */
+    if (layer == SEA_END) {
+        clip_back();
+        if (there && g_on) {
+            const surf f = look(U32(SGL(0x5080b38))); const target *t = aim(U32(SGL(0x5080b38)), &f);
+            if (t) to = *t, over(&to);
+            for (int i = 0; i < g_labels; i++) { m_call *c = room(sizeof *c); if (!c) break; *c = g_label[i].c; c->dst = to.at; c->dst_w = to.w; c->dst_h = to.h; }
+        }
+        g_labels = 0;
+    }
+    g_layer = layer; dp_sea.world = layer != SEA_END;
+}
+void dp_mirror_flat(int on)
+{
+    g_flat = on;
+    if (on) clip_to(dp_sea.x, dp_sea.y, dp_sea.x + dp_sea.w, dp_sea.y + dp_sea.h, g_size_was & 0xffff, g_size_was >> 16); else clip_to_view(AT(int *, 0x6cbdd8));
+}
+int dp_mirror_mark_at(int x, int y)
+{
+    for (int i = 0; i < g_marks; i++) if (x >= g_mark[i].x && y >= g_mark[i].y && x < g_mark[i].x + g_mark[i].w && y < g_mark[i].y + g_mark[i].h) return 1;
+    return 0;
+}
+static int sea_call(m_call *c)                          /* 1 = it is not for the view's own target; the call may have been put aside: then its entry is E_COUNT */
+{
+    const uint32_t src = U32(SGL(0x506e980)); const int letter = c->entry < E_FILL && letters_of(src);
+    if (g_layer == SEA_GROUND) return 0;                /* also the circle around a route that is being pulled: 50 pixels of the map, so far it can be pulled */
+    if (g_layer == SEA_ABOVE) {
+        const int label = dp_sea.label && (c->entry >= E_FILL || !is_ship(src));
+        if (label) keeps_size(c);
+        if (label && g_labels < LABELS) g_label[g_labels++].c = *c;
+        if (!label && g_overs < LABELS && g_over) g_over[g_overs++] = *c;
+        c->entry = E_COUNT;
+    } else {
+        if (!g_flat) keeps_size(c);
+        if (c->entry < E_FILL && !letter && g_marks < 512) g_mark[g_marks].x = c->dx, g_mark[g_marks].y = c->dy, g_mark[g_marks].w = c->w, g_mark[g_marks++].h = c->h;
+    }
+    return 1;
 }
 static int entry(int e, const uint32_t *sp);
 static int __cdecl on_entry(int e, const uint32_t *sp)  /* 1 = the CPU need not draw this */
 {
+    const dp_zoom_state *q = zoomed();
     const uint32_t dst = U32(SGL(0x506e984)), r = SGL(0x508d058); int out = undrawn(dst);
-    if (out && !dp_zoom.world && dst != ground())       /* the interface beside the town it does draw: parts of it are blended over what an earlier turn has left there */
-        out = e < E_FILL && I32(r) >= dp_zoom.x && I32(r + 4) >= dp_zoom.y && I32(r) + I32(r + 16) <= dp_zoom.x + dp_zoom.w && I32(r + 4) + I32(r + 20) <= dp_zoom.y + dp_zoom.h;
+    if (out && !q->world && dst != ground())            /* the interface beside the town it does draw: parts of it are blended over what an earlier turn has left there */
+        out = e < E_FILL && I32(r) >= q->x && I32(r + 4) >= q->y && I32(r) + I32(r + 16) <= q->x + q->w && I32(r + 4) + I32(r + 20) <= q->y + q->h;
     if (g_on) entry(e, sp);
     return out;
 }
@@ -480,7 +604,7 @@ static int entry(int e, const uint32_t *sp)
         if (c.w <= 0 || c.h <= 0 || (c.clip && (c.dx >= c.cx + c.cw || c.dy >= c.cy + c.ch || c.dx + c.w <= c.cx || c.dy + c.h <= c.cy))) return 0;
     }
     if (dp.renderer == CHECK) c.caller = caller(sp);
-    const int town = dp_zoom.world && dst == U32(SGL(0x5080b38));
+    int town = zoomed()->world && dst == U32(SGL(0x5080b38));
     target *t = NULL;
     if (e < E_FILL) {                                   /* the source first: it may have to make room */
         const surf s = look(src); const int palette = U32(a + 0x34) != 0;
@@ -509,7 +633,10 @@ static int entry(int e, const uint32_t *sp)
         }
     }
     const uint32_t from = t ? t->object : 0;
-    if (town && e != E_LINE && g_label && g_labels < LABELS) {
+    if (town && dp_sea.on) {
+        town = !sea_call(&c);
+        if (c.entry == E_COUNT) return 0;
+    } else if (town && e != E_LINE && g_label && g_labels < LABELS) {
         const int id = dp_zoom.label ? dp_zoom.label : e == E_FILL || (e < E_FILL && letters_of(src)) ? dp_zoom_tooltip(c.dx, c.dy, c.w, c.h) : 0;
         if (id) { g_label[g_labels].id = id; g_label[g_labels++].c = c; return 0; }
     }
@@ -544,10 +671,31 @@ void dp_mirror_written(const void *bits) { if (g_on && (uint32_t)(uintptr_t)bits
 
 /* The ripples shift and shade pixels of the locked secondary surface, reading what they have just written: no shader repeats that, so the blocks of 8 x 8 go up.
  * (An object that changes the arguments or the fields 12017, 12018 has to be put back only after this.) */
+/* .. but the zoomed town has nothing to be equal to: there the card reckons, from the heights of the field (t[9], rows of width + 2) */
+static void zoomed_ripples(const int *t, int ox, int oy, const int *clip)
+{
+    const int blocks = min(t[11], 4000); const int16_t *b = (const int16_t *)t + 27;
+    if (!g_on || !listening() || blocks <= 0) return;
+    const target *to = world();
+    if (!to) return;
+    const uint32_t at = to->at, bytes = (blocks * 81 + 3) & ~3u; const int w = to->w, h = to->h, wrap = g_ring + bytes > M_STORE_BYTES;
+    if (wrap) g_ring = STORE_END;
+    m_store *s = room(sizeof *s + bytes);
+    if (!s) return;
+    *s = (m_store){ .tag = M_STORE, .flush = wrap, .at = g_ring, .bytes = bytes };
+    uint8_t *p = (uint8_t *)(s + 1);
+    for (int k = 0; k < blocks; k++) for (int y = 0; y < 9; y++, p += 9) memcpy(p, (const void *)(uintptr_t)(t[9] + (8 * b[4 * k] + y) * (t[1] + 2) + 8 * b[4 * k - 1]), 9);
+    m_ripples *r = room(sizeof *r + blocks * 4);
+    if (!r) return;
+    *r = (m_ripples){ .tag = M_RIPPLES, .count = blocks, .dst = at, .dst_w = w, .dst_h = h, .heights = g_ring, .x0 = max(clip[0], 0), .y0 = max(clip[1], 0), .x1 = min(clip[2], w), .y1 = min(clip[3], h) };
+    g_ring += bytes;
+    int16_t *q = (int16_t *)(r + 1);
+    for (int k = 0; k < blocks; k++) *q++ = 8 * b[4 * k - 1] - t[12017] - ox, *q++ = 8 * b[4 * k] - t[12018] - oy;
+}
 static int (__thiscall *ripples_was)(int *t, uint32_t pixels, int ox, int oy, const int *clip, int pitch);
 static int __thiscall ripples(int *t, uint32_t pixels, int ox, int oy, const int *clip, int pitch)
 {
-    if (dp_zoom.on && !dp_zoom.test) { g_told = 1; return 0; }                 /* it reads and writes the CPU's surface, which is neither up to date nor large enough */
+    if (dp_zoom.on && !dp_zoom.test) { g_told = 1; zoomed_ripples(t, ox, oy, clip); return 0; }        /* the CPU's surface is neither up to date nor large enough */
     const int r = ripples_was(t, pixels, ox, oy, clip, pitch), blocks = t[11];
     if (!g_on || !g_locked || !listening() || look(g_locked).pixels != pixels) return r;
     const uint64_t t0 = ticks();
@@ -641,9 +789,9 @@ int dp_mirror_frame(const void *bits, int pitch, int w, int h, unsigned serial) 
     if (g_hooks < 0 || GetCurrentThreadId() != om_thread) return 0;
     if (!dp.renderer) g_on = 0;
     if (!dp.renderer) return 0;
-    static int zoomed;                                  /* once the wheel was used the mirror stays: a new beginning takes some pictures */
-    if (dp_zoom.on) zoomed = 1;
-    const int scale = scale_for(w, h), idle = scale == 1 && dp.renderer == AUTO && !dp_zoom.need && !(zoomed && dp_zoom.enabled), blind = dp_zoom.on && !dp_zoom.test;
+    static int used;                                    /* once the wheel was used the mirror stays: a new beginning takes some pictures */
+    if (dp_zoom.on || dp_sea.on) used = 1;
+    const int scale = scale_for(w, h), idle = scale == 1 && dp.renderer == AUTO && !dp_zoom.need && !dp_sea.need && !(used && dp_zoom.enabled), blind = zoomed()->on && !zoomed()->test;
     if (g_on) {
         if (g_locked) changed(g_locked), g_locked = 0;
         if (g_epoch != g_wanted) g_on = 0, g_troubles++;
@@ -661,7 +809,8 @@ int dp_mirror_frame(const void *bits, int pitch, int w, int h, unsigned serial) 
             g_waited = waited + ticks() - before;
             if ((f = room(sizeof *f))) *f = (m_frame){ .tag = M_CHECK, .large = dp.renderer == CHECK && !g_sharp, .serial = serial, .frame = om_frame };
         }
-        if (!(trusted && dp_zoom_hide()) && (f = room(sizeof *f))) *f = (m_frame){ .tag = M_FRAME, .serial = serial, .frame = om_frame };
+        const int hide = dp_zoom_hide() | dp_sea_hide();
+        if (!(trusted && hide) && (f = room(sizeof *f))) *f = (m_frame){ .tag = M_FRAME, .serial = serial, .frame = om_frame };
         if (g_on) { send(); g_tick++; ok = trusted; if (!fresh()) g_on = 0; }
         const uint32_t k = card.fonts;
         if (g_on && k >> 8 == (uint32_t)g_epoch && (int)(k & 255) != g_fonts_shown && !g_redraw) g_fonts_shown = k & 255, g_redraw = 1;

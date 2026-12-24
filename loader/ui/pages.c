@@ -20,7 +20,7 @@ static const om_row display[] = {
     DISPLAY(OM_CHOICE, "Letters", "renderer", "auto", "Sharp: where the picture is enlarged, the graphics card draws it with finer letters. Everything else looks the same.", .choices = renderer, .off = without_card),
     DISPLAY(OM_CHOICE, "Frames per second", "fps", "auto", "How often a new picture is drawn. The game itself keeps its original pace.", .choices = fps),
     DISPLAY(OM_CHOICE, "Town scrolling", "scroll", "smooth", "Smooth: the town glides pixel by pixel. In steps: it jumps from cell to cell, as in 2003.", .choices = scroll),
-    DISPLAY(OM_SWITCH, "Zoom with the wheel", "zoom", "on", "The mouse wheel brings the town closer or shows more of it. Home or a click with the wheel goes back. Needs a graphics card, sharp letters and smooth scrolling.", .off = no_zoom),
+    DISPLAY(OM_SWITCH, "Zoom with the wheel", "zoom", "on", "The mouse wheel brings the town or the sea map closer or shows more of it. Home or a click with the wheel goes back. Needs a graphics card, sharp letters and smooth scrolling.", .off = no_zoom),
     DISPLAY(OM_SWITCH, "Vertical sync", "vsync", "on", "Shows whole pictures only, without tearing."),
     DISPLAY(OM_CHOICE, "Mouse pointer", "pointer", "system", "Who draws the quill: the system, so that it follows the hand at once, or the game, as in the original.", .choices = pointer),
     DISPLAY(OM_SWITCH, "Keep mouse inside", "confine", "on", "The mouse cannot leave the picture while you play. Alt+Tab sets it free."),

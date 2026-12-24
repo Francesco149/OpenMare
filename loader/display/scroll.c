@@ -198,7 +198,7 @@ static int THIS my_shift(int *v)
 {
     static int *of, left, top;
     if (!g_on) { of = NULL; return real_shift(v); }
-    if (of != v || (!SHIFTED(v) && v[WAS_ROW] == v[ROW] && v[WAS_COL] == v[COL])) left = v[LEFT], top = v[TOP];     /* all is drawn anew: nothing to move */
+    if (of != v || (!dp_zoom.on && !SHIFTED(v) && v[WAS_ROW] == v[ROW] && v[WAS_COL] == v[COL])) left = v[LEFT], top = v[TOP];     /* all is drawn anew: nothing to move */
     if (dp_zoom.on) SHIFTED(v) = 0;                     /* the screen is drawn anew in every turn, and the CPU's has nothing to move */
     int row = v[ROW], col = v[COL], was_row = v[WAS_ROW], was_col = v[WAS_COL], w = v[CELL_W], h = v[HALF_H];
     v[CELL_W] = v[HALF_H] = 1; v[ROW] = v[TOP]; v[COL] = v[LEFT]; v[WAS_ROW] = top; v[WAS_COL] = left;

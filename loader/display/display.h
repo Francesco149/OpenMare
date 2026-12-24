@@ -54,6 +54,10 @@ unsigned dp_mirror_troubles(void);                      /* so many times the car
 int dp_mirror_alive(void);                              /* it listens */
 int dp_mirror_trusted(void);                            /* .. and is shown */
 void dp_mirror_world(int begin);                        /* around the drawing of the town, while dp_zoom.on */
+enum { SEA_END, SEA_GROUND, SEA_MARKS, SEA_ABOVE };     /* the sea map, while dp_sea.on: what is zoomed, what keeps its size, what is zoomed and lies over that */
+void dp_mirror_sea(int layer);
+void dp_mirror_flat(int on);                            /* the next marks are where they belong on the screen already */
+int dp_mirror_mark_at(int x, int y);                    /* the last picture has such a mark there */
 
 /* present.cpp */
 void dp_present_mirror_only(void);                      /* a device and the thread, no window: for tests */
@@ -84,8 +88,9 @@ typedef struct {
     int world, label;                                   /* the view is being drawn at the moment; a label of a ship */
     int x, y, w, h;                                     /* the view's place on the screen */
     double z, cx, cy;                                   /* zoom; the corner of what is seen, from the view's own, in its pixels */
+    uint32_t sprite[4], arrow; int bob;                 /* sea map: pictures of the ships and of the arrow above a chosen one; how high that is just now */
 } dp_zoom_state;
-extern dp_zoom_state dp_zoom;
+extern dp_zoom_state dp_zoom, dp_sea;                   /* never both `on` */
 int dp_zoom_set(int on);
 int dp_zoom_wheel(POINT game, int delta);
 int dp_zoom_key(int key);
@@ -95,6 +100,17 @@ void dp_zoom_moved(int *view, double x, double y);
 int dp_zoom_gliding(void);
 int dp_zoom_hide(void);
 int dp_zoom_tooltip(int x, int y, int w, int h);
+void dp_zoom_tell(double want);
+int dp_zoom_blind(void);                                /* a host: nothing is drawn */
+
+/* sea.c: the same for the sea map */
+void dp_sea_set(int on);
+void dp_sea_turn(double want);
+int dp_sea_wheel(POINT game, int delta);
+int dp_sea_key(void);
+int dp_sea_click(POINT game);
+int dp_sea_zoom(double *z, int set);
+int dp_sea_hide(void);
 
 #ifdef __cplusplus
 }

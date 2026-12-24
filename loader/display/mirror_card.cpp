@@ -15,7 +15,7 @@
 struct Op { uint32_t kind, fetch, src, pitch; int32_t rect[4], at[2], step[2]; uint32_t colour, key, palette, mask; int32_t last[2]; uint32_t glyphs, white; };
 struct Tile { uint32_t target, pitch; int32_t x, y, w, h; uint32_t first, count; };
 enum { KEY, BLEND, COPY, ADD, ADD_COLOUR, MUL, MUL_COLOUR, MUL2, TINT, FILL, FILL_ADD, FILL_MUL };                     /* as in mirror.hlsl */
-enum { PIXELS, INDEXED, MASKED, TARGET, SMOOTH, SMOOTH_TARGET, SWAPPED, WORLD };
+enum { PIXELS, INDEXED, MASKED, TARGET, SMOOTH, SMOOTH_TARGET, SWAPPED, WORLD, RIPPLE, LAYER };
 enum { LINE = 1, STEEP = 2, UP = 4, DIAGONAL = 8 };
 
 enum { MAX_OPS = 8192, MAX_TILES = 65536, MAX_LINKS = 1 << 18, MAX_AREAS = 32 };       /* MAX_TILES: also what one dispatch can have (65,535) and two of the largest screens */
@@ -243,7 +243,7 @@ static void draw(const m_call &c, Op &o, const m_call *source)
     }
     if (from) from->read = 1;
     to->written = 1;
-    const int whole = (o.kind == COPY && o.fetch != SMOOTH && o.fetch != SMOOTH_TARGET) || (o.kind == FILL && !(o.fetch & LINE) && o.colour >> 24 == 255);
+    const int whole = (o.kind == COPY && o.fetch != SMOOTH && o.fetch != SMOOTH_TARGET && o.fetch != LAYER) || (o.kind == FILL && !(o.fetch & LINE) && o.colour >> 24 == 255);
     for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++)
         enter(to, x, y, whole && x * 16 >= o.rect[0] && y * 16 >= o.rect[1] && x * 16 + 16 <= o.rect[2] && y * 16 + 16 <= o.rect[3]);
     g->op[g_ops++] = o;
@@ -396,11 +396,30 @@ static void world(const m_world &w)
 {
     m_call c = {}; Op o = {};
     c.dst = w.dst; c.dst_w = w.dst_w; c.dst_h = w.dst_h; c.src = w.src; c.src_w = w.src_w;
-    o.kind = COPY; o.fetch = WORLD; o.src = w.src; o.pitch = w.src_w; o.mask = w.filter;
+    o.kind = COPY; o.fetch = w.over ? LAYER : WORLD; o.palette = w.over; o.src = w.src; o.pitch = w.src_w; o.mask = w.filter;
     o.rect[0] = w.x; o.rect[1] = w.y; o.rect[2] = w.x + w.w; o.rect[3] = w.y + w.h;
     o.at[0] = int(bits(w.cx)); o.at[1] = int(bits(w.cy)); o.step[0] = o.step[1] = int(bits(w.step));
     o.colour = w.x0; o.key = w.y0; o.last[0] = w.x1 - 1; o.last[1] = w.y1 - 1;
     draw(c, o, &c);
+}
+
+/* The blocks are drawn into the scratch target, one behind the other, and only then put where they belong: so all of them read the ground as it was, and no seam between two can be seen */
+static void ripples(const m_ripples &r)
+{
+    const int16_t *b = (const int16_t *)(&r + 1); const int across = g_begin.w / 8, count = low(r.count, across * (g_begin.h / 8));      /* the game has 4,000 at most, 800 x 600 room for 7,500 */
+    m_call s = scratch(), c = {};
+    s.src = c.dst = r.dst; s.src_w = c.dst_w = r.dst_w; c.dst_h = r.dst_h;
+    for (int i = 0; i < count; i++) {
+        Op o = {}; const int x = i % across * 8, y = i / across * 8;
+        o.kind = COPY; o.fetch = RIPPLE; o.src = r.dst; o.pitch = r.dst_w; o.mask = r.heights + 81 * i; o.at[0] = b[2 * i]; o.at[1] = b[2 * i + 1];
+        o.rect[0] = x; o.rect[1] = y; o.rect[2] = x + 8; o.rect[3] = y + 8;
+        o.colour = r.x0; o.key = r.y0; o.last[0] = r.x1 - 1; o.last[1] = r.y1 - 1;
+        draw(s, o, &s);
+    }
+    for (int i = 0; i < count; i++) {
+        const int x = b[2 * i], y = b[2 * i + 1], x0 = high(x, r.x0), y0 = high(y, r.y0), x1 = low(x + 8, r.x1), y1 = low(y + 8, r.y1);
+        if (x0 < x1 && y0 < y1) copy(s.dst, s.dst_w, c, i % across * 8 + x0 - x, i / across * 8 + y0 - y, x0, y0, x1 - x0, y1 - y0);
+    }
 }
 
 /* ---- the finished picture ---- */
@@ -470,6 +489,7 @@ long card_draw(const uint8_t *p, uint32_t bytes)
             }
             p += sizeof *s + s->bytes;
         } else if (*p == M_WORLD) { world(*(const m_world *)p); p += sizeof(m_world); }
+        else if (*p == M_RIPPLES) { const m_ripples *r = (const m_ripples *)p; ripples(*r); p += sizeof *r + r->count * 4; }
         else if (*p == M_CALL) { call(*(const m_call *)p); p += sizeof(m_call); }
         else if (*p == M_FONT) {
             const m_font *f = (const m_font *)p;

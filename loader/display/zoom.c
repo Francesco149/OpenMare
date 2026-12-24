@@ -8,6 +8,7 @@
  * At zoom 1 none of that is in force: the game draws as ever, and one turn that draws everything brings the CPU's surfaces up to date again. */
 #include "display.h"
 #include <math.h>
+#include <stdlib.h>
 
 #define THIS __attribute__((thiscall))
 #define CLIENT_W AT(int, 0x6dcce0)
@@ -23,8 +24,9 @@ static double g_want = 1;                               /* what the player has c
 static double g_from, g_ms;                             /* the glide: where it began, how long it has gone on; g_ms < 0: none */
 static double g_px, g_py;                               /* the corner of what is seen, in the view's pixels from the map's origin (as LEFT, TOP) */
 static double g_ax, g_ay; static int g_mx, g_my;        /* this point of the map stays below this pixel of the view's place */
-static int g_bottom;                                    /* the lower edge for town_view_on_mouse */
+static int g_bottom;                                    /* the lower edge for town_view_on_mouse and for what makes ripples */
 
+int dp_zoom_blind(void) { return g_blind; }
 static int *town(void) { return AT(int *, 0x6e51ac); }
 static int may(const int *v)                            /* a town, seen, and no battle */
 {
@@ -44,12 +46,34 @@ static void anew(int *v)                                /* the ground too */
     int **buffer = (int **)v[BUFFER];
     ((void (THIS *)(void *))(uintptr_t)(*buffer)[13])(buffer);
 }
+/* The ripples' field of heights has the size of the screen and forgets everything with another size.  A larger view needs a larger one; what moves in it stays.  Smaller again only in the next
+ * turn (turn()): until then the game has not yet moved it along with the ground */
+enum { WAVES = 360, FIELD_W = 1, FIELD_H = 2, NOW = 6, BEFORE = 7, BLOCKS = 11, FIRST = 26 };      /* of the view, then of the field, in ints; FIRST: in int16, x and y of a block, 8 bytes each */
+static void field(int *v, int w, int h)
+{
+    int *r = v + WAVES; const int was = r[FIELD_W], n = min(r[BLOCKS], 4000);
+    if (!((const uint8_t *)v)[1316] || !was || (r[FIELD_W] == w && r[FIELD_H] == h)) return;
+    struct { int16_t x, y; uint8_t now[8][8], before[8][8]; } *k = malloc((n + 1) * sizeof *k);
+    if (!k) return;
+    for (int i = 0; i < n; i++) {
+        k[i].x = ((int16_t *)r)[FIRST + 4 * i]; k[i].y = ((int16_t *)r)[FIRST + 1 + 4 * i];
+        for (int y = 0; y < 8; y++) for (int b = 0; b < 2; b++) memcpy(b ? k[i].before[y] : k[i].now[y], (void *)(uintptr_t)(r[b ? BEFORE : NOW] + (8 * k[i].y + y) * (was + 2) + 8 * k[i].x), 8);
+    }
+    ((void (THIS *)(int *, int, int))(uintptr_t)0x59da40)(r, w, h);
+    for (int i = 0; i < n; i++) {
+        if (k[i].x < 0 || k[i].y < 0 || k[i].x >= w / 8 || k[i].y >= h / 8) continue;
+        ((void (THIS *)(int *, int, int))(uintptr_t)0x59e290)(r, k[i].x, k[i].y);
+        for (int y = 0; y < 8; y++) for (int b = 0; b < 2; b++) memcpy((void *)(uintptr_t)(r[b ? BEFORE : NOW] + (8 * k[i].y + y) * (w + 2) + 8 * k[i].x), b ? k[i].before[y] : k[i].now[y], 8);
+    }
+    free(k);
+}
 static void size(int *v, int w, int h)
 {
     if (h % 11 == 1) h++;                               /* a height with holes along the lower edge: size.c */
     if (v[W] == w && v[H] == h) return;
     int **buffer = (int **)v[BUFFER];
     v[W] = w; v[H] = h;
+    field(v, max(v[X] + w, v[WAVES + FIELD_W]), max(v[Y] + h, v[WAVES + FIELD_H]));
     ((void (THIS *)(void *, int, int, int, int))(uintptr_t)(*buffer)[3])(buffer, w, h, v[X], v[Y]);
     anew(v);
     int *mini = AT(int *, 0x6e51c0);                    /* its frame looks at the cell only */
@@ -113,6 +137,7 @@ static void turn(void)
     const int can = g_enabled && may(v) && om_town_smooth;
     g_bottom = CLIENT_H;
     dp_zoom.need = can && (g_want != 1 || g_test);
+    if (can && g_hooked > 0) field(v, max(CLIENT_W, v[X] + v[W]), max(CLIENT_H, v[Y] + v[H]));
     if (dp_zoom.on && (!can || !(g_blind || dp_mirror_alive()))) {
         static DWORD at[3]; static int n;       /* it comes back by itself once the card is trusted again; but not after three failures within two minutes */
         if (can && dp_mirror_troubles() != before) {
@@ -172,10 +197,10 @@ static int over(POINT p, const int *v)                  /* the mouse is above th
     const int w = dp_zoom.on ? dp_zoom.w : v[W], h = dp_zoom.on ? dp_zoom.h : v[H];
     return !AT(int, 0x6cc3bc) && p.x >= v[X] && p.y >= v[Y] && p.x < v[X] + w && p.y < v[Y] + h;       /* 6cc3bc: open parchment windows */
 }
-static void tell(void)
+void dp_zoom_tell(double want)                          /* .. and how to get back */
 {
     char t[60];
-    wsprintfA(t, g_want == 1 ? "Zoom 100%%" : "Zoom %d%%   (Home: 100%%)", (int)(g_want * 100 + 0.5));
+    wsprintfA(t, want == 1 ? "Zoom 100%%" : "Zoom %d%%   (Home: 100%%)", (int)(want * 100 + 0.5));
     om_notice(t);
 }
 static void step(int way, POINT p)
@@ -187,7 +212,7 @@ static void step(int way, POINT p)
     else to = 1;
     const int same = to == g_want;
     g_want = to;
-    tell();
+    dp_zoom_tell(g_want);
     if (same) return;
     g_mx = p.x - v[X]; g_my = p.y - v[Y];
     g_seen = 1;
@@ -197,6 +222,7 @@ int dp_zoom_wheel(POINT p, int delta)                   /* 1 = it was for the zo
 {
     static int sum;
     int *v = town();
+    if (dp_sea_wheel(p, delta)) return 1;
     if (!g_enabled || !om_town_smooth || !dp.renderer || !may(v) || !over(p, v)) return sum = 0;
     if (GetKeyState(VK_MBUTTON) < 0) return 1;          /* the map is being dragged */
     if (sum * delta < 0) sum = 0;
@@ -208,6 +234,7 @@ int dp_zoom_wheel(POINT p, int delta)                   /* 1 = it was for the zo
 int dp_zoom_click(POINT p)                              /* the middle button, pressed and released without moving: back to 1 */
 {
     const int *v = town();
+    if (dp_sea_click(p)) return 1;
     if (!g_enabled || !om_town_smooth || !may(v) || !over(p, v) || g_want == 1) return 0;
     step(0, p);
     return 1;
@@ -216,7 +243,9 @@ int dp_zoom_key(int key)                                /* Home, Ctrl+0: back to
 {
     int *v = town();
     const int home = key == VK_HOME && !AT(uint8_t, 0x6dd5de), zero = (key == '0' || key == VK_NUMPAD0) && GetKeyState(VK_CONTROL) < 0;        /* 6dd5de: a field for text has the keyboard */
-    if (!g_enabled || !om_town_smooth || !(home || zero) || !may(v)) return 0;
+    if (!(home || zero)) return 0;
+    if (dp_sea_key()) return 1;
+    if (!g_enabled || !om_town_smooth || !may(v)) return 0;
     step(0, (POINT){ v[X] + (dp_zoom.on ? dp_zoom.w : v[W]) / 2, v[Y] + (dp_zoom.on ? dp_zoom.h : v[H]) / 2 });
     return 1;
 }
@@ -282,17 +311,21 @@ static int THIS my_begin(int *b)
     return r;
 }
 
+static int (THIS *real_mark)(int *, int, int, int, int *);     /* the ripples' dirty rectangles: all is drawn anyway, and places beyond the screen are nothing for the clipper */
+static int THIS my_mark(int *r, int region, int x, int y, int *clip) { return dp_zoom.on && town() && r == town() + WAVES ? 0 : real_mark(r, region, x, y, clip); }
+
 static int hooks(void)
 {
-    static const uint8_t cmp[6] = { 0x8b, 0x15, 0xe4, 0xcc, 0x6d, 0x00 };      /* 587ada: mov edx, [client_h]: the view may be higher now */
+    static const struct { uint32_t va; uint8_t code[6]; } below[] = {           /* compare with the screen's height, and the view may be higher now: */
+        { 0x587ada, { 0x8b, 0x15, 0xe4, 0xcc, 0x6d, 0x00 } },                      /* the mouse: mov edx, [client_h] */
+        { 0x5986e1, { 0x3b, 0x05, 0xe4, 0xcc, 0x6d, 0x00 } }, { 0x58c240, { 0x3b, 0x05, 0xe4, 0xcc, 0x6d, 0x00 } }, { 0x58c2a3, { 0x3b, 0x0d, 0xe4, 0xcc, 0x6d, 0x00 } } };      /* what makes ripples: cmp eax / ecx, [client_h] */
     static const struct { uint32_t slot, was; void *fn; } slot[] = { { 0x40, 0x402470, my_get_size }, { 0x44, 0x4bdac0, my_get_w }, { 0x48, 0x4bdae0, my_get_h } };
     const uint32_t bottom = (uint32_t)(uintptr_t)&g_bottom;
-    uint8_t now[6]; memcpy(now, cmp, 6); memcpy(now + 2, &bottom, 4);
     g_bottom = CLIENT_H;
-    if (!om_patch(0x587ada, cmp, now, 6)) return 0;
+    for (int i = 0; i < 4; i++) { uint8_t now[6]; memcpy(now, below[i].code, 6); memcpy(now + 2, &bottom, 4); if (!om_patch(below[i].va, below[i].code, now, 6)) return 0; }
     for (int i = 0; i < 3; i++) { const uint32_t fn = (uint32_t)(uintptr_t)slot[i].fn; if (!om_patch(0x677998 + slot[i].slot, &slot[i].was, &fn, 4)) return 0; }
     return om_hook(0x587aa0, (void *)my_mouse, (void **)&real_mouse) && om_hook(0x598700, (void *)my_set_size, (void **)&real_set_size) && om_hook(0x588880, (void *)my_draw, (void **)&real_draw) &&
-           om_hook(0x56c370, (void *)my_overlays, (void **)&real_overlays) && om_hook(0x56c010, (void *)my_name, (void **)&real_name) && om_hook(0x5864a0, (void *)my_begin, (void **)&real_begin);
+           om_hook(0x56c370, (void *)my_overlays, (void **)&real_overlays) && om_hook(0x56c010, (void *)my_name, (void **)&real_name) && om_hook(0x5864a0, (void *)my_begin, (void **)&real_begin) && om_hook(0x59eb00, (void *)my_mark, (void **)&real_mark);
 }
 int dp_zoom_set(int on)                                 /* any time between two frames; 1 = done */
 {
@@ -300,12 +333,14 @@ int dp_zoom_set(int on)                                 /* any time between two 
     if (on && !g_hooked) {
         om_hooks_begin();
         g_hooked = hooks() ? 1 : -1;
+        dp_sea_set(1);
         om_hooks_end();
         if (g_hooked < 0) om_log("zoom: the game is not the one it knows: off");
         else if (!g_blind) om_on_frame(turn);
     }
     if (!on) g_want = 1;                                /* turn() brings it back */
     g_enabled = dp_zoom.enabled = on && g_hooked > 0;
+    if (!on || g_hooked) dp_sea_set(on);
     g_test = g_enabled && om_get_int("dev", "zoom-test", 0);
     return 1;
 }
@@ -326,6 +361,7 @@ static int __cdecl my_end(void)
     blind();
     if (++n == g_after) g_want = g_later;
     turn();
+    dp_sea_turn(g_want);
     return r;
 }
 void om_zoom_host(int percent)
@@ -340,7 +376,7 @@ static int town_zoom(double *z, int set);
 __declspec(dllexport) int OpenMareZoom(int percent)      /* for tests, from the dev server: the middle stays; 0 only asks */
 {
     double z = percent / 100.0;
-    return town_zoom(&z, percent != 0) ? (int)(z * 100 + 0.5) : 0;
+    return dp_sea_zoom(&z, percent != 0) || town_zoom(&z, percent != 0) ? (int)(z * 100 + 0.5) : 0;
 }
 static int town_zoom(double *z, int set)
 {

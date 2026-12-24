@@ -46,7 +46,7 @@ void dp_present_picture(const void *bits, int pitch, int w, int h)
     static unsigned serial;
     if (dp.stats) QueryPerformanceCounter(&a);
     if (dp_mirror_frame(bits, pitch, w, h, ++serial)) goto done;
-    if ((dp_zoom.on && !dp_zoom.test) || dp_zoom_hide()) goto done;           /* the CPU has not drawn this one, or it would only flash up */
+    if ((dp_zoom.on && !dp_zoom.test) || dp_sea.on || dp_zoom_hide() || dp_sea_hide()) goto done;           /* the CPU has not drawn this one, or it would only flash up */
     if (f->room < n) {
         if (f->bits) VirtualFree(f->bits, 0, MEM_RELEASE);
         f->bits = (uint8_t *)VirtualAlloc(NULL, n, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);

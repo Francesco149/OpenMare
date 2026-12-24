@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """network.py: a network game of two copies on this machine, one host and one guest, under wine, hidden and muted; both play, the game saves, the two saves are compared.
 
-  network.py CASE [--keep] [--minutes N]      control | join | mixed | nofix | editions; --keep leaves the two games running
+  network.py CASE [--keep] [--minutes N]      control | join | mixed | nofix | editions | zoom; --keep leaves the two games running
   network.py load CASE                        both load the save CASE has made, then save and compare again
   network.py compare A.pat B.pat              only the comparison (the .pst beside them too)
 
@@ -284,6 +284,9 @@ def sides(case):
         return Side("a", ini=full), Side("b", ini=full + "; mods.fixes=off")
     if case == "editions":
         return Side("a", ini=full), Side("b", "steam", ini=full)
+    if case == "zoom":                                  # the graphics card is a program here: a few pictures a second, so it gets time
+        slow = f"display.renderer=mirror; dev.patience=4000; {COMFORT_ON}"
+        return Side("a", ini=slow), Side("b", ini=slow)
     raise SystemExit("no such case: " + case)
 
 
@@ -497,7 +500,34 @@ def logs(a, b, out, say):
     return not bad
 
 
-def play(a, b, minutes, out, say):
+def zoom(s, percent):
+    s.lua(f"local f = require('ffi') pcall(f.cdef, 'int OpenMareZoom(int);') return f.load('winmm.dll').OpenMareZoom({percent})")
+    time.sleep(6)
+
+
+def zoomed(a, b, minutes, out, say):
+    """the host on the sea map, the guest in his town, both at changing zooms; the host gives an order on the zoomed map"""
+    a.do("key F8; wait 4")
+    end, n = time.time() + 60 * minutes, 0
+    while time.time() < end or n < 3:
+        za, zb = ((70, 50), (200, 150), (300, 80))[n % 3]
+        zoom(a, za), zoom(b, zb)
+        if n < 3:
+            x, y = ((a.gw - 280) // 2, (a.gh + 42) // 2)
+            a.click(x, y, 2)
+            a.click(x + 60, y - 40, 2, how="rclick")
+            a.shot(f"zoom{za}", out), b.shot(f"zoom{zb}", out)
+        say(f"  zoom: host {a.lua('mod.game.sea_place()')} at {za}, guest {b.lua('mod.game.town_place()')} at {zb}")
+        n += 1
+        time.sleep(15)
+    zoom(a, 100), zoom(b, 100)
+    x, y = DOT[a.gw, a.gh]
+    a.lua("return mod.sym.call('ui_nav_map_set_visible', 'char __thiscall (void *, char)')(mod.sym.ptr('g_ui_nav_map')[0], 1)")      # the own town's middle again
+    time.sleep(2)
+    a.mid(x, y, wait=5, how="dclick")
+
+
+def play(a, b, minutes, out, say, case=""):
     for s, goods in ((a, (16, 0, 4)), (b, (1, 16, 0))):     # cheap goods: there has to be money left to build
         trade(s, goods)
     say("  traded")
@@ -512,7 +542,9 @@ def play(a, b, minutes, out, say):
     for s in (a, b):
         mods_at_work(s)
     peek(a, b, "in the game", say)
-    end = time.time() + 60 * minutes
+    if case == "zoom":
+        zoomed(a, b, minutes, out, say)
+    end = time.time() + (0 if case == "zoom" else 60 * minutes)
     while time.time() < end:
         time.sleep(30)
         for s in (a, b):
@@ -559,7 +591,7 @@ def run(case, minutes, keep, load=False):
             start_new(a, b, out)
             for s in (a, b):
                 s.shot("start", out)
-            play(a, b, minutes, out, say)
+            play(a, b, minutes, out, say, case)
         name = "NET2" if load else "NET1"
         pa, pb = save(a, b, name, out)
         say(f"  {name}:")

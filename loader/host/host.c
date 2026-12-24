@@ -313,15 +313,17 @@ static int l_folders(lua_State *L)                      /* the folders in openma
 
 static int panic(lua_State *L) { om_log("Lua: %s", lua_tostring(L, -1)); return 0; }
 
-static int l_town_place(lua_State *L)                   /* [x, y] -> x, y; nothing without a town */
+static int l_place(lua_State *L, int (*fn)(int *, int *, int))      /* [x, y] -> x, y; nothing without a town / a sea map */
 {
     int x = 0, y = 0, set = lua_gettop(L) >= 2;
     if (set) x = (int)floor(luaL_checknumber(L, 1)), y = (int)floor(luaL_checknumber(L, 2));
-    if (!om_town_place(&x, &y, set)) return 0;
+    if (!fn(&x, &y, set)) return 0;
     lua_pushinteger(L, x); lua_pushinteger(L, y);
     return 2;
 }
 
+static int l_town_place(lua_State *L) { return l_place(L, om_town_place); }
+static int l_sea_place(lua_State *L) { return l_place(L, om_sea_place); }
 static int l_notice(lua_State *L) { lua_pushboolean(L, om_notice(luaL_checkstring(L, 1))); return 1; }
 static int l_notice_shown(lua_State *L) { lua_pushboolean(L, om_notice_shown()); return 1; }
 
@@ -330,7 +332,7 @@ static int lua_start(void)
     static const luaL_Reg fn[] = {
         { "log", l_log }, { "loader_log", l_loader_log }, { "error", l_error }, { "main", l_main }, { "on_frame", l_on_frame }, { "frame", l_frame }, { "id", l_id },
         { "get", l_get }, { "get_on", l_get_on }, { "set", l_set }, { "stage", l_stage }, { "new_mod", l_new_mod }, { "keep", l_keep }, { "call", l_call },
-        { "switch_off", l_switch_off }, { "native", l_native }, { "folders", l_folders }, { "town_place", l_town_place },
+        { "switch_off", l_switch_off }, { "native", l_native }, { "folders", l_folders }, { "town_place", l_town_place }, { "sea_place", l_sea_place },
         { "notice", l_notice }, { "notice_shown", l_notice_shown }, { NULL, NULL } };
     lua_State *L = g_L = luaL_newstate();
     if (!L) { om_log("mods: no memory for Lua"); return 0; }

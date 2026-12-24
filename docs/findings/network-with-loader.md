@@ -5,7 +5,7 @@ clock was "very fast" (20 seconds a day, the lobby's highest; F12 does nothing i
 went up was checked in "join" and "mixed", by the gold; not in the other runs).
 
 ## Setting such a test up
-`python3 loader/tools/ml.py build`, then `python3 loader/tests/network.py control | join | mixed | nofix | editions` and `.. load CASE` (two games, own folders and displays). By hand:
+`python3 loader/tools/ml.py build`, then `python3 loader/tests/network.py control | join | mixed | nofix | editions | zoom` and `.. load CASE` (two games, own folders and displays). By hand:
 1. Host: Multiplayer, Network, Create game, settings, OK. Guest: Multiplayer, **Internet**, Join game, **click the address field**, 127.0.0.1, OK. (Two copies on one machine cannot search by LAN while hosting.)
 2. Guest: name, home town, Use, Ready. Host: every open seat to "not available" (else Start stays grey), Start.
 3. A save on the host (Options, Save game) is written on **both** computers at the same moment, `save\Mehr\NAME.pat` and `.pst`; so is the original's own `AUTO`, every few minutes.
@@ -37,6 +37,7 @@ error has occured" and a save `NETZWERK` on both; the changed gold alone had bro
 | mixed | loader, all on, 1920x1080, fps 144, smooth scrolling | loader, everything off, 1280x1024, fps 50, original scrolling | same (833, 859) |
 | nofix | loader, all on | loader, `[mods] fixes = off` | same (943, 871) |
 | editions | loader, GOG | loader, Steam's code (its wrapper taken off) | same (828, 838) |
+| zoom (2026-12-24) | loader, GOG, on the sea map at 0.7, 2 and 3, sending his ship from there | loader, GOG, in the town at 0.5, 1.5 and 0.8 | same (826, 835) |
 | load mixed | the save of "mixed", loader, both settings as there | | loads on both, same (602) |
 | load join | the save of "join", original | loader | loads on both, same (896) |
 
