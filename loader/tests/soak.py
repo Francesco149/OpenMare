@@ -63,7 +63,9 @@ def card():
             s = win("lua", "return OM_SOAK()")
             print(s, file=f, flush=True)
             m = re.search(r"frame (\d+)", s)
-            bad = "NO ANSWER" if not m else "STANDS STILL" if int(m[1]) == was else "A TEXT WAS RELEASED TOO OFTEN" if "STRINGS:" in win("log") else ""
+            text = win("log", "--all")
+            bad = ("NO ANSWER" if not m else "STANDS STILL" if int(m[1]) == was else "A TEXT WAS RELEASED TOO OFTEN" if "STRINGS:" in text
+                   else "THE CARD'S PICTURE DIFFERS" if "pixels differ" in text else "NO ZOOM" if "does not take part" in text else "")
             was, last = int(m[1]) if m else 0, s if m else last
     log = win("log")
     win("stop")
