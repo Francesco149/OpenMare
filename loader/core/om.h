@@ -73,6 +73,8 @@ void om_mirror_host(void);                              /* display/mirror.c, in 
 void om_zoom_host(int percent);                         /* display/zoom.c, in a host */
 void om_host_init(void);                                /* host/ */
 void om_ui_init(void);                                  /* ui/: settings in the game's options screen, interface in ui/ui.h */
+int  om_notice(const char *text);                       /* ui/notice.c: a line at the upper left of a running game; 0 = none runs */
+int  om_notice_shown(void);                             /* the last of these lines is still there */
 
 /* Something to be drawn over the picture (display/present.cpp), on the thread that owns the device: an ID3D11Device, its context and the target, already
  * bound; its size, and where the picture lies in it.  Called for every picture shown; dp_present_wake() asks for another one */

@@ -15,7 +15,7 @@
 #define MOUSE_X AT(int, 0x6dab50)
 #define MOUSE_Y AT(int, 0x6dab48)
 #define CLIENT_H AT(int, 0x6dcce4)
-enum { X = 5, Y = 6, W = 11, H = 12, HALF_W = 308, HALF_H = 309, DUE = 313, DELAY = 314, CELL_W = 324, CELL_H = 325, BUFFER = 332, MAP_W = 12485, MAP_H = 12486, TOWN = 12489,     /* town_view_t in ints; */
+enum { X = 5, Y = 6, W = 11, H = 12, HALF_W = 308, HALF_H = 309, DUE = 313, DELAY = 314, CELL_W = 324, CELL_H = 325, BUFFER = 332, TILES = 38, LAYERS = 12482, MAP_W = 12485, MAP_H = 12486, TOWN = 12489,     /* town_view_t in ints; */
        ROW = 12688, COL = 12689, WAS_ROW = 12690, WAS_COL = 12691, LEFT = 12692, TOP = 12693,                                                                       /* a cell is CELL_W x CELL_H + 1 */
        GHOST_COL = 12717, GHOST_ROW = 12718, GHOST_X = 12719, GHOST_Y = 12720, GHOST_COLOUR = 12723 };                                                             /* the building at the mouse */
 #define SHIFTED(v)    ((uint8_t *)(v))[0xc5f4]          /* 0: the finished picture is drawn anew, not moved */
@@ -89,6 +89,35 @@ static int THIS my_building_at(int *v, POINT p, int *cell)
     if (!g_on) return real_building_at(v, p, cell);
     corner c = begin(v, 0); int r = real_building_at(v, p, cell); end(v, c);
     return r;
+}
+
+/* The shadows of ships, people and animals: the one function that reads the view's left edge itself instead of asking for it.  Without this they ran away from their owners
+ * by the rest, and jumped back at every cell */
+static char (__cdecl *real_shadow)(void *, void *);
+static char __cdecl my_shadow(void *def, void *what)
+{
+    int *v = AT(int *, 0x6e51ac); const int add = v ? g_add_x : 0;
+    if (add) v[X] += add;
+    const char r = real_shadow(def, what);
+    if (add) v[X] -= add;
+    return r;
+}
+/* Which tooltip belongs to what is below the mouse (town_view_get_current_tooltip_id).  The original takes the mouse as it is on the screen and does not look whether the
+ * cell is on the map: in a zoomed town that was another building, and at the lower or right end of the map a crash.  Written anew because it reads the mouse by itself */
+enum { NO_TOOLTIP = 40000, TOOLTIPS = 30000 };
+static int (THIS *real_tooltip)(int *);
+static int THIS my_tooltip(int *v)
+{
+    if (!g_on) return real_tooltip(v);
+    const uint32_t top = AT(uint32_t, 0x6da5f0 + 0xc); const int *screen = AT(int, 0x6da5f0 + 0x10) > 0 && top ? AT(int *, top + 8) : NULL;
+    if (!screen) return NO_TOOLTIP;
+    POINT p = { screen[40], screen[41] }; int cell[2];
+    dp_zoom_point((int *)&p.x, (int *)&p.y);
+    const int layer = ((int (THIS *)(int *, POINT, int *))(uintptr_t)0x58d500)(v, p, cell);
+    if ((uint32_t)cell[0] >= (uint32_t)v[MAP_W] || (uint32_t)cell[1] >= (uint32_t)v[MAP_H]) return NO_TOOLTIP;
+    const uint32_t cells = v[LAYERS + layer]; void ***tile = AT(void ***, v[TILES] + 4 * AT(uint16_t, cells + 4 * (cell[0] + cell[1] * v[MAP_W])));
+    if (!tile || ((int (THIS *)(void *))(*tile)[0x64 / 4])(tile) > 1) return NO_TOOLTIP;
+    return ((int (THIS *)(void *))(*tile)[0x50 / 4])(tile) + TOOLTIPS;
 }
 
 /* ---- one cell of the view.  Not hooks: half of the callers give these functions cells and places of the map ---- */
@@ -203,7 +232,8 @@ static int hooks(void)
     static const struct { uint32_t va; void *fn, **real; } H_[] = {
 #define H1(va, n) { va, (void *)my_##n, (void **)&real_##n }
         H1(0x590f30, terrain), H1(0x591440, objects), H1(0x591c50, shadows), H1(0x590e20, grid), H1(0x592000, animate), H1(0x58ff40, weather), H1(0x58d250, creature_at),
-        H1(0x58d500, building_at), H1(0x58e440, step), H1(0x58b7f0, tick), H1(0x5948d0, sounds), H1(0x592e60, shift) };
+        H1(0x58d500, building_at), H1(0x58e440, step), H1(0x58b7f0, tick), H1(0x5948d0, sounds), H1(0x592e60, shift),
+        H1(0x559520, shadow), H1(0x593cd0, tooltip) };
     /* who asks for the place of a cell of the view: progress of a town gate and of buildings, the building at the mouse, taking a tile away (2) and setting one, highlights */
     static const uint32_t places[] = { 0x5829a6, 0x589298, 0x587ba4, 0x58dde9, 0x58dec4, 0x58e1ca, 0x5938ca }, mouse = 0x587b3d, get_x = 0x677998 + 0x6c, was = 0x402570;
     uint32_t to[8][2];

@@ -89,6 +89,7 @@ extern dp_zoom_state dp_zoom;
 int dp_zoom_set(int on);
 int dp_zoom_wheel(POINT game, int delta);
 int dp_zoom_key(int key);
+int dp_zoom_click(POINT game);
 void dp_zoom_point(int *x, int *y);                     /* a pixel of the screen -> of the view */
 void dp_zoom_moved(int *view, double x, double y);
 int dp_zoom_gliding(void);

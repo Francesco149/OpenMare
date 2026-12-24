@@ -6,6 +6,7 @@
 #include "display.h"
 #include <windowsx.h>
 #include <limits.h>
+#include <stdlib.h>
 #include <stdio.h>
 
 static WNDPROC g_next;                                  /* the game's procedure (or the library's in front of it) */
@@ -171,6 +172,11 @@ static LRESULT CALLBACK front(HWND h, UINT m, WPARAM wp, LPARAM lp)
         if (!down && !(g_buttons & b)) return 0;        /* its beginning was not for the game */
         p = to_game(p);
         if (p.x != g_sent.x || p.y != g_sent.y) move_to(p, wp);         /* the game takes the place of a click from the last movement */
+        if (b == MK_MBUTTON) {                          /* a click, not a pull */
+            static POINT at; static DWORD when;
+            if (down) at = p, when = GetTickCount();
+            else if (GetTickCount() - when < 300 && labs(p.x - at.x) + labs(p.y - at.y) < 3) dp_zoom_click(p);
+        }
         if (down) { g_buttons |= b; SetCapture(h); confine(); } else if (!(g_buttons &= ~b) && GetCapture() == h) ReleaseCapture();
         return next(m, wp, MAKELPARAM(p.x, p.y));
     }

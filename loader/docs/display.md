@@ -12,7 +12,7 @@ in either edition.
 | `interface` | `auto`, `1` .. `3` | how much the finished picture is enlarged. auto: the smallest step (1, 1.25, 1.5, 1.75, 2, 2.5, 3 ..) at which the game is at most about 1200 high and not larger than its sea map: 2560x1440 is drawn as 2048x1152, 3840x2160 as 1920x1080, 3440x1440 as 2294x960. With `filter = integer` whole steps only |
 | `filter` | `sharp`, `integer`, `smooth` | sharp: the picture's pixels stay sharp squares at any scale, only their seams are mixed. integer: whole multiples only, with wider black bars. smooth: bilinear |
 | `scroll` | `smooth`, `original` | smooth: town, harbour and battles glide by single pixels, at the original's speed, and may stand between two cells. original: whole cells of 34 x 22. Acts at once |
-| `zoom` | `on`, `off` | the wheel over the town: larger up to 3 times, smaller down to half; **Ctrl+0**: back to 1. Needs `renderer` other than original and `scroll = smooth`. Off: nothing of it is hooked (from the next start, if it was on). See "Zoom" |
+| `zoom` | `on`, `off` | the wheel over the town: larger up to 3 times, smaller down to half; **Home**, Ctrl+0 or a click with the wheel: back to 1. Needs `renderer` other than original and `scroll = smooth`. Off: nothing of it is hooked (from the next start, if it was on). See "Zoom" |
 | `slow-card` | written by the loader | the name of a graphics card that did not keep up eight times within minutes: `auto` does not try it again until the player touches "Letters" or "Zoom" |
 | `vsync` | `on`, `off` | off: shown at once, may tear where the system allows it |
 | `pointer` | `system`, `game` | system: the game's pointer as a cursor of Windows, at the screen's rate. game: drawn into the picture, as in 2003 |
