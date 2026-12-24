@@ -200,7 +200,7 @@ if __name__ == "__main__":
     p = sp.add_parser("key"); p.set_defaults(fn=key); p.add_argument("vk", type=lambda v: int(v, 0))
     p = sp.add_parser("shot"); p.set_defaults(fn=shot); p.add_argument("to")
     p = sp.add_parser("get"); p.set_defaults(fn=get); p.add_argument("file"); p.add_argument("to", nargs="?", default=".")
-    sp.add_parser("log").set_defaults(fn=lambda a: print(log_text()[-6000:]))
+    p = sp.add_parser("log"); p.set_defaults(fn=lambda a: print(log_text()[0 if a.all else -6000:])); p.add_argument("--all", action="store_true")
     sp.add_parser("stop").set_defaults(fn=lambda a: ssh("cmd /c echo.> C:\\om-try\\stop").returncode)
     a = ap.parse_args()
     ED = "steam" if a.steam else "gog"
