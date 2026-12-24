@@ -69,7 +69,7 @@ static ID3D11Buffer *bytes_to_read(uint32_t bytes, ID3D11ShaderResourceView *&v)
     return b;
 }
 struct numbers { uint32_t screen, reference, w, h, scale, from, at, unused; };           /* cbuffer C */
-/* The numbers are written before every dispatch, changed or not.  With DXVK 3.2 (Proton 11) a dispatch did not wait for the one that wrote the pixels it reads, if nothing else
+/* The numbers are written before every dispatch, changed or not.  With DXVK 2.7.1 (Proton 11.0) a dispatch did not wait for the one that wrote the pixels it reads, if nothing else
  * happened between them: shader_check on a Steam Deck had 230,000 wrong pixels of 187 million, other ones in each run, and none with this (docs/findings/steam-deck.md) */
 static void run(ID3D11ComputeShader *cs, const numbers &n, ID3D11UnorderedAccessView *u0, ID3D11UnorderedAccessView *u1, ID3D11UnorderedAccessView *u2, ID3D11UnorderedAccessView *u3, uint32_t x, uint32_t y)
 {

@@ -1,7 +1,8 @@
 /* winmm.c: the way in.  Patrician3.exe imports winmm.dll, and Windows looks in the game's folder first, so this DLL carries that name.  Its exports
  * (winmm.names, gen_winmm.py) are jumps; each finds the system's function on its first call.
  * Wine and Proton prefer their own winmm.dll to the one in the folder, unless told otherwise (WINEDLLOVERRIDES).  There the way in is Patrician3.exe.manifest beside
- * the exe: it sends the name winmm.dll to openmare\openmare.dll, the same file under a name Wine has none for.  The exe brings no manifest of its own. */
+ * the exe: it sends the name winmm.dll to openmare\openmare.dll, the same file under a name Wine has none for.
+ * That works for Steam's exe.  GOG has put a manifest into its own, which counts instead of one beside it: there the player sets WINEDLLOVERRIDES=winmm=n,b. */
 #include "om.h"
 
 extern void *om_wm_fn[]; extern const char *const om_wm_name[]; extern const DWORD om_wm_ordinal[];
