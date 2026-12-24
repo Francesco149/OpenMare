@@ -62,8 +62,8 @@ One `key = value` per line: text in `"` or `'`, numbers, `true` / `false`, lists
 
 The player's values are in `openmare\settings.ini`, in a section with the mod's name; `[mods]` there switches mods: `first-town = off`. `[loader]` has `mods = off` (all) and `safe_start = ask` / `skip` (no question, without mods) / `off` (always with mods).
 
-## The API, 1.2
-New in 1.1: `mod.game`, `mod.input`, `mod.ui`, the pages on the options screen; in 1.2: `mod.input.gamepad`, `press`, `wheel`, `nudge`. A mod that uses them says `api = "1.2"`.
+## The API, 1.3
+New in 1.1: `mod.game`, `mod.input`, `mod.ui`, the pages on the options screen; in 1.2: `mod.input.gamepad`, `press`, `wheel`, `nudge`; in 1.3: windows with `line`, `wheel`, `mark`, `span`, clicks on headings. A mod that uses them says `api = "1.3"`.
 
 The same `mod.*` as in our loaders for Recettear and Fortune Summoners. An address may be given as a number, an FFI pointer or a name of [`kb/names.tsv`](../../kb/names.tsv).
 
@@ -148,11 +148,12 @@ end)
 | its methods | `open([tab])` -> false if the game has a window that must be answered first; `close()`, `toggle([tab])`, `is_open()`; `show([tab])` another tab, or the same one laid out anew when its size changes; `refresh()` asks at once; `room()` the width a table can have |
 | content | one block or a list of blocks from top to bottom, with `title =` instead of the window's if you like |
 | a text | `{ text =, bold =, align = 'left' / 'center' / 'right', color = }`, broken into lines |
+| a line | `{ line = { piece, .. }, rows = at least so many }`: pieces beside each other, broken into rows where the room ends. A piece is a text or what a cell can be, with `bold`, `width`, `align`, `gap` (behind it, 8); those with `click = function()` or `wheel = function(notches)` get a light ground |
 | buttons | `{ buttons = { { text =, click = function() .. end, enabled =, label = 'before it' }, .. } }`, a row at the lower edge |
 | a table | `{ columns =, rows =, foot = a row in bold below, sort = { col =, down = }, empty = 'text without rows', id = 'its name' }`; one in a tab. More rows than fit: a scroll bar |
-| a column | `title` or `icon`, `align`, `tip` (tooltip of the heading), `width` (else the widest cell), `min`, `shrink = true` (gives way when there is too little room), `sort = false` |
+| a column | `title` or `icon`, `align`, `tip` (tooltip of the heading), `width` (else the widest cell), `min`, `shrink = true` (gives way when there is too little room), `sort = false`, `gap` (behind it), `color`, `mark`; `span = 3`: its title stands over three columns; `click = function(column)`: instead of sorting |
 | a row | the cells `[1]`, `[2]`, ..; `click = function(row, column)`: it lights up under the mouse; `color`, `bold`, `selected`, `tip`; `under = true`: stays below the row before it when sorted |
-| a cell | a text, a number, nil, or `{ text =, icon =, icon_right = true, color =, tip =, sort = what it is sorted by, click = }` |
+| a cell | a text, a number, nil, or `{ text =, icon =, icon_right = true, color =, tip =, sort = what it is sorted by, click =, wheel = function(notches, row, column), mark = true, bold =, align = }`. `mark`: chosen, on a yellow ground. Over a cell with `wheel` the wheel does not scroll; + is away from the player |
 | colours | `black`, `red`, `green`, `blue`, `grey`, `dark`, or 0xAARRGGBB |
 | pictures | `barrel`, `last` (the bale of a load), `coin`, `health`, `anchor`, `sailing`, `captain`, `crew`, `goods`, `money`, `weapons`, `repair`, `building`, `sunk`, `route` |
 

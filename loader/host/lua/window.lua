@@ -9,6 +9,7 @@ local floor, max, min = math.floor, math.max, math.min
 local HEAD, BODY, TITLE = 0, 1, 3                     -- its fonts: 0 bold, 1 plain, 3 the titles
 local BLACK, HOVER, CHOSEN, WHITE, GLOW, STRIPE = 0xff000000, 0xff0020cc, 0xff003c8c, 0xffffffff, 0xffefd7c0, 0x64fffaca
 local ROW, LINE, SIDE, TOP, GAP, BOTTOM = 20, 18, 28, 20, 14, 46
+local LIGHT, MARK = 0x90ffffff, 0xc0ffe28c             -- behind what can be clicked with the mouse on it; behind what is chosen
 local BUTTON, CLOSE_BUTTON = 0x6cc1a8, 0x6cc290                 -- its shared buttons, 128 and 32 wide
 local COLORS = { black = BLACK, red = 0xffff0000, green = 0xff006000, blue = HOVER, grey = 0xff606060, dark = CHOSEN }
 
@@ -115,6 +116,23 @@ local function sorted(t, how)
   return out
 end
 
+---------------------------------------------------------------- a line of pieces, some of which can be clicked
+local SPACE = 8
+local function pieces(b, room)                                  -- broken into rows -> { { x, width, piece }, .. } each; the width of the widest
+  local rows, row, x, widest = {}, {}, 0, 0
+  for _, p in ipairs(b.line) do
+    if type(p) ~= 'table' then p = { text = p } end
+    local w = max(p.width or 0, cell_width(p, p.bold and HEAD or BODY)) + ((p.click or p.wheel) and 8 or 0)
+    if x > 0 and x + w > room then rows[#rows + 1] = row; row, x = {}, 0 end
+    row[#row + 1] = { x, w, p }
+    x = x + w + (p.gap or SPACE)
+    widest = max(widest, x)
+  end
+  rows[#rows + 1] = row
+  while #rows < (b.rows or 1) do rows[#rows + 1] = {} end
+  return rows, widest
+end
+
 ---------------------------------------------------------------- the window
 local Window = {}
 Window.__index = Window
@@ -125,7 +143,7 @@ local function content(self)
   local c = (tab.content or self.def.content)(self, tab.id or self.tab)
   if type(c) ~= 'table' then error('the content of a window has to be a table', 0) end
   self.title = c.title or self.def.title or ''
-  if c.text or c.columns or c.buttons then c = { c } end
+  if c.text or c.columns or c.buttons or c.line then c = { c } end
   self.blocks = c
   self.due = 0
 end
@@ -141,6 +159,8 @@ local function natural(self)                                    -- the size it w
       local room = (self.def.width or 480) - 2 * SIDE
       local l = wrap(tostring(b.text), room); h = h + ROW * #l
       for i = 1, #l do w = max(w, width(BODY, l[i]) + 2 * SIDE) end
+    elseif b.line then
+      local l, wide = pieces(b, self:room() - 8); h = h + ROW * #l; w = max(w, wide + 2 * SIDE + 8)
     elseif b.buttons then h = h + 26 end
   end
   local _, most = win.room()
@@ -182,16 +202,19 @@ local function table_draw(self, t, y, bottom)                   -- from y; its r
   local more = #cols > 1 and min(floor(spare / (#cols - 1)), t.spread or 24) or 0
   if not t.stretch then wide = all + more * (#cols - 1) ; x0 = SIDE + floor((room - (bar and 14 or 0) - wide) / 2) end
   self.area = { t = t, rows = rows, x0 = x0, x1 = x0 + wide, y0 = first, y1 = first + ROW * min(places, n), head = y, cols = {}, places = places }
-  local x = x0 + 4
+  local x, a = x0 + 4, self.area.cols
   for i, col in ipairs(cols) do
-    local a = self.area.cols
-    a[i] = { x, x + w[i] }
-    local over = self.over_head == i
-    local tone = how and how.col == i and CHOSEN or BLACK
-    if over and col.sort ~= false then tone = HOVER end
-    if col.icon then draw_cell({ icon = col.icon }, HEAD, x, y, w[i], col.align == 'right' and 'center' or col.align, tone)
-    else draw_cell({ text = col.title or '' }, HEAD, x, y, w[i], col.align, tone) end
-    x = x + w[i] + (col.gap or t.gap or GAP) + more
+    a[i] = { x, x + w[i], head = i }
+    x = x + w[i] + (col.gap or t.gap or GAP) + (col.gap and 0 or more)
+  end
+  for i, col in ipairs(cols) do
+    local over, hw = self.over_head == i, w[i]
+    local tone = how and how.col == i and CHOSEN or color(col.color, BLACK)
+    if over and (col.sort ~= false or col.click) then tone = HOVER end
+    for k = i + 1, min(#cols, i + (col.span or 1) - 1) do a[k].head = i; hw = a[k][2] - a[i][1] end
+    if col.mark then win.fill(a[i][1] - 3, y - 1, hw + 6, LINE, MARK) end
+    if col.icon then draw_cell({ icon = col.icon }, HEAD, a[i][1], y, hw, col.align == 'right' and 'center' or col.align, tone)
+    elseif a[i].head == i then draw_cell({ text = col.title or '' }, HEAD, a[i][1], y, hw, col.span and 'center' or col.align, tone) end
   end
   local key = n * 10000 + places * 100 + first
   if self.bar_key ~= key then
@@ -208,7 +231,12 @@ local function table_draw(self, t, y, bottom)                   -- from y; its r
     local tone = color(r.color, r.selected and CHOSEN or BLACK)
     if r.click and self.over_row == top + k then tone = HOVER end
     for i, col in ipairs(cols) do
-      if r[i] ~= nil then draw_cell(cell_of(r[i]), r.bold and HEAD or BODY, self.area.cols[i][1], ry, w[i], col.align, tone) end
+      if r[i] ~= nil then
+        local c = cell_of(r[i])
+        local lit = (c.click or c.wheel) and self.over_row == top + k and self.over_col == i
+        if c.mark or lit then win.fill(a[i][1] - 3, ry, w[i] + 6, LINE, c.mark and MARK or LIGHT) end
+        draw_cell(c, (r.bold or c.bold) and HEAD or BODY, a[i][1], ry, w[i], c.align or col.align, tone)
+      end
     end
   end
   if n == 0 and t.empty then win.text(x0 + 4, first, t.empty, BODY, 1, BLACK) end
@@ -235,7 +263,8 @@ local function draw(self)
   end
   self.area = nil
   local rest = 0                                                -- what comes below a table keeps its room
-  for _, b in ipairs(self.blocks) do rest = rest + (b.text and ROW * #wrap(tostring(b.text), self.w - 2 * SIDE) or 0) end
+  for _, b in ipairs(self.blocks) do rest = rest + (b.text and ROW * #wrap(tostring(b.text), self.w - 2 * SIDE) or b.line and ROW * #pieces(b, self.w - 2 * SIDE - 8) or 0) end
+  self.items = {}
   local x = SIDE
   for _, b in ipairs(self.blocks) do
     if b.columns then
@@ -245,6 +274,17 @@ local function draw(self)
       for _, l in ipairs(wrap(tostring(b.text), self.w - 2 * SIDE)) do
         local a = ANCHOR[b.align or 'left']
         win.text(a == 1 and SIDE + 4 or a == 2 and self.w - SIDE - 4 or floor(self.w / 2), y, l, b.bold and HEAD or BODY, a, color(b.color, BLACK))
+        y = y + ROW; rest = rest - ROW
+      end
+    elseif b.line then
+      for _, row in ipairs((pieces(b, self.w - 2 * SIDE - 8))) do
+        for _, e in ipairs(row) do
+          local p, px, live = e[3], SIDE + 4 + e[1], e[3].click or e[3].wheel
+          if live then self.items[#self.items + 1] = { px, px + e[2], y, p } end
+          local over = live and self.over_item == #self.items
+          if live or p.mark then win.fill(px, y, e[2], LINE, p.mark and MARK or over and LIGHT or STRIPE) end
+          draw_cell(p, p.bold and HEAD or BODY, px + (live and 4 or 0), y, e[2] - (live and 8 or 0), p.align, over and p.click and HOVER or color(p.color, BLACK))
+        end
         y = y + ROW; rest = rest - ROW
       end
     elseif b.buttons then                                       -- a row of them at the lower edge, beside the X
@@ -266,8 +306,12 @@ local function under(self, x, y)                                -- row, column o
   if not a or x < a.x0 or x >= a.x1 then return end
   local col
   for i, c in ipairs(a.cols) do if x >= c[1] - 6 and x < c[2] + 6 then col = i break end end
-  if y >= a.head and y < a.y0 - 4 then return nil, nil, col end
+  if y >= a.head and y < a.y0 - 4 then return nil, nil, col and a.cols[col].head end
   if y >= a.y0 and y < a.y1 then return a.top + floor((y - a.y0) / ROW) + 1, col end
+end
+
+local function item_at(self, x, y)
+  for i, e in ipairs(self.items or {}) do if x >= e[1] and x < e[2] and y >= e[3] and y < e[3] + LINE then return i end end
 end
 
 local function fresh(self)                                      -- asks for the content again and draws it
@@ -277,12 +321,12 @@ end
 local function resize(self)
   local w, h = natural(self)
   self.w, self.h = win.size(w, h)
-  self.used, self.bar_key, self.over_row, self.over_head = 0, nil, nil, nil
+  self.used, self.bar_key, self.over_row, self.over_head, self.over_col, self.over_item = 0, nil, nil, nil, nil, nil
 end
 
 ffi.cdef 'unsigned long __stdcall GetTickCount(void);'
 local time = ffi.C.GetTickCount
-local function tick(self, x, y, scrolled, hit, cx, cy)
+local function tick(self, x, y, scrolled, hit, notches, cx, cy)
   local again = false
   if hit > 0 and self.buttons[hit] then
     self.buttons[hit]()
@@ -294,11 +338,27 @@ local function tick(self, x, y, scrolled, hit, cx, cy)
     if at ~= self.scroll then self.scroll = at; again = true end
   end
   local row, col, head = under(self, x, y)
-  if row ~= self.over_row or head ~= self.over_head then self.over_row, self.over_head = row, head; again = true end
+  local item = item_at(self, x, y)
+  if row ~= self.over_row or head ~= self.over_head or col ~= self.over_col or item ~= self.over_item then
+    self.over_row, self.over_head, self.over_col, self.over_item = row, head, col, item; again = true
+  end
+  local turned = item and self.items[item][4] or row and col and self.area.rows[row][col]      -- a cell or a piece of a line that wants the wheel
+  turned = type(turned) == 'table' and turned.wheel or nil
+  win.wheel(turned ~= nil)
+  if turned and notches ~= 0 then
+    turned(notches, row and self.area.rows[row], col)
+    if current ~= self or not win.is_open() then return end
+    self.due = 0
+  end
   if cx then
     local r, c, hd = under(self, cx, cy)
     local t = self.area and self.area.t
-    if hd and t.columns[hd].sort ~= false then
+    local it = item_at(self, cx, cy)
+    if it and self.items[it][4].click or hd and t.columns[hd].click then
+      if it then self.items[it][4].click() else t.columns[hd].click(hd) end
+      if current ~= self or not win.is_open() then return end
+      self.due = 0
+    elseif hd and t.columns[hd].sort ~= false then
       local id = t.id or self.tab
       local how = self.sort[id] or t.sort
       local down = t.columns[hd].align == 'right'               -- numbers: the biggest first
@@ -319,9 +379,10 @@ local function tick(self, x, y, scrolled, hit, cx, cy)
   local now = time()
   if self.due == 0 then self.due = now + (self.def.every or 0.5) * 1000
   elseif now >= self.due or now + 60000 < self.due then content(self); again = true end
-  if again then draw(self); row, col, head = under(self, x, y) end
+  if again then draw(self); row, col, head = under(self, x, y); item = item_at(self, x, y) end
   local tip
-  if head then tip = self.area.t.columns[head].tip
+  if item then tip = self.items[item][4].tip
+  elseif head then tip = self.area.t.columns[head].tip
   elseif row then
     local r = self.area.rows[row]
     tip = r and (col and type(r[col]) == 'table' and r[col].tip or r.tip)
@@ -336,7 +397,7 @@ function Window:open(tab)                                       -- false: the ga
   if self.def.on_tab then self.def.on_tab(self) end
   content(self)
   local w, h = natural(self)
-  self.buttons, self.used, self.bar_key, self.scroll, self.over_row, self.over_head = {}, 0, nil, 0, nil, nil
+  self.buttons, self.used, self.bar_key, self.scroll, self.over_row, self.over_head, self.over_col, self.over_item = {}, 0, nil, 0, nil, nil, nil, nil
   w, h = win.open(self.m, w, h, function(...) if current == self then tick(self, ...) end end)
   if not w then return false end
   current, self.w, self.h = self, w, h
