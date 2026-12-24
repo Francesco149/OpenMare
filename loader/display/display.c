@@ -91,8 +91,10 @@ static void measure(int hz)
     if (rate >= 24 && m > s + s / 25 + 1) {
         if (!calm || abs(rate - was) > 1) calm = 0, sum = 0, ms = 0;
         was = rate; sum += s; ms += dt;
-        if (++calm < 2) return;
-        const int real = (int)(sum * 1000.0 / ms + 0.5); int turns = real;
+        if (++calm < 3) return;
+        int real = (int)(sum * 1000.0 / ms + 0.5);
+        if (real >= hz - hz / 20 && real <= hz + hz / 20) real = hz;            /* a hitch in between, not a screen of 58 */
+        int turns = real;
         while (turns < 50) turns += real;
         om_pace_set_auto(turns);
         calm = probe = 0; wait = 120;
