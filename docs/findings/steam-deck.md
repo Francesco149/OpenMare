@@ -63,9 +63,18 @@ pictures are drawn for nobody (idea: leave out `M_WORLD` for a picture that a ne
 | `shader_check.exe` | the same outside the game: 212,000 to 241,000 wrong of 187 million, other ones in each run, only at scale 1, only where a dispatch reads what the one before wrote (`sgl_rect_run`, mixed) |
 | ruled out | the shader's arithmetic (scales 2 to 4 are right, and check scale 1 too); DXVK's `relaxedBarriers`, `forceComputeUavBarriers`. `RADV_DEBUG=syncshaders` leaves 15,000 |
 | helps, each alone: 0 wrong | a `Flush` after a dispatch; copying a word out of the target; **writing the constant buffer before every dispatch** |
-| in the code | the last one, 32 bytes a dispatch (`run` in `mirror_card.cpp`). Whether DXVK or the driver is to blame was not looked into |
+| in the code | the last one, 32 bytes a dispatch (`run` in `mirror_card.cpp`). The old code is right with Proton Experimental's newer DXVK (one run), so the fault is in the build that Proton 11.0 has, the one Steam chooses here |
 | since | 0 wrong of 187 million, three runs, Proton 11.0 and Experimental; in the game with `renderer = check` 50,217 frames, town and sea map at 40, 45, 60 and 30 Hz, 0 different |
 | time | a town frame 1.0 ms of the card at 1280x1024, scale 1; 3.0 ms at 2048x1152, scale 2 |
+
+**A refresh rate that changes** (Steam's slider) holds the thread that shows pictures for 100 to 250 ms. The mirror took that for a slow card: back to zoom 1 each time, and after eight times within minutes the card would have been remembered as `slow-card`, for good.
+Now the time a screen holds is not counted, up to half a second (`fresh` in `mirror.c`, `dp_present_held`): 16 changes in a row, zoom 50 % stays.
+
+## Standing still and going on
+| | |
+|---|---|
+| half an hour | 31 minutes with the default settings, zooming in and out, scrolling, both views, windows: 60 turns throughout, about 1,400 comparisons without a difference, private memory between 150 and 160 MB, address space in use 498 to 507 MB of the 2 GB |
+| suspend | 58 s asleep in a running game at zoom 50 %: goes on with picture, zoom, sound and clock; the clock does not jump |
 
 ## The buttons
 Steam gives this game its layout "Keyboard (WASD) and Mouse", as every old game without a pad, and **sends no gamepad then**: a pad read by XInput alone would never be seen without a visit to Steam's settings. So `mods/gamepad` takes both: the keys of that layout
