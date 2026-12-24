@@ -9,7 +9,7 @@ The first version. Unzip it into the folder that has `Patrician3.exe`, start the
 **Picture**
 - Any monitor: borderless or in a window, Alt+Tab, Alt+Enter, widescreen up to 2684 x 1842; larger monitors get an enlarged picture with sharp letters
 - As many pictures a second as the monitor shows, and a town that scrolls smoothly
-- The mouse wheel brings the town up to three times closer, or shows four times as much of it
+- The mouse wheel brings the town up to three times closer, or shows four times as much of it; over the sea map, up to three times closer, or the whole map at once
 
 **Playing**
 - A pause that stops the world while you look around and give orders; 14 speeds instead of five; W A S D and the middle mouse button; autosaves in turn

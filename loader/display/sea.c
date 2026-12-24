@@ -260,8 +260,8 @@ static void point(int *x, int *y)                       /* of the screen -> of t
         for (int i = 0; i < v[WRECKS]; i++) if (hangs(px, py, ((int *)(uintptr_t)v[WRECK_X])[i], ((int *)(uintptr_t)v[WRECK_Y])[i], -19, -19, 38, 38, to)) goto found;
     }
     return;
-found:
-    *x = to[0]; *y = to[1];
+found:                                                  /* a mark at the edge may hang out of the unzoomed view, where the game does not look */
+    if (to[0] > 1 && to[1] > v[Y] && to[0] < v[X] + v[W] && to[1] < v[Y] + v[H]) *x = to[0], *y = to[1];
 }
 static void (THIS *real_mouse)(int *, int *, int);
 static void THIS my_mouse(int *v, int *at, int what)

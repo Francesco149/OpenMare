@@ -85,7 +85,7 @@ in every turn; the masks of the ships (`448cd0`) are asked in the view's pixels,
 
 **Ripples in the zoomed town: done** (`loader/docs/display.md` "Zoom"). `59e8e0`: for each pixel of the active blocks, from the bytes h of a height field: dy = h(below) - h, dx = h(right) - h; the pixel at (x + 2 (dx / 4), y + dy / 2), less dy in each colour, limited to 0..255. The shader does the
 same from an untouched ground; the scratch target is large enough because it holds the finished blocks one behind the other, not the ground. The field did not cover a view larger than the screen: it had to be made larger, and three comparisons with the screen's height in what makes ripples led
-to the view's. `shader_check`: 6.2 million pixels against the loop in C reading from a copy, 0 wrong.
+to the view's. `shader_check`: 6.2 million pixels against the loop in C reading from a copy, 0 wrong (RTX 5060 and wine).
 
 RTX 5060, 1920x1080, 144 turns: town at 0.5: 144 pictures a second, 3,070 calls and 0.3 MB a frame, 0.13 ms of the game's thread for listening; at 2: 544 calls, 0.03 ms. Private memory 170 to 210 MB, as at zoom 1.
 
