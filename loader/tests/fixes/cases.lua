@@ -175,12 +175,18 @@ return both('grudge', function()                                                
   local function go(n) tv[0xc324] = n open(w) return w[0x62f + 2] end
   go(3) w[0x62f + 2] = 1 ffi.cast('uint32_t *', w + 0x614)[0] = world.tick t[1] = go(5) t[2] = go(3)
   mod.hook.remove(h) tv[0xc324] = town ffi.copy(w, was, 0x700) return t[1] .. ' ' .. t[2] end)
---- all-off | 0 of 50 differ / 50
+--- all-off | 0 of 51 differ / 51
 local function count(want) local n, all = 0, 0 for name, list in pairs(fixes.P) do fixes.set(name, want) for _, p in ipairs(list) do
   all = all + 1 if mem.read_bytes(p.va, #p.was) ~= p.was then n = n + 1 end end end return n, all end
 local n, all = count(false) return n .. ' of ' .. all .. ' differ / ' .. count(true)
 --- !siege | not run / 0
 return both('siege', function() return R(0x55ed04, 0x55ed09, { ecx = 0 }, { [0] = 1, [4] = 2, [8] = 3 }).esp - stack - 12 end, true)
+--- !siege_news | not run / 1 1 0
+return both('siege_news', function()                                                  -- a town without a siege, with an army before it, with plunderers
+  local town, siege, t = page + 0x3000, page + 0x4000, {}
+  for i, s in ipairs { { 0, 0 }, { siege, 1 }, { siege, 0 } } do
+    mem.write_u32(town + 8, s[1]) mem.write_u8(siege + 0x61c, s[2]) t[i] = bit.band(R(0x46874b, 0x468755, { edx = town, ecx = 0 }).edx, 0xff)
+  end return table.concat(t, ' ') end, true)
 --- !cargo | not run / 77
 return both('cargo', function() return R(0x4908d1, 0x4908d7, { eax = 77 }).eax end, true)
 --- !diet | not run / 0

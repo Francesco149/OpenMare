@@ -18,6 +18,18 @@ P.siege = {
   ]] },
 }
 
+-- The window with the news of a siege asks the town's siege in every picture what it is, a landlord's army or plunderers.  News that has waited may come after its end
+P.siege_news = {
+  { at = 0x46874b, old = '8b 4c 8a 08 8a 91 1c 06 00 00', code = [[
+    8b 4c 8a 08              ; mov ecx, [edx+ecx*4+8]
+    b2 01                    ; mov dl, 1
+    85 c9                    ; test ecx, ecx
+    0f 84 @468755            ; je 0x468755
+    8a 91 1c 06 00 00        ; mov dl, [ecx+0x61c]
+    e9 @468755               ; jmp 0x468755
+  ]] },
+}
+
 -- The lists of texts move as raw memory to a new place, one longer or one shorter; the old ones may then destroy only what has not moved: nothing, or the first
 P.events = {
   { at = 0x46a534, old = '8b 50 fc', new = '6a 00 5a' },         -- mov edx, [eax-4]: how many the list has -> push 0; pop edx

@@ -1513,3 +1513,12 @@ The job is the script `missions_addon/WettbewerbAnsehen.p2m`. It picks two human
 - Instructions 94..103 run once for each player, to send the letter and take the stake. The payments (99, 102) name the first player's variable both times, and both stakes stand in each round. He pays the sum of the two stakes twice, the second player nothing.
 
 > 📍 `mission_script_run@0x4ecf64` (commands 28 and 0xf8); the scripts were read with their jumps for `findings/fixes.md`
+
+## 156. Late news of a siege crashes the game
+**Class:** bug · **Status:** confirmed 2026-12-24 (assembly; seen in a running game, `soak.py --card`, after 52 minutes and ten years) · **In play:** a crash at the moment a window is closed, if a siege began and ended while it was open
+
+News waits while one of the parchment windows is open (`ui_event_window_can_start@0x469380` asks `ui_parchment_any_open`), but the time goes on; only the news window itself stops it. When the last window closes, `ui_event_window_flush_queue@0x469700` opens the window for what has waited. For event 21, a siege, `ui_event_window_draw@0x4674e0` reads the kind of the siege from the town's siege record in every picture ("The army of the landlord ..", or "Plundering masses .."). When the siege is over there is no record, and it reads from address 0x61c.
+
+The other events look at traders, towns and dates, which are always there.
+
+> 📍 0x46874b..0x468755; `town_side_t.siege` (+0x8), `siege_t` +0x61c; fix `siege_news` in `mods/fixes`

@@ -57,7 +57,7 @@ renderer comes later as a second listener on the same blits, checked against the
 | the town scrolls by the pixel | `loader/display/scroll.c`, `findings/town-scrolling.md` | works under wine, both editions; the feel at 144 on a real screen is open |
 | any screen size, widescreen | `findings/screen-modes.md`, `loader/display/size.c` | works under wine at eight sizes |
 | the overview window, windows for mods | `mods/overview`, `mod.ui.window` | works |
-| 38 switches for mistakes of the original | `mods/fixes`, `findings/fixes.md` | proven one by one in staged situations |
+| 39 switches for mistakes of the original | `mods/fixes`, `findings/fixes.md` | proven one by one in staged situations |
 | fewer interruptions by news, the nine hidden statistics pages | `mods/letters`, `mods/statistics`, `findings/letters.md`, `findings/statistics-pages.md` | work, single and network games (`findings/network-with-loader.md`) |
 | network games | `findings/network-with-loader.md`, `loader/tests/network.py` | the same world on both computers, two copies on one machine under wine: with and without the loader, different settings, GOG with Steam's code, saves loaded again; not tried: two real machines, Windows |
 | the recorded games with the loader inside | `loader/tests/off.py`, rhost `--attach` | all 123 with everything switched off: the same random numbers, pictures and files as without it (two state words apart, both explained); again before a release |
