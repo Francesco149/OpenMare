@@ -1,7 +1,7 @@
 # Larger pictures: which method, what it costs, how it fits into the renderer
 
 Groundwork of 2026-12-24 for step 5 of [`../plans/gpu-renderer.md`](../plans/gpu-renderer.md). Tools: `loader/tools/pictures/`. The contact sheets show pictures of the game, so they are not in the repo.
-Nothing of this is in the loader yet.
+**In the loader since the same day**: [`loader/docs/display.md`](../../loader/docs/display.md) "Larger pictures" says how; what became of the recommendation: "As built" below.
 
 **Verdict.** A small convolution network, run as an ordinary D3D11 compute shader on the player's card while he plays, turns the game's art into something that looks drawn for the larger size: dither goes, edges and window bars become
 clean, colours stay. No tool to run first, no cache on the disk. The published network that suits this art best is `realesr-general-x4v3` (BSD-3-Clause, 2.4 MB). It is quick enough for real graphics cards and too slow for integrated ones, which keep the cubic curve for now: a copy with a fourteenth of the
@@ -82,7 +82,7 @@ It straightens the 2 : 1 slopes that the arithmetic version (`pictures.coverage`
 A town of 1280 x 1024 (measured in the recorded frames): 340 to 410 pieces, 0.8 to 0.95 million pixels of world, 0.3 of interface, 1.0 of ground; with surroundings about **3.2 million**. The sheets they come from hold 9 to 15 million:
 enlarging whole pictures, or the whole archive, is wasted work. New pieces while playing: 0.06 million between two moments in the same town, 0.7 to 1.3 for another town or season.
 
-`net.hlsl` (cs_5_0, texture arrays of half floats, weights as constants), D3D11 through DXVK under wine, on an Intel UHD 630 that the desktop was using too. The others are **estimates**: the UHD reached 23 % of its peak, the same share is assumed.
+`loader/display/net.hlsl` (cs_5_0, texture arrays of half floats, weights as constants), D3D11 through DXVK under wine, on an Intel UHD 630 that the desktop was using too. The others are **estimates**: the UHD reached 23 % of its peak, the same share is assumed.
 
 | | UHD 630 (measured) | Steam Deck (est.) | RTX 5060 (est.) |
 |---|---|---|---|
@@ -103,7 +103,7 @@ Result of 5,000 steps of 16 pieces of 72 x 72, on a processor (the card was take
 dither it does nothing of what the teacher does. Whether more steps or more layers are missing is not known. Next try, in this order: the same net with 100,000 steps of 32 on a card; 48 features and 12 layers (0.28 M); a smooth curve in the place of the repeated
 pixel that the network's answer is added to (the repeated pixel brings the dither in and has to be unlearnt).
 
-The **outline network** needed no more than such a run (8,000 steps of 64). It is in the repo as half floats, `loader/tools/pictures/edges16.net`; the weights of the small copy were not kept.
+The **outline network** needed no more than such a run (8,000 steps of 64). It is in the repo as half floats, `loader/display/weights/edges16.net`; the weights of the small copy were not kept.
 
 ## Recommendation
 Enlarge **on the card, in the background, while playing**, with **realesr-general-x4v3 unchanged**, on cards that do a town in 30 seconds or less; keep results in the card's memory only. Slower cards keep the cubic curve, and get the outlines, until a small network is good enough.

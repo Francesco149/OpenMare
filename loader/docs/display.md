@@ -13,6 +13,7 @@ in either edition.
 | `filter` | `sharp`, `integer`, `smooth` | sharp: the picture's pixels stay sharp squares at any scale, only their seams are mixed. integer: whole multiples only, with wider black bars. smooth: bilinear |
 | `scroll` | `smooth`, `original` | smooth: town, harbour and battles glide by single pixels, at the original's speed, and may stand between two cells. original: whole cells of 34 x 22. Acts at once |
 | `zoom` | `on`, `off` | the wheel over the town: larger up to 3 times, smaller down to half; over the sea map: up to 3 times, down to the whole map; each keeps its own; **Home**, Ctrl+0 or a click with the wheel: back to 1. Needs `renderer` other than original, for the town also `scroll = smooth`. Off: nothing of it is hooked (from the next start, if it was on). See "Zoom" |
+| `pictures` | `fine`, `original` | fine ("Pictures" on the options page, acts at once): where the picture is enlarged (scale 2 and more) or the town or sea map is zoomed in, the game's pictures get clean lines, some seconds after they come into view; a cubic curve until then. Needs what `renderer = auto` needs, not with `filter = smooth`. A card that is too slow keeps what there was, and the log says so. original: every pixel of 2003. See "Larger pictures" |
 | `slow-card` | written by the loader | the name of a graphics card that did not keep up eight times within minutes: `auto` does not try it again until the player touches "Letters" or "Zoom" |
 | `vsync` | `on`, `off` | off: shown at once, may tear where the system allows it |
 | `pointer` | `system`, `game` | system: the game's pointer as a cursor of Windows, at the screen's rate. game: drawn into the picture, as in 2003 |
@@ -33,6 +34,7 @@ in either edition.
 | `pointer.c` | makes the cursor from the texture the game would draw, in the picture's scale; follows changes of picture, hot spot and size |
 | `mirror.c`, `mirror_card.cpp`, `mirror.hlsl` | the mirror: listener and packets on the game's thread, drawing on the present thread, the shader |
 | `mirror_font.c` | the game's fonts N times as large, on a thread of its own |
+| `fine.cpp`, `fine.hlsl`, `net.hlsl`, `weights.S` | the game's pictures 2 or 4 times as large, made on the card while he plays |
 | `film.c` | plays the films one by one through `binkplay.exe`, in a window without a border where the film belongs, over black |
 | `zoom.c` | the town larger or smaller: size of the view, glide, mouse, what the interface is told |
 | `sea.c` | the same for the sea map |
@@ -74,10 +76,29 @@ Design and what comes on top of it: [`gpu-renderer.md`](../../docs/plans/gpu-ren
   `RHOST_DISPLAY=:N rhost.py run SCEN --target wine --extra="--attach Z:/DIR/winmm.dll"` with `[dev] mirror = on` in `DIR\openmare\settings.ini`: every frame of the secondary surface is compared, the result is in the log there.
   `OM_TEST_WRONG=N` in the environment spoils a pixel before each Nth comparison.
 
+## Larger pictures
+Why this way, what else was tried, how it looks: [`larger-pictures.md`](../../docs/findings/larger-pictures.md). `mirror.c` tells the card what a picture is (`M_PICTURE`), where the town's ground lies on the map (`M_GROUND`) and at which scale the zoomed view is drawn (`M_VIEW`); `fine.cpp` does the
+rest on the present thread; `mirror.hlsl`, compiled with `FINE`, draws with it. Nothing of it exists at scale 1: what is compared with the CPU stays as it was, and with `pictures = original` the shader of before is used.
+
+| step | what |
+|---|---|
+| picture | known by a hash of its content, taken from the upload. So what is finished stays good after a new beginning of the mirror (size, loaded game), and when a season comes back |
+| part, piece | a part is a rectangle as the game draws it. Parts of a picture that touch there and are drawn with the same shift are one piece: a house comes in columns of 17 pixels. A piece that grows is made anew, the old one is shown meanwhile. Pictures above 512 pixels (sea map, rooms): squares of 256 |
+| ground | drawn three times at scale 1: as ever, without its light (`bare`), and the light alone. Squares of 128 pixels of the map, made with the 34 around them that the network sees, so they meet; the light falls on them when the ground is drawn. What is drawn where on the map is remembered: a changed tile makes its square anew, one that keeps changing (surf) is left to the curve by a mark in the highest byte of `bare` |
+| sheet | the most wanted pieces (largest, middle of the view, ground first), each with 8 or 12 pixels around it, in up to 352 x 352. New ones are only cut between whole frames |
+| work | about 170 dispatches a sheet, as many after each picture shown as fit into 30 % of the time between two pictures (6 ms at most), by timestamps. The first sheet is a small one: below 0.1 million pixels a second it ends there |
+| page | 2,048 x 2,048, R8G8B8A8, 16 of them (8 on a card with less than 3 GB), 2 times as large for scale 2, 4 times for 3 and 4; the longest unused go out, never what was drawn in the last 3 seconds. Nothing on the disk, nothing in the process |
+| shown | mixed with the curve for 250 ms. A picture with many parts (people) is shown once all that was asked of it lately is there, or a walking man would change from step to step. What stands still on the screen is drawn again by the game: 32 x 32 cells become dirty rectangles (`fine_cells`, `finer`) |
+
+- **The zoomed view** has targets at a scale of its own then: the smallest whole number that gives the screen all its pixels (4 at most, less if 256 MB do not hold it). At `original`, and zoomed out, scale 1 as before.
+- **Left to the curve**: shadows, smoke, light, fog, stretched pictures, surf, pictures that are written again and again. **Left as they are**: letters, small maps and charts, lines, fills, ripples (moved by whole pixels of the game), films.
+- **Houses in the fog** are drawn through a mask: colours from the same pieces, the mask between its four pixels.
+- **Tests**: `[dev] slow-pictures = on`: on any card; `pictures-ms = N`: so many ms after each picture. `shader_check` runs all 45 entries with both shaders. `stats = on`: every 10 s how much was made, in what time, how much room it takes.
+
 ## Zoom
 A view of a town draws whatever size it is told (`+0x2c`, `+0x30`, scroll buffer), so at zoom Z it is 1 / Z times as large as its place on the screen. `zoom.c` decides, `mirror.c` leads the calls, one shader step (`world` in `mirror.hlsl`) puts the town into its place.
 
-- **Only while zoomed** (`dp_zoom.on`): the calls inside `town_view_draw@588880` go to a target of their own (it and the ground behind it exist at scale 1 only, behind `m_begin.large`); then `M_WORLD`; then the interface as ever, over it. One dirty rectangle over
+- **Only while zoomed** (`dp_zoom.on`): the calls inside `town_view_draw@588880` go to a target of their own (it and the ground behind it lie behind `m_begin.large` and exist at scale 1 only, but for "Larger pictures"); then `M_WORLD`; then the interface as ever, over it. One dirty rectangle over
   everything in every turn, because the interface is blended over what lies below. At zoom 1 the game draws as without all this, after one turn that draws everything on the CPU.
 - **The CPU draws nothing of the town then**: the 45 entries return at once. So a comparison is impossible, and if the mirror breaks the town goes to 1, with the same middle, until the card is trusted again.
 - **Clipping**: for the time of `town_view_draw` the SGL clips by a rectangle (mode 1, `506e758`) instead of the clipper, and the secondary surface says it has the view's size (`+0x20`): each blit cuts to that. In the scroll buffer the rectangle is the buffer's (`5864a0`).
