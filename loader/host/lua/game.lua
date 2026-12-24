@@ -63,8 +63,8 @@ end
 
 ---------------------------------------------------------------- mod.ui
 local ui = {}
-function ui.notice_shown() return host.notice_shown() end
-function ui.notice(text) return host.notice(tostring(text)) end  -- a line in the game's own font, where it says "Game speed"; gone after a few seconds (ui/notice.c)
+function ui.notice_shown() return game.running() and host.notice_shown() end
+function ui.notice(text) return game.running() and host.notice(tostring(text)) end  -- a line in the game's own font, where it says "Game speed"; gone after a few seconds (ui/notice.c)
 return function(m, window)                                              -- the tables for one mod
   local own = setmetatable({}, { __index = input })
   function own.on_key(f)                                        -- f(key, again) before the game sees a key that goes down; true = the game does not get it

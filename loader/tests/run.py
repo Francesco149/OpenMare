@@ -42,7 +42,7 @@ fcntl.flock(turn, fcntl.LOCK_EX)                         # two at once in one fo
 shutil.rmtree(OM, ignore_errors=True)
 os.makedirs(OM)
 subprocess.run(["make", "-C", L, "-j8"], check=True, stdout=subprocess.DEVNULL)
-objs = [os.path.join(B, "obj", p) for p in ("core/log.o", "core/settings.o", "core/hook.o", "core/imports.o", "core/crash.o")]
+objs = [os.path.join(B, "obj", p) for p in ("core/log.o", "core/settings.o", "core/hook.o", "core/imports.o", "core/crash.o", "ui/notice.o")]
 objs += [os.path.join(B, "obj", "host", f) for f in sorted(os.listdir(os.path.join(B, "obj", "host"))) if f.endswith(".o")]
 for d, _, fs in os.walk(os.path.join(B, "obj", "third_party")):
     objs += [os.path.join(d, f) for f in fs if f.endswith(".o")]
