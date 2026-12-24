@@ -131,6 +131,8 @@ def as_originals(what, rec_a, rec_b, off):
             return "ship: address of its route in memory (+0x24)"
         if 62 <= off < 64:
             return "ship: changes for this computer's view (+0x3c)"
+        if 82 <= off < 86:                              # read in the code, 0x50dc50: only the ships of the player at this computer get them; not met between two originals
+            return "ship: the two ships its own player sees from it (+0x50, +0x52)"
     if what == "convoy":
         if free_convoy(rec_a, rec_b):
             return "free convoy slot: leftover memory"

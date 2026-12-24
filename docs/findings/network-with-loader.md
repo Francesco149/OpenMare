@@ -20,6 +20,7 @@ Two games **without** the loader never write equal `.pat` files (the `.pst` are 
 | settings record | whose seat it is, his home town |
 | ship +0x24; mission event (type 27) +8..+15; letters 0x29, 0x47, 0x63, 0x83 +8 | addresses in this program's memory (route, script, text) |
 | ship +0x3c, convoy +0x18 | what this computer's view has to draw anew |
+| ship +0x50, +0x52 | the two ships in sight of a sailing one: looked for by each computer for its own player's ships only (`0x50dc50`, called with the drain; cleared on loading, quirk #92). Read in the code, met first with `routes/net.py` |
 | storm +0xa | countdown of its symbol: set by the computer that draws it (`ships_draw_sea@0x50d2b0`) |
 | free slots of the convoy pool; events of types 3, 4, 25 | leftover bytes; 25 (loan offers) also its cursor |
 
