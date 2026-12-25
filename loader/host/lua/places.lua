@@ -3,17 +3,17 @@
 --   x, y   a point of the screen, in the game's pixels (ui_screen mouse_x, mouse_y), where a click hits this thing: the game's own tests have said so in this call
 --   r      so far around it (up, down, left, right) it still does, at least 2, at most 20
 --   kind   town:   'building' (public ones), 'own' (his houses and businesses), 'house' (those of others), 'ship' (his), 'foreign' (a ship), 'person' (says something; only with places.town(add, true))
---          sea:    'town', 'port' (the label beside a town that chooses his ships in its harbour), 'ship', 'convoy' (his), 'foreign' (ship or convoy), 'enemy' (pirates), 'hideout', 'fight' (a battle that is being fought)
+--          sea:    'town', 'port' (the label beside a town that chooses his ships in its harbour), 'ship', 'convoy' (his), 'foreign' (ship or convoy), 'enemy' (pirates), 'hideout', 'fight' (a battle that is being fought), 'west' (the arrow to the Mediterranean, for the right button)
 --          battle: 'ship', 'enemy'
 --   name   what the game calls it, or nil
 --   own    true: the player's; of a town: ships of his are there
--- Nothing at all while another screen, a film or (town) a parchment window is there.  Found and asked in display/places.c; docs/findings/map-targets.md says how the game decides.
+-- Nothing at all while another screen, a film or a parchment window is there: the game does not listen to clicks beside a window.  Found and asked in display/places.c; docs/findings/map-targets.md says how the game decides.
 local mem, sym, ffi, host = ...
 ffi.cdef [[
   int __stdcall LoadStringA(void *module, unsigned id, char *to, int size);
   void *__stdcall GetModuleHandleA(const char *name);
 ]]
-local SHIP, TOWN, PORT, HIDEOUT, FIGHT, SAIL, CONVOY, ENEMY = 1013, 2000, 2001, 2002, 2003, 2004, 2005, 2006      -- core/om.h
+local SHIP, TOWN, PORT, HIDEOUT, FIGHT, SAIL, CONVOY, ENEMY, WEST = 1013, 2000, 2001, 2002, 2003, 2004, 2005, 2006, 2007      -- core/om.h
 local TOOLTIPS, TOWN_NAMES = 30000, 0x6dda00
 local user32, buffer = ffi.load('user32'), ffi.new('char[200]')
 local ships = sym.ptr('g_ships')
@@ -41,12 +41,12 @@ end
 function places.battle(add)
   return host.places('battle', function(x, y, r, what, id, own) add(x, y, r, own == 1 and 'ship' or 'enemy', ship(id), own == 1) end)
 end
-local SEA = { [TOWN] = 'town', [PORT] = 'port', [HIDEOUT] = 'hideout', [FIGHT] = 'fight', [SAIL] = 'ship', [CONVOY] = 'convoy', [ENEMY] = 'enemy' }
+local SEA = { [TOWN] = 'town', [PORT] = 'port', [HIDEOUT] = 'hideout', [FIGHT] = 'fight', [SAIL] = 'ship', [CONVOY] = 'convoy', [ENEMY] = 'enemy', [WEST] = 'west' }
 function places.sea(add)
   return host.places('sea', function(x, y, r, what, id, own)
     local kind, name = SEA[what], nil
-    if what == TOWN or what == PORT then name = town(id) elseif what >= SAIL then name = ship(id) end
-    if what >= SAIL and what ~= ENEMY and own ~= 1 then kind = 'foreign' end
+    if what == TOWN or what == PORT then name = town(id) elseif what >= SAIL and what ~= WEST then name = ship(id) end
+    if (what == SAIL or what == CONVOY) and own ~= 1 then kind = 'foreign' end
     add(x, y, r, kind, name, own == 1)
   end)
 end

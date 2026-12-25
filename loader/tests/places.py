@@ -3,10 +3,10 @@
 
   OM_LOADER_WORK=DIR OM_DISPLAY=N nix develop --command python3 loader/tests/places.py [town|sea|battle] [--zoom 50] [--town 9] [--click] [--name NAME]
 
-Needs a game started by ml.py (with the same two variables) with --ini 'dev.server=on; dev.patience=15000; display.pictures=original; ..' (the last two for zoom under wine) that shows the town, the sea map or a battle.  NAME.png in WORK/live/shots: green a public building, blue the player's, white others',
+Needs a game started by ml.py (with the same two variables, and without mods/gamepad: a pad that another program makes moves the pointer here too) with --ini 'dev.server=on; dev.patience=15000; display.pictures=original; ..' (the last two for zoom under wine) that shows the town, the sea map or a battle.  NAME.png in WORK/live/shots: green a public building, blue the player's, white others',
 yellow a person, red an enemy; the square is what `r` promises.
 Without --click: hover only.  town: the number of the tooltip the game has for its mouse; sea: the town it lights up.  With --click also a left click on each: town: town_view_command, or the creature that was
-clicked; ships: what is selected afterwards.  Windows it opens are closed by a right click.  Exit 1: a miss."""
+clicked; ships: what is selected afterwards (at sea press Pause first: under wine a zoomed ship has sailed on before the click comes).  Windows it opens are closed by a right click.  Exit 1: a miss."""
 import argparse
 import os
 import re
@@ -152,7 +152,7 @@ for x, y, r, kind, own, name in P[:a.most]:
         hover += 1
         if got != want:
             wrong.append(f"hover {x},{y} {kind} {name}: the game has {got}")
-    if not a.click or (a.where == "sea" and kind not in ("ship", "convoy", "foreign", "enemy")):
+    if not a.click or (a.where == "sea" and kind not in ("ship", "port", "convoy", "foreign", "enemy")):
         continue
     now = [p for p in points() if p[3] == kind and p[5] == name and abs(p[0] - x) + abs(p[1] - y) < 60]        # ships and people have moved on
     if not now:
@@ -165,7 +165,12 @@ for x, y, r, kind, own, name in P[:a.most]:
     time.sleep(0.2)
     while int(lua("return mod.frame()")) < frame + 5:
         time.sleep(0.05)
-    if a.where == "sea" or kind in ("ship", "foreign", "enemy"):
+    if kind == "port":                                  # one ship: chosen; several: a list to choose from
+        got = lua("""local ffi = require 'ffi' if mod.game.window_open() then return 'list' end local p = ffi.new('uint16_t *[1]') local s = mod.sym.ptr('g_ships')
+          local n = mod.sym.call(0x4885a0, 'int __thiscall (uint32_t, uint16_t **, void *, int)')(mod.mem.read_u32(0x6ce6d0), p, nil, 0)
+          return n > 0 and mod.mem.read_cstr(mod.mem.read_u32(0x6dda00 + 4 * s.ships[p[0][0]].town)) or '-'""")
+        good = got in ("list", name)
+    elif a.where == "sea" or kind in ("ship", "foreign", "enemy"):
         got, want = lua(SELECTED), name
         good = want in got.split(",")
     else:
