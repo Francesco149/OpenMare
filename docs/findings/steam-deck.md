@@ -56,6 +56,37 @@ It takes three to four seconds after a change. The OLED model's 90 Hz should be 
 Near 3.5 W the chip is at its floor, so the menu and an idle town have nothing left to save, and 40 Hz saves only what the panel saves. For the battery: a limit of 4 W, which holds 60 pictures at every zoom. The town at 50 % is the one expensive view; at 40 Hz half of its
 pictures are drawn for nobody (idea: leave out `M_WORLD` for a picture that a newer one follows). Not measured: the whole Deck on battery.
 
+## Power with the interface at 1.33 (2026-12-25)
+`interface = auto` draws 960 x 600, the mirror 1920 x 1200, the panel has 1280 x 800. APU, W, on mains, 60 Hz, all with 60 pictures a second. Luebeck in a new game, the view it begins with; "3 min" = after three quiet minutes; two times 20 to 25 s (one value: measured once).
+The same state differs by up to 1 W from one 25 s to the next, because the chip chooses its clock anew; the milliseconds of the card (`stats = on`) say more.
+
+| | before | after | card, ms a picture, before | after |
+|---|---|---|---|---|
+| town, 3 min | 6.6 / 6.2, 6.8 / 5.9 | **3.8 / 3.6** | 6.3 | 1.0 |
+| .. in fog | | 4.3 / 3.9 | | 1.4 |
+| .. the network still at work | 5.7 to 6.8, for four minutes | 5.1 to 5.8, for one minute | | |
+| .. when it had finished | 5.2 / 4.8 | as "3 min" | 5.9 | 1.0 |
+| trade window | | 3.8 | | |
+| town at 65 % | **11.0 / 10.9** for up to two minutes, then 5.5 | 5.8 / 5.1 | 14.7 | 6.3 |
+| town at 50 % | 6.8 | 5.5 / 4.3 | | 6.8 |
+| town at 200 % | 7.2 (with the first of the changes in already) | 5.8 | 7.9 | 7.6 |
+| sea map | 4.7 | 4.0 / 3.6 | | |
+| sea map at 68 % | 8.0 | 4.8 / 4.6 | | |
+
+Where it went, the largest first:
+
+| | |
+|---|---|
+| finer pictures asked for without end | what gets a finer picture is drawn again by the game until it stands on the screen as it should. A house that lies partly below the panel or the bar at the top never did, so it was asked for in every picture, and what was drawn again beside it in strips came into the same list: 830 calls a picture instead of 240 for as long as a town was shown, on every machine (`shown`, `fine_frame` in `fine.cpp`) |
+| the view at 2 times its size at 65 % | the scale followed the picture (2 times the game's), not the panel (1.33 times): four times the pixels of the view, more than the panel can show |
+| people | nine tenths of the pieces that the network makes, and more than half of its work, are the steps of people, 20 to 40 pixels high. At 1.33 nobody sees the difference to the cubic curve |
+| the finished picture | all 2.3 million pixels were copied into the texture for every picture, and 36 places looked at for each pixel of the panel where 9 have something |
+| the shader for finer pictures | drew every tile, also those with nothing of the kind |
+
+- Measuring: `power_dpm_force_performance_level` = `manual` with a fixed clock (`pp_od_clk_voltage`, root) makes milliseconds comparable; back to `auto` before reading watts. At 400 MHz the first sheet is "too slow" and `pictures` goes off.
+- Every two minutes the loader makes 80 to 120 turns a second for five seconds to find out what the panel shows (`measure` in `display.c`). Left: `M_WORLD` for a picture that a newer one replaces (at 40 Hz every second one; 5.5 W at 50 %).
+- `shader_check` with the new code, Proton 11.0: 0 wrong of 3.4 billion. A console program shows nothing of what it says there: run it from a `.bat` that writes into a file.
+
 ## The mirror on this card
 | | |
 |---|---|
