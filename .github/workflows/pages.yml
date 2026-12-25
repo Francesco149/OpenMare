@@ -17,6 +17,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0     # the loader's pages are built from the newest tag loader-v*
       - uses: actions/checkout@v4
         with:
           ref: site-media
