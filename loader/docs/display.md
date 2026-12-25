@@ -39,6 +39,7 @@ in either edition.
 | `film.c` | plays the films one by one through `binkplay.exe`, in a window without a border where the film belongs, over black |
 | `zoom.c` | the town larger or smaller: size of the view, glide, mouse, what the interface is told |
 | `sea.c` | the same for the sea map |
+| `places.c` | what a player can click in the town, a battle and on the sea map, as points of the screen: [`map-targets.md`](../../docs/findings/map-targets.md) |
 | `scroll.c` | the town by the pixel: [`town-scrolling.md`](../../docs/findings/town-scrolling.md). `original` hooks nothing |
 
 ## Rules worth knowing

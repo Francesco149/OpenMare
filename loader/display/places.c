@@ -19,8 +19,8 @@ enum { SHIP = 384, SHIP_CREATURE = 13, BELOW = 40, MOST = 256 };     /* BELOW: s
 typedef struct { int left, top, right, bottom; } box;    /* in pixels of the map */
 typedef struct { int what, id, own; uint32_t key; box b; } thing;
 static thing g_thing[MOST]; static int g_things;
-/* where on a thing the point was, and how far around it in pixels of the map, last time, from the corner of the map (a ship: from its own corner): asked first */
-static struct memo { uint32_t key; int x, y; double r; DWORD failed; } g_memo[1024];
+/* where on a thing the point was, and how far around it in pixels of the map, last time, from the corner of the map (a ship: from its own corner): asked first.  area: how much of it was in view then; with more of it there is a better point */
+static struct memo { uint32_t key; int x, y; double r; int area; DWORD failed; } g_memo[1024];
 static int g_town = -1;
 
 static int virt(void *o, int slot) { return ((int (THIS *)(void *))(uintptr_t)(*(uint32_t **)o)[slot / 4])(o); }
@@ -88,7 +88,14 @@ static int clickable(int type)                          /* town_view_command@594
     return (type >= 0 && type <= 11) || type == 21 || type == 22 || type == 27 || type == 42 || type == 44 || type == 45 || type == 47 || type == 51 || type == 55 ||
            (type >= 80 && type <= 105 && type != 95);
 }
-static int person(int type) { return (type >= 0 && type <= 6) || type == 24; }        /* town_view_right_click@5956b0: those who say something */
+static int person(int type) { return (type >= 0 && type <= 6) || type == 24; }        /* town_view_creature_command@5956b0: those who say something */
+static int type_of(void *tile, int id)                  /* most cells hold trees and walls: known without a call */
+{
+    static struct { void *tile; int type; } known[2048];
+    if (id >= 2048) return virt(tile, 0x50);
+    if (known[id].tile != tile) known[id].tile = tile, known[id].type = virt(tile, 0x50);
+    return known[id].type;
+}
 static void look(int *v, const window_ *s, int battle, int people)   /* everything in view, with the rectangle its picture has on the map */
 {
     const int cw = v[CELL_W], ch = v[CELL_H] + 1, w = v[MAP_W], fx = v[LEFT] + (int)s->cx, fy = v[TOP] + (int)s->cy;
@@ -99,7 +106,7 @@ static void look(int *v, const window_ *s, int battle, int people)   /* everythi
         const uint8_t *o = (uint8_t *)(uintptr_t)v[OBJECTS] + 4 * (c + r * w), *q = (uint8_t *)(uintptr_t)v[WHO] + 4 * (c + r * w);
         const uint16_t tile = *(const uint16_t *)o, first = *(const uint16_t *)q;
         if (tile && o[2] != 0xff && !battle && tiles[tile]) {
-            void *t = tiles[tile]; const int type = virt(t, 0x50);
+            void *t = tiles[tile]; const int type = type_of(t, tile);
             if (clickable(type) && virt(t, 0x64) <= 1) {
                 int oc = c, or = r;
                 const uint16_t *f = (const uint16_t *)(uintptr_t)virt(t, 0x54) + 4 * o[2];
@@ -127,26 +134,34 @@ static void look(int *v, const window_ *s, int battle, int people)   /* everythi
         }
     }
 }
+static LARGE_INTEGER g_until;                           /* a town seen for the first time: after a third of a millisecond the first point that hits will do, the next call looks for better ones */
+static int late(void) { LARGE_INTEGER t; QueryPerformanceCounter(&t); return t.QuadPart > g_until.QuadPart; }
 static int find(int *v, const window_ *s, const thing *t, struct memo *m, om_place *to)       /* a point of it that a click surely hits, the best of some */
 {
     static const struct { uint8_t x, y; } grid[] = { { 50, 40 }, { 50, 55 }, { 35, 45 }, { 65, 45 }, { 50, 25 }, { 50, 70 }, { 30, 65 }, { 70, 65 }, { 20, 50 }, { 80, 50 }, { 35, 25 }, { 65, 25 }, { 50, 85 }, { 50, 10 }, { 30, 82 }, { 70, 82 },
         { 12, 65 }, { 88, 65 }, { 20, 30 }, { 80, 30 } };
     const int rx = t->key >> 31 ? t->b.left : 0, ry = t->key >> 31 ? t->b.top : 0; int x, y, r;
-    if (m->key == t->key && m->r) {
+    const box b = { max(t->b.left, v[LEFT] + (int)s->cx), max(t->b.top, v[TOP] + (int)s->cy), min(t->b.right, v[LEFT] + (int)(s->cx + s->w / s->z)), min(t->b.bottom, v[TOP] + (int)(s->cy + s->h / s->z)) };
+    if (b.right <= b.left || b.bottom <= b.top) return 0;
+    const int area = (b.right - b.left) * (b.bottom - b.top);
+    if (m->key == t->key && m->r && area <= m->area + m->area / 8) {
         to_screen(v, s, m->x + rx, m->y + ry, &x, &y);
         if (inside(s, x, y) && at_point(v, x, y) == t->key && on_top(v, x, y)) { to->x = x; to->y = y; to->r = (int)(m->r * s->z); return 1; }
     }
     const DWORD now = GetTickCount();
     if (m->key == t->key && m->failed && now - m->failed < 300) return 0;     /* behind others: not asked again in every turn */
-    const box b = { max(t->b.left, v[LEFT] + (int)s->cx), max(t->b.top, v[TOP] + (int)s->cy), min(t->b.right, v[LEFT] + (int)(s->cx + s->w / s->z)), min(t->b.bottom, v[TOP] + (int)(s->cy + s->h / s->z)) };
     *m = (struct memo){ .key = t->key, .failed = now | 1 };
-    if (b.right <= b.left || b.bottom <= b.top) return 0;
     const int people = t->what >= 1000 && t->what != 1000 + SHIP_CREATURE;
     for (int i = 0; i < (people ? 3 : (int)(sizeof grid / sizeof *grid)); i++) {
         const int mx = b.left + (b.right - b.left) * grid[i].x / 100, my = b.top + (b.bottom - b.top) * grid[i].y / 100;
         to_screen(v, s, mx, my, &x, &y);
+        if (!m->r && late()) {
+            if (!inside(s, x, y) || at_point(v, x, y) != t->key || !on_top(v, x, y)) continue;
+            m->key = 0; to->x = x; to->y = y; to->r = 2;
+            return 1;
+        }
         if ((r = reach(v, s, t->key, x, y)) <= m->r * s->z || !on_top(v, x, y)) continue;
-        *m = (struct memo){ t->key, mx - rx, my - ry, (r + 0.01) / s->z, 0 };
+        *m = (struct memo){ t->key, mx - rx, my - ry, (r + 0.01) / s->z, area, 0 };
         to->x = x; to->y = y; to->r = r;
         if (r >= 10) break;
     }
@@ -161,6 +176,9 @@ int om_town_places(om_place *to, int most, int battle, int people)
     if ((FN(0x462310, int (__cdecl *)(void))() & 0xff) || ((const uint8_t *)v)[50864]) return 0;        /* a parchment is open: the town does not listen.  Or a building hangs on the mouse */
     if (v[TOWN] != g_town) g_town = v[TOWN], memset(g_memo, 0, sizeof g_memo);
     const window_ s = seen(v);
+    LARGE_INTEGER second;
+    QueryPerformanceFrequency(&second); QueryPerformanceCounter(&g_until);
+    g_until.QuadPart += second.QuadPart / 3000;
     look(v, &s, battle, people && !battle);
     for (int i = 0; i < g_things && n < most; i++) {
         const thing *t = &g_thing[i];
@@ -200,7 +218,7 @@ static int only(const uint32_t *mask[4], int k, int sx, int sy)               /*
 int om_sea_places(om_place *to, int most)
 {
     int *v = AT(int *, 0x6cbdd8), n = 0, x, y;
-    if (!v || !((const uint8_t *)v)[72] || v[W] <= 0 || top_screen() != AT(void *, 0x6cbb40) || !SHIPS || PLAYER >= AT(uint16_t, 0x6de4aa)) return 0;
+    if (!v || !((const uint8_t *)v)[72] || v[W] <= 0 || (FN(0x462310, int (__cdecl *)(void))() & 0xff) || top_screen() != AT(void *, 0x6cbb40) || !SHIPS || PLAYER >= AT(uint16_t, 0x6de4aa)) return 0;
     const window_ s = dp_sea.on ? (window_){ .x = dp_sea.x, .y = dp_sea.y, .w = dp_sea.w, .h = dp_sea.h } : (window_){ .x = v[X], .y = v[Y], .w = v[W], .h = v[H] };
     const uint8_t *me = FN(0x5303c0, uint8_t *(THIS *)(void *, int))((void *)0x6de4a0, PLAYER);
 #define PUT(mx, my, dx, dy, r_, what_, id_, own_) do { dp_sea_screen(mx, my, &x, &y); x += dx; y += dy; \
@@ -214,6 +232,7 @@ int om_sea_places(om_place *to, int most)
         if (port[i]) PUT(t[0] + 13, t[1] + 13, t[LABEL] - t[0] - 13 + 27, t[LABEL + 1] - t[1] - 13 + 12, 11, PLACE_PORT, i, 1);
     }
     if (me[225] < 40) { const int32_t *t = (const int32_t *)(uintptr_t)0x6ddb90 + SITE * me[225]; PUT(t[0] + 13, t[1] + 13, -2, -2, 10, PLACE_HIDEOUT, me[225], 0); }
+    PUT(93, 1610, 0, 0, 15, PLACE_WEST, 0, 0);           /* the arrow to the Mediterranean: the right button sends a convoy there (ui_nav_map_right_click@455b50) */
     for (int i = 0; i < min(v[BATTLES], 8); i++) PUT(AT(int, v[BATTLE_X] + 4 * i), AT(int, v[BATTLE_Y] + 4 * i), 0, 0, 16, PLACE_BATTLE, i, 0);
 
     const uint32_t *mask[4] = { 0 }; static const int sheet[4] = { 180 / 4, 176 / 4, 172 / 4, 184 / 4 }; const int *cache[4];
@@ -230,9 +249,10 @@ int om_sea_places(om_place *to, int most)
     }
     for (int i = 0; i < g_sails; i++) if (!mask[g_sail[i].type]) { locked l = { 0 }; FN(0x4bbb00, int (__cdecl *)(int, locked *, int))(cache[g_sail[i].type][1], &l, 1); mask[g_sail[i].type] = (const uint32_t *)(uintptr_t)l.at; }
     for (int i = 0; i < g_sails; i++) {
-        static const int8_t near_[][2] = { { 0, 0 }, { 0, 6 }, { 0, -6 }, { 6, 0 }, { -6, 0 }, { 6, 8 }, { -6, 8 }, { 0, -13 }, { 12, 0 }, { -12, 0 }, { 0, 14 }, { 12, 10 }, { -12, 10 } };
+        static const int8_t near_[][2] = { { 0, 0 }, { 0, 6 }, { 0, -6 }, { 6, 0 }, { -6, 0 }, { 6, 8 }, { -6, 8 }, { 0, -13 }, { 12, 0 }, { -12, 0 }, { 0, 14 }, { 12, 10 }, { -12, 10 },
+            { 0, -20 }, { 8, -12 }, { -8, -12 }, { 16, 6 }, { -16, 6 }, { 18, 14 }, { -18, 14 }, { 8, 19 }, { -8, 19 }, { 12, -20 }, { -12, -20 } };
         const sail *a = &g_sail[i]; const uint8_t *q = SHIPS + SHIP * a->id; int best = 0, bx = 0, by = 0;
-        for (int k = 0; k < (int)(sizeof near_ / sizeof *near_) && best < 8; k++) {
+        for (int k = 0; k < (int)(sizeof near_ / sizeof *near_) && best < (k < 13 ? 8 : 1); k++) {
             int r = 0;
             dp_sea_screen(a->x + near_[k][0], a->y + near_[k][1], &x, &y);
             if (!inside(&s, x, y) || !only(mask, i, x, y) || !on_top(v, x, y)) continue;

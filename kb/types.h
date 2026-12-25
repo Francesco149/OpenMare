@@ -5298,7 +5298,27 @@ typedef struct ui_menu_t {
 /* Window; constructor 0x448fb0 */
 typedef struct ui_nav_map_t {
     view_t base;                            /* +0x0 */
-    uint8_t gap_94[11400];
+    uint8_t gap_94[24];
+    void *ship_sheets[4];                   /* +0xac Pictures of the ships of type 2, 1, 0, 3; sheets 256 wide, a cell of 52 x 56 per direction */
+    uint8_t gap_bc[10216];
+    int32_t *visible_ships;                 /* +0x28a4 Ships drawn on the map, by y; of a convoy the leader; may hold one twice */
+    uint8_t gap_28a8[12];
+    int32_t *battle_x;                      /* +0x28b4 Battle symbols, position on the map */
+    int32_t *battle_y;                      /* +0x28b8 Battle symbols, position on the map */
+    int32_t *battle_slot;                   /* +0x28bc Battle symbols, slot of the battle */
+    uint8_t gap_28c0[72];
+    int32_t visible_count;                  /* +0x2908 Entries of visible_ships */
+    uint8_t gap_290c[16];
+    int32_t waypoint_count;                 /* +0x291c Numbered points of the route being laid */
+    uint8_t gap_2920[188];
+    int32_t battle_count;                   /* +0x29dc Battle symbols */
+    uint8_t gap_29e0[4];
+    int16_t map_x;                          /* +0x29e4 Corner of the view on the map of 2400 x 1800 */
+    int16_t map_y;                          /* +0x29e6 Corner of the view on the map */
+    uint8_t gap_29e8[284];
+    uint16_t hover_town;                    /* +0x2b04 Town under the mouse, 39 the hideout, 255 none */
+    uint16_t pressed_town;                  /* +0x2b06 Town under the pressed mouse, 255 none */
+    uint8_t gap_2b08[532];
 } ui_nav_map_t;
 
 /* Window; constructor 0x45cac0 */

@@ -30,6 +30,7 @@ Elsewhere: the project's state is in [`../STATUS.md`](../STATUS.md), how the por
 |---|---|
 | [screen-modes.md](screen-modes.md) | How a resolution becomes a layout; the patches for any W x H, what breaks, limits |
 | [town-scrolling.md](town-scrolling.md) | Where the town's view stands: cell, origin, the rest between them; every function that reads them and whether it must know that the view can stand between two cells |
+| [map-targets.md](map-targets.md) | How the game decides what a click in the town, in a battle and on the sea map means: hit tests, types of buildings, ships, dots and labels |
 | [parchment-windows.md](parchment-windows.md) | The game's own windows: class, life, parts to copy |
 | [ui-rows.md](ui-rows.md) | Every place in a window that takes a click without being a button: rows, dots, sliders, fields; which class, where its rectangles are kept, what does nothing |
 | [overview-data.md](overview-data.md) | What a player may look up about offices, ships and towns, and how each figure is worked out |

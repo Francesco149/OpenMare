@@ -21,6 +21,8 @@ Safe start: `ml.py start` three times within 5 seconds each; the third shows the
 **Zoom and windows**: `zoom.py` under wine, `zoom.py --card` on the Windows machine: the overview (a mod) and the list of ships (the game) are opened and closed while the zoom begins, glides and ends, in the town and on the sea map, also two things in one turn, the other view,
 the options in between and the mouse at the edge (`zoom_windows.lua`), with every picture of the card at zoom 1 compared with the CPU's. Exit 1 = a difference, named with its step, or a step that did not do what it should.
 
+**What can be clicked** (`mod.game.places`): `places.py town|sea|battle [--zoom 50] [--click]` marks the points on a picture of the running game, moves the real mouse to each and compares what the game finds there.
+
 **Trade routes** (`mods/routes`): `routes/run.py same sail save off fleet look`, each in a game of its own: a route built in the original's panel and in ours, byte by byte; two rounds sailed; loaded without mods. `routes/net.py`: a network game with it.
 
 **For hours**: `soak.py --hours 1 [--edition steam]` under wine, `soak.py --card ..` on the Windows machine with its graphics card, never shown: there the game plays itself (`soak_card.lua`) at one second a day, zooms, scrolls, opens windows, goes to

@@ -79,6 +79,7 @@ The same `mod.*` as in our loaders for Recettear and Fortune Summoners. An addre
 **`mod.config`**: `get(key)` in its declared type; `set(key, value)` -> what was stored (written to the file half a second later); `on_change(f(key, value))`; `schema()` -> the sections, their order.
 
 **`mod.game`**: `running()` a game is on the screen (not a menu, the options, a film); `window_open()` one of its windows is open; `battle()` a sea battle is shown; `town_place()` -> x, y: where the town's view stands, in pixels from the corner of the map (nothing without a town), `town_place(x, y)` moves it there, as near as the map and `[display] scroll` allow; `sea_place()`, `sea_place(x, y)` the same for the sea map (nothing while it is not shown; both in pixels of the screen, so zoom needs no thought); `multiplayer()`, `hot_seat()`;
+`places.town(add[, people])`, `places.sea(add)`, `places.battle(add)`: `add(x, y, r, kind, name, own)` for each thing in view that a player can click, with a point of the screen where a click hits it, at every zoom ([kinds](../host/lua/places.lua));
 `top()` the address of the screen on top.
 
 **`mod.input`**: `on_key(f(key, again))` before the game sees a key that goes down, `return true` keeps it from the game; `down(name)` is it held now, never while another program is in front;
