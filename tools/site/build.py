@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """build.py — the project's web page: site/ + the repo's own numbers → build/site (plain HTML, no script, Python's standard library only).
 
-  python3 tools/site/build.py [--media DIR] [--out DIR]     DIR = a checkout of the branch `site-media` (pictures and films of the game; the pages leave them out without it)
+  python3 tools/site/build.py [--media DIR] [--out DIR] [--next]     DIR = a checkout of the branch `site-media` (pictures and films of the game; the pages leave them out without it)
   python3 tools/site/build.py --publish-media DIR           replace the branch `site-media` by DIR: one commit without history, pushed by force
 
 Numbers come from docs/port-ledger.json, kb/modules.tsv and tests/scenarios/, quirks from docs/findings/engine-quirks.md: nothing on the pages is counted by hand.
 .github/workflows/pages.yml builds and publishes after every push to master.  Texts: site/pages/*.html with {{name}} for a value, site/*.tsv for tables, site/quirks.html for the
 stories, site/media.json for captions.
 The mod loader's pages: the version from loader/core/om.h, its date and "what is new" from loader/CHANGELOG.md, the mods and their settings from mods/*/mod.toml, the hand-written
-words about a mod from site/mods/<mod>.html."""
+words about a mod from site/mods/<mod>.html.  The version, the changelog and the mod.toml files are those of the newest tag loader-v* (what can be downloaded;
+CI needs the tags), without one or with --next those of the checkout."""
 import argparse
 import csv
 import datetime
@@ -207,9 +208,24 @@ def quirk_table(qs):
     return "\n".join(out) + "</table>"
 
 
+TAG = None          # the release the loader's pages describe; None: the checkout
+
+
+def release_tag():
+    r = subprocess.run(["git", "-C", str(ROOT), "tag", "-l", "loader-v*", "--sort=-version:refname"], capture_output=True, text=True, check=True)
+    return next(iter(r.stdout.split()), None)
+
+
+def released(path):
+    """a file of the loader or its mods as the newest release has it"""
+    if not TAG:
+        return (ROOT / path).read_text(encoding="utf-8")
+    return subprocess.run(["git", "-C", str(ROOT), "show", f"{TAG}:{path}"], capture_output=True, encoding="utf-8", check=True).stdout
+
+
 def changelog():
     """[(version, date or "", text)] from loader/CHANGELOG.md; a heading is `## 0.1.0 (25 December 2026)`, anything else in the brackets means no date"""
-    t = (ROOT / "loader" / "CHANGELOG.md").read_text(encoding="utf-8")
+    t = released("loader/CHANGELOG.md")
     out = []
     for m in re.finditer(r"^## +v?([\d.]+\S*)[^\S\n]*(?:\(([^)\n]*)\))?.*?\n(.*?)(?=^## |\Z)", t, re.M | re.S):
         date = (m[2] or "").strip()
@@ -236,23 +252,27 @@ def notes(text):
 
 
 def loader_values():
-    ver = re.search(r'^#define OM_VERSION "([^"]+)"', (ROOT / "loader" / "core" / "om.h").read_text(encoding="utf-8"), re.M)[1]
+    ver = re.search(r'^#define OM_VERSION "([^"]+)"', released("loader/core/om.h"), re.M)[1]
     log = changelog()
     date = next((d for x, d, _ in log if x == ver), "")
-    released = f"version {E(ver)}" + (f", {E(date)}" if date else "")
+    when = f"version {E(ver)}" + (f", {E(date)}" if date else "")
     button = f'<a class="dl" href="{DOWNLOAD}">Download the mod loader {E(ver)}</a>'
     whole = "".join(f'<h3 id="v{slug(x)}">Version {E(x)}' + (f' <span class="dim">({E(d)})</span>' if d else "") + f"</h3>{notes(t)}" for x, d, t in log)
     newest = f'<b>Version {E(log[0][0])}</b><br>' + (f"{E(log[0][1])}<br>" if log[0][1] else "") + f'<a href="help.html#new">What is new</a>'
-    return {"version": E(ver), "released": released, "button": button, "latest": LATEST, "changelog": whole, "newest": newest,
-            "download": f'<div class="get">{button}<div>{released} &middot; zip &middot; <a href="{LATEST}">release notes and checksum</a></div></div>',
+    return {"version": E(ver), "released": when, "button": button, "latest": LATEST, "changelog": whole, "newest": newest,
+            "download": f'<div class="get">{button}<div>{when} &middot; zip &middot; <a href="{LATEST}">release notes and checksum</a></div></div>',
             "loader_figures": '<table class="kv">' + "".join(f"<tr><td>{a}</td><td>{b}</td></tr>" for a, b in (
                 ("version", E(ver)), *([("released", E(date))] if date else []), ("mods", len(mod_list())), ("switches for<br>mistakes", len(mod_list()["fixes"]["config"])))) + "</table>"}
 
 
 def mod_list():
     """{folder: its mod.toml}, in the order of MOD_ORDER, new ones at the end"""
-    dirs = sorted((p.parent.name for p in (ROOT / "mods").glob("*/mod.toml")), key=lambda k: (MOD_ORDER.index(k) if k in MOD_ORDER else len(MOD_ORDER), k))
-    return {k: tomllib.loads((ROOT / "mods" / k / "mod.toml").read_text(encoding="utf-8")) for k in dirs}
+    if TAG:
+        r = subprocess.run(["git", "-C", str(ROOT), "ls-tree", "-r", "--name-only", TAG, "mods"], capture_output=True, text=True, check=True).stdout.split()
+    else:
+        r = [p.relative_to(ROOT).as_posix() for p in (ROOT / "mods").glob("*/mod.toml")]
+    dirs = sorted((p.split("/")[1] for p in r if re.fullmatch(r"mods/[^/]+/mod\.toml", p)), key=lambda k: (MOD_ORDER.index(k) if k in MOD_ORDER else len(MOD_ORDER), k))
+    return {k: tomllib.loads(released(f"mods/{k}/mod.toml")) for k in dirs}
 
 
 def default(s):
@@ -283,7 +303,7 @@ def mods_page():
 
 def fix_lists(qs):
     """the switches of mods/fixes, in the words of the mod itself"""
-    cfg = tomllib.loads((ROOT / "mods" / "fixes" / "mod.toml").read_text(encoding="utf-8"))["config"]
+    cfg = tomllib.loads(released("mods/fixes/mod.toml"))["config"]
     by = {q["n"]: q for q in qs}
     on, off = [], []
     for s in cfg.values():
@@ -375,6 +395,8 @@ def page(key, title, body, v, media):
     desc = DESC.get(key, "A new engine for Patrician III (2003), translated to C from the machine code and compared with the original function by function.")
     head = f"{E(title)} - OpenMare, " + ("mod loader for Patrician III" if loader else "the Patrician III engine in C")
     figures = f'<div class="box"><h4>The loader</h4><div class="small">{v["loader_figures"]}</div></div>' if loader else f'<div class="box"><h4>In figures</h4><div class="small">{v["figures"]}</div></div>'
+    others = '<div class="box others"><h4>Our other mod loaders</h4><div class="small">' + "<br>".join(f'<a href="https://francesco149.github.io/{r}-mod-loader/">{t}</a>' for r, t in (
+        ("recettear", "Recettear"), ("sotes", "Fortune Summoners"), ("chantelise", "Chantelise"))) + "</div></div>" if loader else ""
     card = f'<meta property="og:image" content="https://francesco149.github.io/OpenMare/media/card.jpg">' if media and (media / "card.jpg").exists() else ""
     return f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -386,7 +408,7 @@ def page(key, title, body, v, media):
 <div class="box menu"><h4>New engine</h4><div>{links(ENGINE_PAGES)}</div></div>
 <div class="box"><h4>Elsewhere</h4><div class="small"><a href="{GH}">Source code</a><br><a href="{GH}/blob/master/README.md">Read me</a><br><a href="{GH}/blob/master/docs/STATUS.md">Raw status</a><br><a href="{GH}/blob/master/docs/findings/INDEX.md">Findings</a><br><a href="{GH}/blob/master/docs/reference/game-guide.md">Game guide</a><br><a href="{GH}/blob/master/docs/PROGRESS.md">Work log</a><br><a href="https://p3modding.github.io/">P3Modding wiki</a><br><a href="https://www.gog.com/en/game/patrician_3">Buy the game (GOG)</a></div></div>
 {figures}
-<div class="b88"><span style="background:#8a1c10;color:#f5cf62">{badge}</span><span style="background:#1d3a5f;color:#fff">BEST VIEWED IN<br>1280 x 1024</span><span style="background:#2f4a1a;color:#e8f2c8">MIT<br>LICENSE</span><span style="background:#efe5cb;color:#1f140a">BRING YOUR<br>OWN COPY</span></div></td>
+{others}<div class="b88"><span style="background:#8a1c10;color:#f5cf62">{badge}</span><span style="background:#1d3a5f;color:#fff">BEST VIEWED IN<br>1280 x 1024</span><span style="background:#2f4a1a;color:#e8f2c8">MIT<br>LICENSE</span><span style="background:#efe5cb;color:#1f140a">BRING YOUR<br>OWN COPY</span></div></td>
 <td class="main">{main}</td>{'<td class="side">' + side + "</td>" if side.strip() else ""}</tr></table>
 <div id="foot">Built {v["built"]} from commit <a href="{GH}/commit/{v["commit"]}">{v["commit"]}</a>. OpenMare is free software (MIT) by volunteers and contains nothing of the game. Pictures show the game itself: Patrician III is the property of its
 owners, who have nothing to do with this project.</div></div></body></html>
@@ -469,7 +491,9 @@ if __name__ == "__main__":
     ap.add_argument("--media", type=Path)
     ap.add_argument("--out", type=Path, default=ROOT / "build" / "site")
     ap.add_argument("--publish-media", metavar="DIR")
+    ap.add_argument("--next", action="store_true", help="the loader's pages from the checkout, not from the newest release tag")
     a = ap.parse_args()
+    TAG = None if a.next else release_tag()
     if a.publish_media:
         publish_media(a.publish_media)
     else:

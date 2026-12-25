@@ -64,7 +64,7 @@ h4{font:bold 11px Verdana,Tahoma,"DejaVu Sans",sans-serif;margin:7px 0 2px}
 body{padding:0;-webkit-text-size-adjust:100%;font-size:13px}#page{margin:0;border-width:0 0 2px;overflow-wrap:anywhere}
 #cols,#cols>tbody,#cols>tbody>tr,#cols>tbody>tr>td{display:block;width:auto!important;padding:8px;border-right:0}
 #banner{height:104px}#banner .t{font-size:30px}#banner .i{width:33px;height:33px;line-height:33px;font-size:28px}#banner .s{display:none}
-td.nav .box:not(.menu){display:none}.menu>div{display:flex;flex-wrap:wrap;gap:4px 12px}.menu a{margin:0;font-size:16px;line-height:26px}
+td.nav .box:not(.menu):not(.others){display:none}.menu>div{display:flex;flex-wrap:wrap;gap:4px 12px}.menu a{margin:0;font-size:16px;line-height:26px}
 table.d{display:block;overflow-x:auto;overflow-wrap:normal}.small,.fig,.q .src,#foot,.get>div{font-size:11.5px}
 table.gal,table.gal tbody{display:block}table.gal tr{display:flex;flex-wrap:wrap}table.gal td{width:100%!important;box-sizing:border-box;padding-right:0}table.gal.s td{width:50%!important;padding-right:6px}
 .plate{float:none;width:auto!important;margin:0 0 8px}}
