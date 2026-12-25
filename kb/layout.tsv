@@ -2506,6 +2506,18 @@ ui_load_t	*	0	1210
 ui_menu_t	base	0	164	436ad0
 ui_menu_t	*	0	5d28	
 ui_nav_map_t	base	0	94	448fb0
+ui_nav_map_t	ship_sheets	ac	10	44cbf0
+ui_nav_map_t	visible_ships	28a4	4	4516b0
+ui_nav_map_t	battle_x	28b4	4	457c90
+ui_nav_map_t	battle_y	28b8	4	457c90
+ui_nav_map_t	battle_slot	28bc	4	457c90
+ui_nav_map_t	visible_count	2908	4	4516b0
+ui_nav_map_t	waypoint_count	291c	4	455b50
+ui_nav_map_t	battle_count	29dc	4	451140
+ui_nav_map_t	map_x	29e4	2	44fb40
+ui_nav_map_t	map_y	29e6	2	44fb40
+ui_nav_map_t	hover_town	2b04	2	44bcc0
+ui_nav_map_t	pressed_town	2b06	2	44bcc0
 ui_nav_map_t	*	0	2d1c	
 ui_options_t	base	0	164	45cac0
 ui_options_t	*	0	2c98	

@@ -592,7 +592,7 @@ va	kind	name	module	type	doc
 445010	func	nav_find_route	nav		Finds a sea route between two positions; returns an allocated waypoint list.
 445d50	func	nav_optimize_route	nav		Straightens a route of three or more waypoints on the navigation grid ?
 446a00	func	nav_point_on_segment	nav		Tests whether a position lies near a route segment ?
-446d50	func	nav_pos_to_town	nav		Finds the town whose harbour is at a map position; returns 40 or the town count if there is none ?
+446d50	func	nav_pos_to_town	nav		Finds the town whose dot (22 x 22 pixels) or harbour point is at a map position and moves the position to the harbour; 40 if there is none.
 446e80	func	nav_pos_is_home_hideout	nav		Tests a map position against the harbour of the player's special town ?
 446f20	func	nav_snap_to_water	nav		Moves a position to the next open water cell ?
 4474d0	func	nav_is_open_water	nav		Returns whether a map position lies on an open water cell of the grid.
@@ -632,9 +632,9 @@ va	kind	name	module	type	doc
 44f670	func	ui_nav_map_invalidate_rect	ui_nav_map		Marks a rectangle dirty, up to the parent (virtual slot +0xd8)
 44f680	func	ui_nav_map_set_visible	ui_nav_map		Shows or hides, returns the old state (virtual slot +0xcc)
 44f940	func	ui_nav_map_drop_route	ui_nav_map		Frees the cached drawn route of a ship.
-44f980	func	ui_nav_map_pick_town	ui_nav_map		Finds the town under a point and handles the click ?
-44fb40	func	ui_nav_map_click	ui_nav_map		Handles a left click on the sea map: select, trade, go to town ?
-451140	func	ui_nav_map_pick_wreck	ui_nav_map		Finds the special map object under a point ?
+44f980	func	ui_nav_map_pick_port	ui_nav_map		Click on the label beside a town: selects the own ship in its harbour, or opens the list of them.
+44fb40	func	ui_nav_map_click	ui_nav_map		Tests a point against the pictures of the ships (own ones, and those they see), texel by texel: selects the ship, or opens a list when there are several; right click: attack.
+451140	func	ui_nav_map_pick_battle	ui_nav_map		Finds the battle symbol under a point (20 pixels around it) and opens its message box.
 451230	func	ui_nav_map_preview_route	ui_nav_map		Computes the preview route from the selected ship to the mouse position.
 4516b0	func	ui_nav_map_update_visible_ships	ui_nav_map		Rebuilds the lists of ships that are visible on the sea map.
 451eb0	func	ui_nav_map_send_ship	ui_nav_map		Sends the selected ship or convoy to the end of the preview route.
@@ -4599,8 +4599,8 @@ va	kind	name	module	type	doc
 58d030	func	town_view_world_to_cell	ui_town_view		Converts a world pixel position to a cell, returns whether it is inside the map
 58d150	func	town_view_screen_to_cell	ui_town_view		Converts a screen position to a cell
 58d1a0	func	town_view_click_at	ui_town_view		Handles a click at a screen position through the hit tests
-58d250	func	town_view_creature_at	ui_town_view		Returns the creature under a screen position
-58d500	func	town_view_building_at	ui_town_view		Returns the cell of the building sprite under a screen position
+58d250	func	town_view_creature_at	ui_town_view		Returns the creature under a position of the view and its cell, by the texels of its picture; of several the one in the lowest row
+58d500	func	town_view_building_at	ui_town_view		Returns 1 and the cell of the building, tree or wall whose picture has a texel at a position of the view, else 0 and the cell of the ground
 58da10	func	town_view_texel_is_opaque	ui_town_view		Returns whether a texel of a texture is not the colour key
 58dac0	func	town_view_cell_to_screen	ui_town_view		Converts a cell to the screen position of its tile, before scrolling
 58db40	func	town_view_can_place_tile	ui_town_view		Checks a site for a tile sprite and clears vegetation ?
@@ -4662,8 +4662,8 @@ va	kind	name	module	type	doc
 594aa0	func	town_view_start_loop_sound	ui_town_view_draw		Starts an ambient sound in one of four slots unless it already plays
 594b50	func	town_view_get_sound_pan	ui_town_view_draw		Computes pan and volume of a sound from its map position
 594c00	func	town_view_note_building_sound	ui_town_view_draw		Offers a visible building as the source of the ambient sound of its type
-594dd0	func	town_view_command	ui_town_view_draw		Handles a click on a building or creature by its command code
-5956b0	func	town_view_right_click	ui_town_view_draw		Handles the second mouse button: ship orders, text over citizens and town
+594dd0	func	town_view_command	ui_town_view_draw		Handles a click on a tile: opens the window or panel that belongs to the type of its sprite
+5956b0	func	town_view_creature_command	ui_town_view_draw		Handles a click on a creature: selects a ship, lets a citizen speak; right button: orders to ships
 595b00	func	town_view_play_sound_at	ui_town_view_draw		Plays a sound at a map position, silent when it is too far away or the view is hidden
 595c10	func	town_view_free_citizens	ui_town_view_draw		Clears the lists of the walking citizens
 595ca0	func	town_view_place_citizens	ui_town_view_draw		Creates the citizens, children, swordsmen and plague rats of a town
