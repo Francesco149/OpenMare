@@ -2,7 +2,7 @@
 
 The text of the newest version becomes the text of its release (`.github/workflows/loader.yml`, a tag `loader-vX.Y.Z` makes a draft).
 
-## 0.1.0 (not released yet)
+## 0.1.0 (25 December 2026)
 
 The first version. Unzip it into the folder that has `Patrician3.exe`, start the game as always. For the game from GOG or Steam. No file of the game is changed; to remove it, delete `winmm.dll`, `Patrician3.exe.manifest` and the folder `openmare`.
 
