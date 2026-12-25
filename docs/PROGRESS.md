@@ -7,6 +7,15 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-12-25 — the mod loader 0.1.0 is released
+
+- **Release** `loader-v0.1.0` on GitHub: the zip that GitHub built is byte for byte the one tested here. Before it an hour of play by itself in both editions on the owner's card, no fault, 2,277 pictures compared, none different.
+- **Found on the last evening:** no other campaign or tutorial than the first could be chosen. Windows makes up a mouse movement after a button is released, and the loader passed it on; those lists forget the click over it. Mended, tried on Windows.
+- **Web page:** a section for the loader (loader, mods, Steam Deck, questions), its version, settings and news read from the newest release tag, the button always to the latest release.
+- Next: 0.2.0, branch `deck-ui`: the D-pad steps from button to button and from building to building, the pointer snaps to things, a larger interface on the Deck.
+
+---
+
 ## 2026-12-23 (afternoon) — the repository goes public; docs and quirks audited, a web page, what the game hides
 
 - **Standalone** rebuilt from d963e96, checked on Windows 11, shortcut `OpenMare (standalone)` on the owner's desktop. The 11 hold-out games pass `standalone --all` too: 123 of 123 with every code section of the original blanked out.

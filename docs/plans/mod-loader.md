@@ -69,8 +69,10 @@ Then:
 1. A real run on Windows by the owner: the GOG copy is ready at `C:\om-play\Patrician III` on cutestation (updated from the zip); Steam's wrapped exe needs Steam running.
 2. Comfort, second set, ranked in `reference/mods-and-wishes.md`. Of the fixes only those for network games are open (`findings/fixes.md`).
 3. The GPU renderer in the order of `plans/gpu-renderer.md`: mirror, sharp text, zoom, larger pictures.
-4. Release: hours of play on both editions (`loader/tests/soak.py`, `--card`), `loader/tests/off.py`, the owner's go. The rules for weak cards changed after the last hours of play (2026-12-24, evening: `fine.cpp`, `mirror_card.cpp`); since then 15 minutes on the card, GOG (144 pictures a second, 266 comparisons, none different): the hour in both editions once more. Then: `loader/CHANGELOG.md` gets its date, tag `loader-v0.1.0` = `OM_VERSION`; the workflow builds and
-   makes a **draft** with these notes; publish it on GitHub, then the pictures (`tools/site/build.py --publish-media`), then push master: the web page reads version, settings and news from the newest tag `loader-v*` and links to the latest release.
+4. **0.1.0 is released** (2026-12-25, tag `loader-v0.1.0`; the owner had played it on Windows and on the Deck). Before it: an hour in both editions on the card (144 pictures a second, 1,135 and 1,142 comparisons, none different), `off.py` case a.
+   The next one, 0.2.0 (gamepad: steps from button to button, a pointer that snaps; a larger interface on the Deck): branch `deck-ui` until the owner has tried it, so that master stays what can be downloaded.
+   How to release: `loader/CHANGELOG.md` gets the date, `OM_VERSION`; hours of play (`loader/tests/soak.py --card`, both editions), `loader/tests/off.py`; push the tag `loader-vX.Y.Z` alone; the workflow builds and makes a **draft** with these notes; publish it on GitHub,
+   then the pictures (`tools/site/build.py --publish-media`), then push master: the web page reads version, settings and news from the newest tag and links to the latest release.
 Document on the way: names and records in `kb/`, findings in `docs/findings/`, one page per loader part in `loader/docs/`.
 
 ## Rules that bind
