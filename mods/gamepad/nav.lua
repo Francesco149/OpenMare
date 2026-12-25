@@ -15,7 +15,7 @@ local function anchor(t)
   if t.place or t.kind == 'dot' or t.kind == 'word' then return t.x, t.y end
   local w, h = t.x1 - t.x0, t.y1 - t.y0
   local x, y = t.x1 - math.min(9, w / 4), t.y0 + h * 0.6
-  if t.kind == 'slider' and t.more then return t.more[1] + 0.5, t.more[2] + 0.5 end
+  if t.kind == 'slider' then return t.more.knob_x + 0.5, t.more.knob_y + 0.5 end
   if t.kind == 'row' and w > 200 then x = t.x0 + math.min(w * 0.6, 240) end
   local _, view = ui.over(math.floor(x), math.floor(y))
   if view ~= t.view then x, y = t.x, t.y end                    -- covered there
@@ -43,20 +43,34 @@ local function neighbour(list, from, dir, keep)
   local at = keep or (b0 + b1) / 2
   local best, score
   local upright = dir == 'up' or dir == 'down'
-  for _, wide in ipairs { false, upright } do                   -- first what lies ahead; up and down then anything on that side
+  if upright and from.group then                                -- in the same window or menu: the next row, there what is closest to the column
+    local near
+    for _, t in ipairs(list) do
+      local c0, c1 = turn(t)
+      if t ~= from and not t.place and t.group == from.group and (c0 + c1) / 2 > mid + 6 and c1 > a1 then local m = (c0 + c1) / 2 if not near or m < near then near = m end end
+    end
+    for _, t in ipairs(near and list or {}) do
+      local c0, c1, d0, d1 = turn(t)
+      if t ~= from and not t.place and t.group == from.group and math.abs((c0 + c1) / 2 - near) <= 6 then
+        local s = math.max(d0 - at, 0, at - d1) + 0.1 * math.abs((d0 + d1) / 2 - at)
+        if not best or s < score then best, score = t, s end
+      end
+    end
+    if best then return best end
+  end
+  for _, wide in ipairs { false, true } do                      -- first what lies ahead; then anything on that side, to the left and right only in another window or panel
     for _, t in ipairs(list) do
       local c0, c1, d0, d1 = turn(t)
       if t ~= from and (c0 + c1) / 2 > mid + 2 and c1 > a1 then
         local gap, off = math.max(c0 - a1, 0), math.max(d0 - at, 0, at - d1)
         local beside = d0 < b1 and d1 > b0                      -- they face each other
-        if wide or beside or off <= 2 * gap + 16 then
+        if wide and (upright or t.group ~= from.group) or beside or off <= (upright and 2 or 0.4) * gap + 14 then
           local s = gap + (beside and 0.3 or 2.5) * off + 0.12 * math.abs((d0 + d1) / 2 - at) + (t.group ~= from.group and 90 or 0) + (t.kind ~= from.kind and beside and 4 or 0)
           if not best or s < score then best, score = t, s end
         end
       end
     end
     if best then return best end
-    if not upright then return end
   end
 end
 local function nearest(list, x, y)
@@ -73,6 +87,13 @@ local function first(list)                                      -- reading order
     if not best or t.y0 < best.y0 - 6 or (math.abs(t.y0 - best.y0) <= 6 and t.x0 < best.x0) then best = t end
   end
   return best
+end
+
+local NOT = { house = true, person = true, wheel = true }
+local function things(maps)                                     -- what the steps go to; maps: with public buildings, his own, ships and towns
+  local r = {}
+  for _, t in ipairs(ui.targets(maps)) do if not NOT[t.kind] and not (t.kind == 'slider' and t.more.vertical) then r[#r + 1] = t end end      -- scroll bars: a step past the last row turns the wheel
+  return r
 end
 
 local function go(t)
@@ -93,7 +114,7 @@ end
 local function enter(window)                                    -- into a window or a menu screen that has just come up
   local x, y = input.pointer()
   if not x then return end
-  local list = start(ui.targets())
+  local list = start(things())
   local t = under(list, x, y)
   if not t then
     t = first(list)
@@ -125,29 +146,21 @@ end
 local wide_step = { left = -1, right = 1 }
 local function slide(t, dir)                                    -- a slider: pull its knob a tenth of the way
   local m = t.more
-  if not m or not m[3] then return false end
-  local x, y, way = m[1], m[2], (m[4] - m[3]) / 10 * wide_step[dir]
-  x = math.max(m[3], math.min(m[4], x + way))
-  input.point(m[1] + 0.5, y + 0.5)
-  nav.pull = { step = 0, x = x + 0.5, y = y + 0.5 }
+  local to = math.max(m.lo, math.min(m.hi, m.knob_x + (m.hi - m.lo) / 10 * wide_step[dir]))
+  input.point(m.knob_x + 0.5, m.knob_y + 0.5)
+  nav.pull = { step = 0, from = m.knob_x + 0.5, x = to + 0.5, y = m.knob_y + 0.5 }
   return true
-end
-local NOT = { house = true, person = true }
-local function things()                                         -- on the map: public buildings, his own, ships, towns, and the buttons
-  local r = {}
-  for _, t in ipairs(ui.targets(true)) do if not NOT[t.kind] then r[#r + 1] = t end end
-  return r
 end
 function nav.step(dir, maps)                                    -- maps: from thing to thing in the town and on the sea map
   local x, y = input.pointer()
   if not x or nav.pull then return end
-  local list = maps and things() or ui.targets()
+  local list = things(maps)
   local from = under(list, x, y)
   if maps and not from then from = { x0 = x, x1 = x, y0 = y, y1 = y, group = ui.over(math.floor(x), math.floor(y)) and select(2, ui.over(math.floor(x), math.floor(y))) } end
   if not from then                                              -- the pointer is on nothing: to what is nearest, in the window or the menu on top first
     local part = start(list)
     if on_map(x, y) then home = { x = x, y = y } end
-    local t = #part < #list and first(part) or nearest(part, x, y)
+    local t = (#part < #list or not game.running()) and first(part) or nearest(part, x, y)
     if t then line = {} go(t) end
     return
   end
@@ -176,9 +189,9 @@ function nav.tick()
     local p = nav.pull
     p.step = p.step + 1
     if p.step == 1 then input.press('mouse_left', true)
-    elseif p.step == 3 then input.point(p.x, p.y)
-    elseif p.step == 5 then input.press('mouse_left', false)
-    elseif p.step > 6 then nav.pull, nav.on, nav.x, nav.y = nil, true, p.x, p.y end
+    elseif p.step >= 3 and p.step <= 8 then input.point(p.from + (p.x - p.from) * (p.step - 2) / 6, p.y)         -- in one leap the knob would not come along
+    elseif p.step == 10 then input.press('mouse_left', false)
+    elseif p.step > 11 then nav.pull, nav.on, nav.x, nav.y = nil, true, p.x, p.y end
     return
   end
   local x, y = input.pointer()

@@ -4,14 +4,14 @@ local ui, input, game = mod.ui, mod.input, mod.game
 local ms = mod.sym.ptr('g_frame_ms')
 local REACH = { near = { ui = 12, map = 14 }, far = { ui = 26, map = 30 } }     -- pixels of the game round a thing
 local REST, GLIDE = 70, 90                                      -- ms without a movement; ms of the last bit
-local SKIP = { house = true, person = true }
+local SKIP = { house = true, person = true, field = true, slider = true, wheel = true }
 local x0, y0, still, spent, glide, last = nil, nil, 0, true, nil, nil
 local snap = {}
 
 local function pick(x, y, reach)
   local best, score, tx, ty
   for _, t in ipairs(ui.targets(game.running() and not game.window_open())) do
-    if not SKIP[t.kind] and t.kind ~= 'field' then
+    if not SKIP[t.kind] then
       local px, py, d
       if t.place then
         local dx, dy = x - t.x, y - t.y

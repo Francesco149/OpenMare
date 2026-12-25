@@ -5,7 +5,7 @@ local host, mem, sym, game = ...
 local ffi = require('ffi')
 local part = function(name) return assert(loadstring(host[name .. '_lua'], '=loader'))() end
 local rows = part('rows')(mem, sym, ffi)
-rows[host.window.class()] = host.window.targets                -- the windows of mods
+rows[host.window.class()] = function(...) return host.window.targets(...) end     -- the windows of mods; window.lua comes later
 local places = game.places
 
 ffi.cdef [[ typedef struct { uint8_t gap_0[0x360]; uint8_t on; uint8_t gap_361[3]; int32_t total, gap_368, pos, shown, step, gap_378[2]; int32_t area[4]; } om_scroll_bar; ]]
@@ -13,6 +13,7 @@ assert(ffi.offsetof('om_scroll_bar', 'area') == 896 and ffi.offsetof('om_scroll_
 local U32, VOID, VIEW, SCREEN = ffi.typeof('uint32_t *'), ffi.typeof('void *'), ffi.typeof('view_t *'), ffi.typeof('ui_screen_t *')
 local child_at = sym.call('ui_screen_child_at', 'int32_t __thiscall (void *this, int32_t *point)')
 local enabled = ffi.typeof('uint8_t (__thiscall *)(void *)')
+local SHIP_LIST = 0x66ecf8                                      -- its vtable
 local BUTTON, ANIM = sym.va('ui_viper_button_class_name'), sym.va('ui_anim_button_class_name')
 local TOWN, SEA, SIDE, TAIL = sym.va('g_town_view'), sym.va('g_ui_nav_map'), 0x6cbd90, sym.va('g_parchments_tail')
 local MAP = { [sym.va('town_view_class_name')] = 'town' }
@@ -55,7 +56,7 @@ local function collect(maps)
       local b = box[j]
       if b and not b.button and b.x1 - b.x0 > 60 and b.y1 - b.y0 > 30 and x >= b.x0 and x < b.x1 and y >= b.y0 and y < b.y1 then return mem.addr(b.v) end
     end
-    return 0
+    return mem.addr(s)
   end
   local w, h = s.base.w, s.base.h
   if w < 1 then w, h = sym.get('g_client_w'), sym.get('g_client_h') end
@@ -80,7 +81,9 @@ local function collect(maps)
   for i = 0, n - 1 do
     local b = box[i]
     if b and ffi.cast(enabled, ffi.cast(U32, b.v.vtbl)[0x38 / 4])(b.v) ~= 0 then
-      if b.name == BUTTON or (b.name == ANIM and b.x1 - b.x0 < 60) then add(i, b.x0, b.y0, b.x1, b.y1, 'button')
+      if b.name == BUTTON then
+        local a = mem.addr(b.v)
+        if not (mem.read_u32(a - 3756) == SHIP_LIST or mem.read_u32(a - 4004) == SHIP_LIST) then add(i, b.x0, b.y0, b.x1, b.y1, 'button') end        -- two buttons of the ship overview have no picture and do nothing
       else
         own_rows(i, b.v, b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0)
         local map = maps and map_of(b.v)
