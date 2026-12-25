@@ -139,9 +139,10 @@ static int __attribute__((thiscall)) my_body(void *list)
 
 /* ---- the window procedure in front ---- */
 static LRESULT next(UINT m, WPARAM wp, LPARAM lp) { return CallWindowProcA(g_next, dp.hwnd, m, wp, lp); }
+static WPARAM g_sent_keys;
 static void move_to(POINT g, WPARAM keys)
 {
-    g_sent = g;
+    g_sent = g; g_sent_keys = keys;
     next(WM_MOUSEMOVE, keys, MAKELPARAM(g.x, g.y));
 }
 void dp_mouse_again(void) { if (dp.focus && g_sent.x >= 0) move_to(g_sent, g_buttons); }      /* something else is below it now */
@@ -164,6 +165,7 @@ static LRESULT CALLBACK front(HWND h, UINT m, WPARAM wp, LPARAM lp)
         if (!(wp & (MK_LBUTTON | MK_RBUTTON | MK_MBUTTON))) { g_buttons = 0; if (GetCapture() == h) ReleaseCapture(); }
         if (!dp.focus) return 0;
         p = to_game(p);
+        if (p.x == g_sent.x && p.y == g_sent.y && wp == g_sent_keys) return 0;         /* no movement: Windows sends one after ReleaseCapture, and the lists of tutorials and campaigns forget the click over it */
         move_to(p, wp);
         return 0;
     case WM_LBUTTONDOWN: case WM_RBUTTONDOWN: case WM_MBUTTONDOWN: case WM_LBUTTONUP: case WM_RBUTTONUP: case WM_MBUTTONUP: {
@@ -172,6 +174,7 @@ static LRESULT CALLBACK front(HWND h, UINT m, WPARAM wp, LPARAM lp)
         if (!down && !(g_buttons & b)) return 0;        /* its beginning was not for the game */
         p = to_game(p);
         if (p.x != g_sent.x || p.y != g_sent.y) move_to(p, wp);         /* the game takes the place of a click from the last movement */
+        g_sent_keys = wp;
         if (b == MK_MBUTTON) {                          /* a click, not a pull */
             static POINT at; static DWORD when;
             if (down) at = p, when = GetTickCount();
