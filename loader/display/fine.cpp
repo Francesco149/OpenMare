@@ -157,8 +157,9 @@ struct part { uint64_t key, id; rect r; int now, next; uint32_t since, frame, as
 enum { PARTS = 32768 };
 static part g_part[PARTS]; static int g_parts;
 static int g_used[4096], g_useds, g_new[2048], g_news;  /* the parts of this frame; those among them that have no piece */
-enum { SHOWN = 16384, NEAR_BY = 8 };
-static struct { int part; rect r; uint32_t frame, asked; int times, covered; } g_shown[SHOWN];         /* parts on the screen that were not drawn as they will be; -1 = none.  covered: pixels of r that this picture has drawn */
+enum { SHOWN = 16384, NEAR_BY = 8, ASKED = 8 };
+static int g_shown_n, g_blocks_busy;                    /* so many entries; a block of the ground may have to be drawn again */
+static struct { int part; rect r; uint32_t frame, asked; int times, covered, last; } g_shown[SHOWN];         /* parts on the screen that were not drawn as they will be; -1 = none.  covered: pixels of r that this picture has drawn.  last: so often asked for since it could be drawn in its last form */
 static int still(int i, uint64_t id, rect r) { return i && g_piece[i].id == id && g_piece[i].state != FREE && within(r, g_piece[i].r); }      /* its place in the list may have gone to another */
 static int alive(int i, uint64_t id, rect r) { return still(i, id, r) && g_piece[i].state == DONE; }
 
@@ -179,15 +180,16 @@ static void shown(int part, rect r, rect place, int final)
         if (s.part == part && s.r.x0 == place.x0 && s.r.y0 == place.y0) {
             if (s.frame != g_frame) s.covered = 0;
             s.covered += area(r); s.frame = g_frame; s.times = 0;
-            if (final && s.covered >= area(s.r)) s.part = -1;
+            if (!final) s.last = 0;
+            if (final && s.covered >= area(s.r)) s.part = -1, g_shown_n--;
             return;
         }
         /* a free place, else that of the newest: what moves comes again, what stands still does not */
         const int free_ = s.part < 0, old = to < 0 ? 1 : g_shown[to].part < 0 ? 0 : free_ || int(s.frame - g_shown[to].frame) > 0;
         if (old) to = int((h + j) % SHOWN);
     }
-    if (final && area(r) >= area(place)) return;
-    auto &s = g_shown[to]; s.part = part; s.r = place; s.frame = g_frame; s.times = 0; s.asked = 0; s.covered = area(r);
+    if (final) return;                                  /* also of a strip: what the screen has of the rest was final too, or the rest would stand in the list */
+    auto &s = g_shown[to]; g_shown_n += s.part < 0; s.part = part; s.r = place; s.frame = g_frame; s.times = 0; s.asked = 0; s.last = 0; s.covered = area(r);
 }
 static uint32_t weight(uint32_t since) { const float t = float(g_now - since) / FADE_MS; return t >= 1 ? 256 : uint32_t(256 * t * t * (3 - 2 * t)); }
 static int g_mid_x, g_mid_y;                            /* of the view */
@@ -260,7 +262,8 @@ int fine_call(const m_call *c, int kind, int scale, int on_screen, int x0, int y
     const int stretched = c->entry >= E_STRETCH;
     if (!k || !k->id || c->sx < 0 || c->sy < 0 || c->sx + c->sw > k->w || c->sy + c->sh > k->h || x0 >= x1 || y0 >= y1) return 0;
     const rect r = { c->sx, c->sy, c->sx + c->sw, c->sy + c->sh }, seen = { x0, y0, x1, y1 };
-    const int curve = kind == OTHER || stretched || k->restless > 3 || (kind == BLEND && k->bpp == 1 && !k->hard);            /* smoke, light, fog; pictures that are written pixel by pixel: the cubic curve is all they get */
+    const int curve = kind == OTHER || stretched || k->restless > 3 || (kind == BLEND && k->bpp == 1 && !k->hard);
+    /* smoke, light, fog; pictures that are written pixel by pixel: the cubic curve is all they get */
     if (curve || c->w < 3 || c->h < 3) { to->x0 = x0; to->y0 = y0; to->x1 = x1; to->y1 = y1; out(to, NULL, 0, r); if (stretched) to->fine[0] |= 2; return 1; }
     if (c->w <= MOST && c->h <= MOST) { one(c, k, kind, r, r, 0, scale, on_screen, seen, to); return 1; }
     /* a large one, the sea map or a room: in squares of the picture's own, each with a pixel more around it */
@@ -418,6 +421,7 @@ int fine_ground_copy(int sx, int sy, int x0, int y0, int x1, int y1, int scale, 
             if (b->frame != g_frame) b->covered = 0, b->frame = g_frame;
             b->covered += area(at);
             if (b->covered >= area(b->on)) b->drawn = w == 256 ? b->now : -1, b->times = 0;
+            if (b->now && b->drawn != b->now) g_blocks_busy = 1;
         }
     }
     return n;
@@ -431,26 +435,32 @@ void fine_frame(void)
     if (!start) start = GetTickCount() - 1000;
     group();
     g_frame++; g_useds = 0; g_now = GetTickCount() - start;
-    if (g_parts > PARTS * 3 / 4) { memset(g_part, 0, sizeof g_part); g_parts = 0; memset(g_shown, 0xff, sizeof g_shown); }       /* the pieces stay and are found again */
+    if (g_parts > PARTS * 3 / 4) { memset(g_part, 0, sizeof g_part); g_parts = 0; memset(g_shown, 0xff, sizeof g_shown), g_shown_n = 0; }       /* the pieces stay and are found again */
     if (g_tiles > TILES * 3 / 4 && g_tile) memset(g_tile, 0, TILES * sizeof *g_tile), g_tiles = 0;
-    if (g_blocks > BLOCKS / 2) memset(g_block, 0, sizeof g_block), g_blocks = 0, memset(g_shown, 0xff, sizeof g_shown);
+    if (g_blocks > BLOCKS / 2) memset(g_block, 0, sizeof g_block), g_blocks = 0, memset(g_shown, 0xff, sizeof g_shown), g_shown_n = 0;
     /* what is on the screen and has something finer by now, or is being mixed */
     static uint32_t last;
     if (g_now - last < 15) return;
     last = g_now;
     /* It is asked for until it is drawn as it should be.  Where nobody draws it any more (it has moved, the window is closed) not without end */
-    for (auto &s : g_shown) {
+    if (g_shown_n) for (auto &s : g_shown) {
         if (s.part < 0) continue;
         const part &q = g_part[s.part];
         const picture *k = q.key && q.next && g_piece[q.next].id == q.id && g_piece[q.next].state == DONE ? at_place(g_piece[q.next].at) : NULL;
         if (!(k && k->open) && !(q.now && !q.next)) continue;             /* there, or being mixed, or drawn before that was over */
         if (g_now - s.asked < (s.times > 2 ? 200u : 15u)) continue;
         s.asked = g_now;
-        if (++s.times > 30) s.part = -1; else again(s.r);
+        /* Three times in its last form, and all of it that can be seen has been drawn: what lies below the panel or the bar at the top never is.  It was asked for without end until 2026-12-25,
+         * and what was drawn again for it in strips stood in the list as well: three times the calls, for as long as a town was shown */
+        const int last = q.now && !q.next && weight(q.since) == 256 && ++s.last > 3;
+        if (last || ++s.times > ASKED) s.part = -1, g_shown_n--; else again(s.r);
     }
+    if (g_blocks_busy) g_blocks_busy = 0; else return;
     for (auto &b : g_block) {
-        if (!b.key || empty(b.on) || b.times > 30 || g_now - b.asked < (b.times > 2 ? 200u : 15u)) continue;
+        if (!b.key || empty(b.on) || b.times > ASKED) continue;
         if (!(b.next && g_piece[b.next].id == b.key && g_piece[b.next].state == DONE) && !(b.now && b.drawn != b.now)) continue;
+        g_blocks_busy = 1;
+        if (g_now - b.asked < (b.times > 2 ? 200u : 15u)) continue;
         b.asked = g_now; b.times++;
         again(b.on);
     }
@@ -567,7 +577,7 @@ const char *fine_open(ID3D11Device *d, ID3D11DeviceContext *c)
     if (!g_tile) g_tile = (tile *)VirtualAlloc(NULL, TILES * sizeof *g_tile, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
     else memset(g_tile, 0, TILES * sizeof *g_tile);
     if (!g_tile) return "no memory";
-    memset(g_taken, 0, sizeof g_taken); memset(g_piece, 0, sizeof g_piece); memset(g_piece_of, 0, sizeof g_piece_of); memset(g_part, 0, sizeof g_part); memset(g_block, 0, sizeof g_block); memset(g_shown, 0xff, sizeof g_shown);
+    memset(g_taken, 0, sizeof g_taken); memset(g_piece, 0, sizeof g_piece); memset(g_piece_of, 0, sizeof g_piece_of); memset(g_part, 0, sizeof g_part); memset(g_block, 0, sizeof g_block); memset(g_shown, 0xff, sizeof g_shown), g_shown_n = 0;
     for (int i = 1; i < PIECES; i++) g_piece[i].next = i + 1 < PIECES ? i + 1 : 0;
     g_spare = 1; g_cells = 0; memset(g_in, 0, sizeof g_in); g_waiting = g_parts = g_tiles = g_blocks = g_useds = g_news = g_steps = g_at = g_windows = 0; g_rate = 0; g_measured = 0; g_ground = {}; g_ms = g_px = 0;
     forget_pictures();
@@ -588,7 +598,7 @@ void fine_close(void)
 }
 int fine_ready(void) { return g_open && !fine_off; }
 ID3D11ShaderResourceView *fine_pages(void) { return v_pages; }
-void fine_begin(void) { forget_pictures(); g_ground = {}; g_useds = g_news = 0; memset(g_shown, 0xff, sizeof g_shown); g_frame++; }
+void fine_begin(void) { forget_pictures(); g_ground = {}; g_useds = g_news = 0; memset(g_shown, 0xff, sizeof g_shown), g_shown_n = 0; g_frame++; }
 
 static int true_still(const piece &p)                   /* what it is made from is where it was */
 {
@@ -632,11 +642,14 @@ static int run_net(const layer *n, int count, ID3D11ShaderResourceView *in, ID3D
 /* the next sheet: what is wanted most, as many windows as fit */
 struct wish { float s; int i; };
 static int __cdecl more_wanted(const void *a, const void *b) { const float d = ((const wish *)b)->s - ((const wish *)a)->s; return d > 0 ? 1 : d < 0 ? -1 : 0; }
+static int g_unfinished;                                /* a piece whose windows did not all fit into the last sheet */
 static int begin_sheet(ID3D11ShaderResourceView *store, ID3D11UnorderedAccessView *targets)
 {
     static uint32_t full_at;                            /* everything there is in use: it looks again after half a second */
     if (full_at && int(g_now - full_at) < 500) return 0;
     full_at = 0;
+    if (!g_waiting && !g_unfinished) return 0;
+    g_unfinished = 0;
     static const float zero[4] = {};
     const int fast = g_rate > 0 && g_measured >= 3, limit = g_fixed ? int(SHEET) : fast ? high(128, low(SHEET, int(sqrtf(1.0e6f / (g_rate * 16))) & ~7)) : 128;       /* a dispatch of 1 ms at most, if the card is known */
     int x = 0, y = 0, row = 0, used_w = 0, keys = 0, shadows = -1;                     /* shadows: a sheet has only them, or none */
@@ -669,7 +682,7 @@ static int begin_sheet(ID3D11ShaderResourceView *store, ID3D11UnorderedAccessVie
             const int l = low(SEES, high(r.x0 - p.all.x0, 0) + pad), t = low(SEES, high(r.y0 - p.all.y0, 0) + pad), w = r.x1 - r.x0 + l + low(SEES, high(p.all.x1 - r.x1, 0) + pad), h = r.y1 - r.y0 + t + low(SEES, high(p.all.y1 - r.y1, 0) + pad);
             const int wide = g_windows ? high(limit, used_w) : SHEET;
             if (x + w > wide) x = 0, y += row, row = 0;
-            if (y + h > (g_windows ? limit : SHEET) || g_windows == WINDOWS) { full = 1; p.score = (p.score & 0xffffff) | j << 24; break; }
+            if (y + h > (g_windows ? limit : SHEET) || g_windows == WINDOWS) { full = g_unfinished = 1; p.score = (p.score & 0xffffff) | j << 24; break; }
             numbers &n = g_numbers[g_nn]; n = {};
             n.window[0] = x; n.window[1] = y; n.window[2] = w; n.window[3] = h;
             n.piece[0] = p.all.x0; n.piece[1] = p.all.y0; n.piece[2] = p.all.x1 - p.all.x0; n.piece[3] = p.all.y1 - p.all.y0;
@@ -715,7 +728,7 @@ static void end_sheet(void)
         p.jobs--;
         if (!p.jobs) p.state = DONE, p.score = 0, S.pieces++;
     }
-    S.sheets++;
+    S.sheets++; g_blocks_busy = 1;
     if (g_steps > 100) S.px += g_sheet_px, g_px += g_sheet_px;        /* the shadows' sheets take next to nothing */
     g_windows = g_steps = g_at = 0;
     /* A picture with people: all of them at once, or they would change from step to step while they walk.  So nothing of a picture is shown before everything that was asked of it lately is there */
