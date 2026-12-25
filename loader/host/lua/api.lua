@@ -325,7 +325,8 @@ local function hook_typed(m, f, sig, spec)
 end
 
 local make_game = assert(loadstring(host.game_lua, '=loader'))(host, mem, sym, hook_typed)
-local make_window = assert(loadstring(host.window_lua, '=loader'))(host, mem, sym)
+local make_window
+make_window, host.window.targets = assert(loadstring(host.window_lua, '=loader'))(host, mem, sym)       -- targets: what can be clicked in a mod's window
 
 ---------------------------------------------------------------- the `mod` table
 local function own(m, f) return function(...) return f(m, ...) end end
@@ -398,6 +399,7 @@ end
 do
   local m, dir, data = host.new_mod('dev', 'dev')
   local console, env = make_mod(m, 'dev', dir, data, {}, {})
+  env.host = host                                               -- the console alone sees the loader's own primitives
   local function show(v, depth)
     if type(v) == 'string' then return depth > 0 and fmt('%q', v) or v end
     if type(v) ~= 'table' or depth > 4 then return tostring(v) end

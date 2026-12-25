@@ -376,12 +376,13 @@ static int l_room(lua_State *L)                         /* width and height of t
     lua_pushinteger(L, V(town, 0x48, int)(town) / t * t);
     return 2;
 }
+static int l_class(lua_State *L) { lua_pushnumber(L, (uint32_t)(uintptr_t)g_vt); return 1; }                                      /* the address of the window's vtable: what the view of such a window begins with */
 static int l_width(lua_State *L) { lua_pushinteger(L, F(0x4c1b20, int, const char *)((void *)(0x6dcd28 + 0xa8 * luaL_checkint(L, 1)), luaL_checkstring(L, 2))); return 1; }
 
 void window_lua(lua_State *L)
 {
     static const luaL_Reg fn[] = { { "open", l_open }, { "size", l_size }, { "close", l_close }, { "is_open", l_is_open }, { "button", l_button }, { "bar", l_bar }, { "text", l_text }, { "fill", l_fill },
-        { "picture", l_picture }, { "clip", l_clip }, { "show", l_show }, { "tip", l_tip }, { "wheel", l_wheel }, { "width", l_width }, { "room", l_room }, { NULL, NULL } };
+        { "picture", l_picture }, { "clip", l_clip }, { "show", l_show }, { "tip", l_tip }, { "wheel", l_wheel }, { "width", l_width }, { "room", l_room }, { "class", l_class }, { NULL, NULL } };
     lua_newtable(L);
     luaL_register(L, NULL, fn);
 }
