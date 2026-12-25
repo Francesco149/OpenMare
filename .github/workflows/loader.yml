@@ -80,5 +80,7 @@ jobs:
           set -euo pipefail
           v="${GITHUB_REF_NAME#loader-v}"
           awk -v v="$v" '/^## /{on = ($2 == v); next} on' loader/CHANGELOG.md > notes.md
-          (echo; echo "sha256: \`$(cd dist && sha256sum openmare-mod-loader-*.zip | cut -c1-64)\`") >> notes.md
-          gh release create "$GITHUB_REF_NAME" dist/openmare-mod-loader-*.zip --draft --verify-tag --title "Mod loader $v" --notes-file notes.md
+          # a fixed name, so that the web page's link releases/latest/download/openmare-mod-loader.zip stays good
+          cp dist/openmare-mod-loader-*.zip openmare-mod-loader.zip
+          (echo; echo "sha256 of openmare-mod-loader.zip: \`$(sha256sum openmare-mod-loader.zip | cut -c1-64)\`") >> notes.md
+          gh release create "$GITHUB_REF_NAME" openmare-mod-loader.zip --draft --verify-tag --title "Mod loader $v" --notes-file notes.md
