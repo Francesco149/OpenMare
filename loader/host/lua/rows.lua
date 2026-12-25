@@ -328,11 +328,17 @@ return function(mem, sym, ffi)
     elseif page == 7 and part == 0 then rows(add, x + 26, x + w - 25, y0 + 1, 32, u[0x1966]) end
   end
 
-  out[0x67a798] = function(v, x, y, w, h, add)                  -- ui_shipyard: contracts and repairs
+  out[0x67a798] = function(v, x, y, w, h, add)                  -- ui_shipyard: contracts (all traders', only one's own can be chosen) and repairs
     local p = cast(I32, v)
     local page = p[0xc7c / 4]
     if page ~= 2 and page ~= 3 or cast(U8, v)[0xcde] ~= 0 then return end
-    rows(add, x + 50, x + 371, y + 112, 16, min(p[0xcc8 / 4] - max(p[0xcc4 / 4], 0), 18))
+    local first, list = max(p[0xcc4 / 4], 0), p[0xcd8 / 4]
+    local size, merchant = ffi.sizeof('ship_t'), ffi.offsetof('ship_t', 'merchant')
+    local ships, me = r32(SHIPS + ffi.offsetof('ships_t', 'ships')), tonumber(session.local_merchant)
+    for k = 0, min(p[0xcc8 / 4] - first, 18) - 1 do
+      local s = r16(list + 2 * (first + k))
+      if s and (page == 3 or r8(ships + s * size + merchant) == me) then add(x + 50, y + 112 + 16 * k, x + 371, y + 128 + 16 * k) end
+    end
   end
 
   return out
