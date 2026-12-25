@@ -77,7 +77,10 @@ function input.press(name, down)                                -- down: true, f
 end
 function input.wheel(notches) if input.active() then host.wheel(notches) end end        -- + is up
 function input.nudge(dx, dy) if input.active() then host.nudge(dx, dy) end end          -- moves the pointer, by pixels of the screen
+function input.pointer() return host.pointer() end             -- where it is, in the game's pixels, with fractions; nothing while another program is in front
+function input.point(x, y) return host.point(x, y) end          -- puts it there
 
+local ON_WHEEL = 0x4b9410                                       -- ui_screen_list_on_mouse_wheel
 local ON_KEY_DOWN = 0x4c0be0                                    -- the window's WM_KEYDOWN
 local watchers = {}
 local function key_pre(ctx)
@@ -87,8 +90,20 @@ local function key_pre(ctx)
   end
 end
 
+local wheels, turned = {}, 0
+local function wheel_pre(ctx)
+  turned = turned + bit.arshift(bit.lshift(ctx.args[3], 16), 16)
+  local notches = turned > 0 and math.floor(turned / 120) or math.ceil(turned / 120)
+  if notches == 0 then return end
+  for _, w in ipairs(wheels) do
+    if not host.off[w.m] and w.f(notches) == true then turned = turned - notches * 120 ctx.blocked, ctx.ret = true, 0 return end
+  end
+  turned = turned - notches * 120
+end
+
 ---------------------------------------------------------------- mod.ui
 local ui = {}
+for name, f in pairs(assert(loadstring(host.targets_lua, '=loader'))(host, mem, sym, game)) do ui[name] = f end        -- targets, over, scroll_room, window_top, side_menu
 function ui.notice_shown() return game.running() and host.notice_shown() end
 function ui.notice(text) return game.running() and host.notice(tostring(text)) end  -- a line in the game's own font, where it says "Game speed"; gone after a few seconds (ui/notice.c)
 return function(m, window)                                              -- the tables for one mod
@@ -97,6 +112,11 @@ return function(m, window)                                              -- the t
     if type(f) ~= 'function' then error('mod.input.on_key(function(key, again))', 2) end
     if #watchers == 0 then hook_typed(0, ON_KEY_DOWN, 'int32_t __thiscall (void *this, int32_t key, int32_t count, int32_t flags)', { pre = key_pre }) end
     watchers[#watchers + 1] = { m = m, f = f }
+  end
+  function own.on_wheel(f)                                      -- f(notches) before the game sees the wheel, + is away from the player; true = the game does not get it.  A turn that zooms a map does not come here
+    if type(f) ~= 'function' then error('mod.input.on_wheel(function(notches))', 2) end
+    if #wheels == 0 then hook_typed(0, ON_WHEEL, 'int32_t __thiscall (void *this, int32_t keys, int32_t delta)', { pre = wheel_pre }) end
+    wheels[#wheels + 1] = { m = m, f = f }
   end
   return game, own, setmetatable({ window = window }, { __index = ui })
 end

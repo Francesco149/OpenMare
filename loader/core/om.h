@@ -71,6 +71,7 @@ struct _XINPUT_GAMEPAD;
 int  om_pad(struct _XINPUT_GAMEPAD *p);                 /* a gamepad's state; -1 = there is none.  The game's thread */
 void om_pad_stop(void);                                 /* before the end of the process */
 void om_press(int key, int down), om_wheel(int notches), om_nudge(double dx, double dy);
+int  om_pointer(double *x, double *y), om_point(double x, double y);            /* display/window.c: the pointer in the game's pixels; puts it there.  0 = the game has no pointer now */
 
 double om_pace_period(void);                            /* .. and as it should be, in ms */
 double om_turn_ms(void);                                /* length of this turn; exact, where the game's own number is in whole ms */
