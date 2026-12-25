@@ -24,6 +24,7 @@ winmm.dll ── the game imports it, and Windows looks in the game's folder fir
  ├─ display/  the renderer library (ddraw_Dll.dll, "SGL") keeps drawing on the CPU, as in 2003, but the DirectDraw below it is ours: plain memory.
  │            Finished pictures go to a Direct3D 11 swap chain on a thread of its own: borderless, any size, Alt+Tab, sharp scaling, no wrapper
  ├─ host/     the mods: Lua (LuaJIT without the JIT, with the FFI) and native DLLs, the `mod.*` API of the sibling loaders ([docs/mods.md](docs/mods.md)).  host.c start,
+ │            lua/targets.lua rows.lua places.lua  what can be clicked now: buttons, rows of lists, things on the maps
  │            frames, errors   lua/api.lua the `mod` table, mod.toml, order   hooks.c callsite.c   mem.c   sym.c names of kb/   fs.c   native.c   dev.c console
  │            window.c lua/window.lua  mod.ui.window: the game's parchment windows for mods
  ├─ ui/       pages of settings in the game's own options screen (button "Enhancements"), made of copies of its buttons and sliders; how to add one: ui/ui.h

@@ -62,8 +62,8 @@ One `key = value` per line: text in `"` or `'`, numbers, `true` / `false`, lists
 
 The player's values are in `openmare\settings.ini`, in a section with the mod's name; `[mods]` there switches mods: `first-town = off`. `[loader]` has `mods = off` (all) and `safe_start = ask` / `skip` (no question, without mods) / `off` (always with mods).
 
-## The API, 1.3
-New in 1.1: `mod.game`, `mod.input`, `mod.ui`, the pages on the options screen; in 1.2: `mod.input.gamepad`, `press`, `wheel`, `nudge`; in 1.3: windows with `line`, `wheel`, `mark`, `span`, clicks on headings. A mod that uses them says `api = "1.3"`.
+## The API, 1.4
+New in 1.1: `mod.game`, `mod.input`, `mod.ui`, the pages on the options screen; in 1.2: `mod.input.gamepad`, `press`, `wheel`, `nudge`; in 1.3: windows with `line`, `wheel`, `mark`, `span`, clicks on headings; in 1.4: `mod.ui.targets` and its neighbours, `mod.input.pointer`, `point`, `on_wheel`. A mod that uses them says `api = "1.4"`.
 
 The same `mod.*` as in our loaders for Recettear and Fortune Summoners. An address may be given as a number, an FFI pointer or a name of [`kb/names.tsv`](../../kb/names.tsv).
 
@@ -85,10 +85,15 @@ The same `mod.*` as in our loaders for Recettear and Fortune Summoners. An addre
 `key(name)` -> its Windows number: `"a"`, `"5"`, `"f7"`, `"pause"`, `"keypad+"`, `"mouse_middle"`; `typing()` a field for text has the keyboard: leave the letters alone then; `active()` the game is in front.
 `gamepad()` -> nil without one (XInput), else `{ lx, ly, rx, ry` (-1 .. 1, up is +, 0 in the dead zone)`, lt, rt` (0 .. 1)`, buttons, pressed` (went down since the last frame)`, slot }`; the bits: `mod.input.XPAD.A`, `B X Y LB RB LS RS START BACK UP DOWN LEFT RIGHT`.
 `press(name[, down])` a key or `mouse_left` for the player, `true` down, `false` up, without it both: the game and all mods see it like his own, your `on_key` too; `wheel(notches)`; `nudge(x, y)` moves the pointer. All three do nothing while another program is in front.
+`pointer()` -> x, y: where it is in the game's pixels, with fractions, nothing while another program is in front or a film runs; `point(x, y)` puts it there: the game lights up, explains and clicks what lies there, as with a mouse. `on_wheel(f(notches))` before the game sees the wheel, `return true` keeps it; a turn that zooms a map does not come here.
 
 **`mod.ui`**: `notice(text)` a line at the top left in the game's own font, gone after some seconds, only while a game runs; `notice_shown()` is the last one still there.
 
 `window{..}` a window of the game's own kind, below.
+
+What can be clicked at the moment (engine: [`ui-targets.md`](../../docs/findings/ui-targets.md); used by [`mods/gamepad`](../../mods/gamepad)):
+`targets([maps])` -> a list of `{ x0, y0, x1, y1 (its rectangle on the screen, in the game's pixels), x, y (a point where a click hits it), kind ("button", "row", "slider", "field", ..), view, group (the window or panel it is in) }`; with `maps = true` also `{ .., place = true, r, name }` for buildings, ships and towns.
+Hidden, switched off and covered ones are not in it. `over(x, y)` -> `"town"`, `"sea"` = a map, `"other"` = the interface, and the view's address; `scroll_room(x, y)` -> can the list there go up, down; `window_top()`, `window_open(view)`, `side_menu()`: the window on top, whether one is still open, the panel's menu.
 
 **`mod.fs`**: files, only in the mod's two folders. A plain path like `"maps/a.txt"` is written to `data_dir` and read from there, or else from the mod's folder. `read(path[, offset, length])`, `write(path, text)` (whole or not at all; makes folders), `exists`, `is_dir`, `size`, `list([path])` -> `{ {name, dir, size}, .. }`, `mkdir`, `remove`, `join(a, b, ..)`. A failure is `nil, why`.
 

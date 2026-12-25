@@ -25,7 +25,7 @@ PLAYING
   Pause                    stops the world; you can still look and give orders
   + and -                  slower and faster than the original's five speeds
   W A S D, middle button   move the view
-  Gamepad                  all of the game; D-pad up shows what the buttons do
+  Gamepad                  all of the game; D-pad up, on the map, shows what the buttons do
   Options -> Enhancements  the loader's settings
 
 BEFORE YOU START
@@ -46,9 +46,11 @@ It is one or the other: if the loader finds one, it stays off and tells you once
 STEAM DECK, LINUX  (GOG's game in Wine: set WINEDLLOVERRIDES=winmm=n,b yourself)
 Unzip in Desktop Mode, play in Game Mode. No launch option, no layout to set. The
 very first start opens the game's window "Test all": click it, confirm until it ends.
-Right pad or stick: pointer. R2 or A: click. L2: right click. Left stick: view.
-L1, R1: zoom. Y: sea map and back. X: trade. D-pad down: pause; up: all buttons.
-STEAM + X: keyboard for names. Letters too small: Enhancements, Interface size.
+Right pad or stick: pointer; close to a button it glides onto it. R2 or A: click.
+L2: right click. D-pad: from button to button in windows, menus and the panel; on
+the map down: pause, up: all buttons. Left stick: view. L1, R1: zoom. Y: sea map and
+back. X: trade. STEAM + X: keyboard for names. To see more of the town at once:
+Options, Enhancements, Interface size 1 x.
 
 SOMETHING WRONG?
 The log is openmare\openmare.log; openmare.previous.log is the start before that.

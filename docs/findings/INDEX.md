@@ -21,6 +21,7 @@ Elsewhere: the project's state is in [`../STATUS.md`](../STATUS.md), how the por
 | [ingame-minimap.md](ingame-minimap.md) | Minimap: build, colours, ground picture .aim, view box, ships, frame |
 | [ingame-sim-objects.md](ingame-sim-objects.md) | Town view objects: building tiles vs creatures, drawing, shadows, creature types, placement, .lcr format |
 | [ui-map.md](ui-map.md) | What is where on screen: click coordinates of every screen and dialog, keys, sea-map geometry (measured in the original) |
+| [ui-targets.md](ui-targets.md) | What can be clicked at a moment: the children of the active screen, windows, scroll bars; what the gamepad's steps and the snapping pointer use |
 | [steam-deck.md](steam-deck.md) | The loader on a Steam Deck: the way in under Proton, picture, refresh rates, power, buttons, what was measured and what is open |
 
 ## Renderer DLLs
