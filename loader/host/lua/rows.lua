@@ -15,6 +15,7 @@ return function(mem, sym, ffi)
   local SCREEN = 356                                            -- size of ui_screen_t: the fields of a screen's class begin there
   local LINE = 0x6dcdd0 + 0x30                                  -- height of a line of font 1, the rows of many lists
   local WORLD, SCHED, SESSION, MENU, SHIPS = va('g_game_world'), va('g_sched'), va('g_session'), 0x6cbb94, va('g_ships')
+  local GOODS = va('g_ui_autotrade')
   local world, session = sym.ptr('g_game_world'), sym.ptr('g_session')
 
   local function rows(add, x0, x1, y0, h, n, bottom)            -- n rows of h from y0, cut off at `bottom`
@@ -129,6 +130,17 @@ return function(mem, sym, ffi)
 
   out[0x670430] = function(v, x, y, w, h, add)                  -- ui_anim_button: the coins (statistics) and the hourglass (chronicle) in the top bar; the roller of the side menu is one too, but nobody asks it
     if v ~= 0x6cbbc8 then add(x, y, x + w, y + h, 'button') end
+  end
+
+  out[0x66e950] = function(v, x, y, w, h, add)                  -- ui_scroll_button, one that can be dragged: the stops of a route; the seal of a scroll bar is one too, and the names of the goods in the
+    if mem.read_u32(v - 612) == 0x66e120 then return end        -- route's list of goods: those only change places, a click does nothing
+    local goods = r32(GOODS)
+    local list = goods and goods ~= 0 and mem.read_bytes(goods + 1800, 80)
+    if list then
+      local q = cast('const uint32_t *', list)
+      for i = 0, 19 do if q[i] == v then return end end
+    end
+    add(x, y, x + w, y + h, 'button')
   end
 
   ---------------------------------------------------------------- the side panel
