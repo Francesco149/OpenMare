@@ -18,15 +18,15 @@ Everything here was driven over ssh with `tools/deck/deck` (`--help`; how it wor
 | | original | loader |
 |---|---|---|
 | menu, films | 800x600, 640x480, enlarged by gamescope, soft | 1067x800, enlarged by us, films too |
-| game | 1024x768 at most, stretched to 1066x800, black at the sides | **1280x800, pixel for pixel** |
+| game | 1024x768 at most, stretched to 1066x800, black at the sides | **960x600 enlarged to 1280x800** with sharp letters (0.2.0); 0.1.0 and Interface size 1 x: 1280x800, pixel for pixel |
 | zoom, sharp letters where enlarged | no | yes |
 | pictures a second | 50 | 60, or what the panel shows |
 | the panel at 40 Hz | 40 turns; the game's clock is right, but a core is busy waiting | 80 turns, every second one shown |
 | sound, films, focus, pointer | work | work (recorded from the speaker's monitor, not heard) |
 | saves | `Save/Ein/` in the game's folder; Steam has no cloud for this game | the same |
 
-**Letters at 7 inches.** At 1280x800 the game's small letters are about 1 mm high (reckoned). Options, Enhancements, Interface size 1.25 draws 1024x640 enlarged with sharp letters: easier to read, two fifths less of the town in view (the zoom makes up for it).
-The default stays 1:1, the owner decides.
+**Letters at 7 inches.** At 1280x800 the game's small letters are about 1 mm high (reckoned). So since 0.2.0 (the owner's wish, 2026-12-25) `interface = auto` is as large as fits on the Deck's own screen: 1.33, the game draws 960x600, letters and buttons a third larger,
+less of the town in view (the zoom makes up for it). More is not possible: the windows need 600 lines. In a dock the Deck counts as any monitor. Interface size 1 x or 1.25 x under Options, Enhancements.
 
 ## Refresh rates
 gamescope holds back `Present` until the panel's next picture, and Wine says 60 Hz whatever the panel does. The game's clock does not care (1000 ms a second at every rate), but 60 turns on 40 pictures is an uneven 3:2. So `measure` in `loader/display/display.c`

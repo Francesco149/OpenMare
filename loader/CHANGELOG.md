@@ -10,6 +10,9 @@ The text of the newest version becomes the text of its release (`.github/workflo
 - Amounts while trading (1, 5, 50, all): L1 and R1, on the Deck the left pad too
 - On the Deck's own screen texts and buttons are a third larger. Options -> Enhancements -> Interface size, 1 x, shows more of the town instead
 
+**Picture**
+- Houses that lie partly below the panel or the bar at the top no longer keep the graphics card busy: they were drawn anew in every picture. On the Deck the town with the larger interface takes no more power than before at 1 x, zoomed out a little less
+
 **For authors of mods** (API 1.4): `mod.ui.targets`, `mod.input.pointer`, `point`, `on_wheel`
 
 ## 0.1.0 (25 December 2026)

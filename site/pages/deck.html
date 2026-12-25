@@ -49,13 +49,13 @@ GOG's edition under Wine or Proton needs <code>WINEDLLOVERRIDES="winmm=n,b"</cod
 <p><b>Size of the letters.</b> At 1280 x 800 the game's small letters are about 1 mm high on the Deck. So on the Deck's own screen the loader draws 960 x 600 and enlarges it, with sharp letters. To see more of the town, set <b>Options &rarr; Enhancements &rarr; Interface size 1 x</b>. In a dock the Deck counts as an ordinary monitor.</p>
 
 <h2>Power</h2>
-<p>Power of the Deck's main chip, measured on an LCD Deck on mains with the game drawn at 1280 x 800 (Interface size 1 x). The whole Deck on battery has not been measured.</p>
-<table class="d"><tr><th>in the town</th><th class="n">screen at 60 Hz</th><th class="n">at 40 Hz</th></tr>
-<tr><td>original</td><td class="n">3.7 W</td><td class="n">7.0 W</td></tr>
-<tr><td>loader</td><td class="n">3.7 W</td><td class="n">3.6 to 3.7 W</td></tr>
-<tr><td>loader, zoomed out to 50 %</td><td class="n">5.3 W</td><td class="n">5.2 W</td></tr>
+<p>Power of the Deck's main chip, measured on an LCD Deck on mains at 60 Hz, after three quiet minutes. The whole Deck on battery has not been measured.</p>
+<table class="d"><tr><th>in the game</th><th class="n">original</th><th class="n">loader 0.1.0</th><th class="n">loader 0.2.0</th></tr>
+<tr><td>town</td><td class="n">3.7 W</td><td class="n">3.7 W</td><td class="n">3.6 to 3.8 W</td></tr>
+<tr><td>town, zoomed out to 50 %</td><td class="n">-</td><td class="n">5.3 W</td><td class="n">4.3 to 5.5 W</td></tr>
+<tr><td>sea map</td><td class="n">-</td><td class="n">3.7 W</td><td class="n">3.6 to 4.0 W</td></tr>
 </table>
-<p>For the battery: a TDP limit of 4 W in Quick Access held 60 pictures a second at every zoom. The finer pictures of a zoomed town cost more: about 6 W at 200 %.</p>
+<p>0.1.0 with its interface 1 x, 0.2.0 with the larger one. A view that has just come up takes 5 to 6 W for about a minute, while its houses are drawn finer. With the screen at 40 Hz the original takes 7.0 W, because it waits in a busy loop; the loader does not.</p>
 
 <h2>Gamepads on a PC</h2>
 <p>A pad that Windows or Proton shows as an Xbox pad works the same way. This was tried with a virtual pad under wine; a real pad on Windows has not been tried. The gamepad's settings are on the page <a href="mods.html#gamepad">The mods</a>.</p>
