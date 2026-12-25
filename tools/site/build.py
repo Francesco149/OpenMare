@@ -6,7 +6,9 @@
 
 Numbers come from docs/port-ledger.json, kb/modules.tsv and tests/scenarios/, quirks from docs/findings/engine-quirks.md: nothing on the pages is counted by hand.
 .github/workflows/pages.yml builds and publishes after every push to master.  Texts: site/pages/*.html with {{name}} for a value, site/*.tsv for tables, site/quirks.html for the
-stories, site/media.json for captions."""
+stories, site/media.json for captions.
+The mod loader's pages: the version from loader/core/om.h, its date and "what is new" from loader/CHANGELOG.md, the mods and their settings from mods/*/mod.toml, the hand-written
+words about a mod from site/mods/<mod>.html."""
 import argparse
 import csv
 import datetime
@@ -24,12 +26,19 @@ ROOT = Path(__file__).resolve().parents[2]
 SITE = ROOT / "site"
 GH = "https://github.com/Francesco149/OpenMare"
 
-# ===== DOWNLOAD SWITCH (mod loader) ==========================================================
-# None: "in testing, no download yet".  On the day of the first release put the link to the zip
-# here: the top of modern.html and the row on the start page follow.  (Then add a line to news.tsv.)
-LOADER_DOWNLOAD = None
-# =============================================================================================
-PAGES = [("index", "Status"), ("modern", "Modern PC"), ("play", "Recordings"), ("hidden", "Hidden things"), ("quirks", "Quirks"), ("method", "Method"), ("games", "Test games"), ("code", "Engine map")]
+# the release asset has a fixed name (.github/workflows/loader.yml), so this link always gives the newest release
+DOWNLOAD = GH + "/releases/latest/download/openmare-mod-loader.zip"
+LATEST = GH + "/releases/latest"
+LOADER_PAGES = [("modern", "Mod loader"), ("mods", "The mods"), ("deck", "Steam Deck"), ("help", "Questions")]
+ENGINE_PAGES = [("index", "Status"), ("play", "Recordings"), ("hidden", "Hidden things"), ("quirks", "Quirks"), ("method", "Method"), ("games", "Test games"), ("code", "Engine map")]
+PAGES = LOADER_PAGES + ENGINE_PAGES
+DESC = {
+    "modern": "The OpenMare mod loader: play your own GOG or Steam copy of Patrician III on a modern PC or Steam Deck. Free, open source.",
+    "mods": "The mods that come with the OpenMare mod loader for Patrician III: what each does, its keys and its settings.",
+    "deck": "Patrician III on the Steam Deck and with gamepads, with the OpenMare mod loader: install, buttons, speed, power.",
+    "help": "Questions about the OpenMare mod loader for Patrician III, and what is new in each version.",
+}
+MOD_ORDER = ["time", "camera", "gamepad", "autosave", "overview", "routes", "letters", "statistics", "fixes"]
 E = html.escape
 
 
@@ -198,15 +207,78 @@ def quirk_table(qs):
     return "\n".join(out) + "</table>"
 
 
-def loader_state():
-    """what the pages say about the mod loader's download: see DOWNLOAD SWITCH"""
-    if LOADER_DOWNLOAD:
-        return {"loader_box": f'<div class="note"><b><a href="{E(LOADER_DOWNLOAD)}">Download the mod loader</a></b> (zip). An early version: unzip into the folder of your own game.</div>',
-                "loader_class": "g", "loader_state": "download",
-                "loader_how": 'An early version of a mod loader for your own GOG or Steam copy: <a href="modern.html">download and what it does</a>.'}
-    return {"loader_box": '<div class="note"><b>In testing. There is no download yet</b>, and no date for one. This page says what is being tested.</div>',
-            "loader_class": "y", "loader_state": "in testing",
-            "loader_how": 'A mod loader for your own GOG or Steam copy. No download yet: <a href="modern.html">what it does</a>.'}
+def changelog():
+    """[(version, date or "", text)] from loader/CHANGELOG.md; a heading is `## 0.1.0 (25 December 2026)`, anything else in the brackets means no date"""
+    t = (ROOT / "loader" / "CHANGELOG.md").read_text(encoding="utf-8")
+    out = []
+    for m in re.finditer(r"^## +v?([\d.]+\S*)[^\S\n]*(?:\(([^)\n]*)\))?.*?\n(.*?)(?=^## |\Z)", t, re.M | re.S):
+        date = (m[2] or "").strip()
+        out.append((m[1], date if re.fullmatch(r"\d{1,2} [A-Z][a-z]+ \d{4}|\d{4}-\d\d-\d\d", date) else "", m[3].strip()))
+    return out
+
+
+def notes(text):
+    """the body of one version: paragraphs, **headings** on a line of their own, lists.  A paragraph that only points at these pages is for the release's own text."""
+    out, items = [], []
+    flush = lambda: (out.append("<ul>" + "".join(f"<li>{x}</li>" for x in items) + "</ul>"), items.clear()) if items else None
+    for line in text.splitlines():
+        line = line.strip()
+        if line.startswith("- "):
+            items.append(md(line[2:]))
+            continue
+        flush()
+        if not line or "francesco149.github.io/OpenMare" in line:
+            continue
+        head = re.fullmatch(r"\*\*([^*]+)\*\*", line)
+        out.append(f"<h4>{md(head[1])}</h4>" if head else f"<p>{md(line)}</p>")
+    flush()
+    return "\n".join(out)
+
+
+def loader_values():
+    ver = re.search(r'^#define OM_VERSION "([^"]+)"', (ROOT / "loader" / "core" / "om.h").read_text(encoding="utf-8"), re.M)[1]
+    log = changelog()
+    date = next((d for x, d, _ in log if x == ver), "")
+    released = f"version {E(ver)}" + (f", {E(date)}" if date else "")
+    button = f'<a class="dl" href="{DOWNLOAD}">Download the mod loader {E(ver)}</a>'
+    whole = "".join(f'<h3 id="v{slug(x)}">Version {E(x)}' + (f' <span class="dim">({E(d)})</span>' if d else "") + f"</h3>{notes(t)}" for x, d, t in log)
+    newest = f'<b>Version {E(log[0][0])}</b><br>' + (f"{E(log[0][1])}<br>" if log[0][1] else "") + f'<a href="help.html#new">What is new</a>'
+    return {"version": E(ver), "released": released, "button": button, "latest": LATEST, "changelog": whole, "newest": newest,
+            "download": f'<div class="get">{button}<div>{released} &middot; zip &middot; <a href="{LATEST}">release notes and checksum</a></div></div>',
+            "loader_figures": '<table class="kv">' + "".join(f"<tr><td>{a}</td><td>{b}</td></tr>" for a, b in (
+                ("version", E(ver)), *([("released", E(date))] if date else []), ("mods", len(mod_list())), ("switches for<br>mistakes", len(mod_list()["fixes"]["config"])))) + "</table>"}
+
+
+def mod_list():
+    """{folder: its mod.toml}, in the order of MOD_ORDER, new ones at the end"""
+    dirs = sorted((p.parent.name for p in (ROOT / "mods").glob("*/mod.toml")), key=lambda k: (MOD_ORDER.index(k) if k in MOD_ORDER else len(MOD_ORDER), k))
+    return {k: tomllib.loads((ROOT / "mods" / k / "mod.toml").read_text(encoding="utf-8")) for k in dirs}
+
+
+def default(s):
+    """the value a setting has when nobody has touched it, as the game's options show it"""
+    d = s["default"]
+    if s["type"] == "bool":
+        return "on" if d else "off"
+    if "labels" in s:
+        others = ", ".join(E(x) for x, val in zip(s["labels"], s["values"]) if val != d)
+        return f'<b>{E(s["labels"][s["values"].index(d)])}</b><br><span class="dim">or {others}</span>'
+    unit = E(s.get("unit", ""))
+    return f"<b>{d}{unit}</b>" + (f'<br><span class="dim">{s["min"]} to {s["max"]}{unit}</span>' if "min" in s else "")
+
+
+def mods_page():
+    """every mod of mods/: the mod's own name and description, our words and pictures from site/mods/, its settings"""
+    mods = mod_list()
+    out = ["<p>" + " &middot; ".join(f'<a href="#{k}">{E(t["mod"]["name"])}</a>' for k, t in mods.items()) + "</p>"]
+    for k, t in mods.items():
+        words = SITE / "mods" / f"{k}.html"
+        out.append(f'<h2 id="{k}">{E(t["mod"]["name"])}</h2>\n<p><b>{md(t["mod"]["description"])}</b></p>')
+        out.append(words.read_text(encoding="utf-8") if words.exists() else "")
+        if k != "fixes" and t.get("config"):     # the fixes have their own two lists, in site/mods/fixes.html
+            out.append('<table class="d set"><tr><th style="width:27%">setting</th><th>what it does</th><th style="width:22%">as it comes</th></tr>' +
+                       "".join(f'<tr><td><b>{E(s["label"])}</b></td><td>{md(s.get("description", ""))}</td><td>{default(s)}</td></tr>' for s in t["config"].values()) + "</table>")
+    return "\n".join(out)
 
 
 def fix_lists(qs):
@@ -221,7 +293,8 @@ def fix_lists(qs):
         (on if s["default"] else off).append((E(s["label"]), E(text), link))
     table = lambda r: '<table class="d">' + "".join(f'<tr><td style="width:30%"><b>{a}</b></td><td>{b}</td><td class="n">{c}</td></tr>' for a, b, c in r) + "</table>"
     short = "<ul>" + "".join(f"<li><b>{a}</b> ({c}): {b}</li>" for a, b, c in off) + "</ul>"
-    return {"nfix": str(len(on) + len(off)), "nfix_on": str(len(on)), "nfix_off": str(len(off)), "fixes_on": table(on), "fixes_off": short}
+    crashes, freezes = (sum(x["label"].startswith(w) for x in cfg.values()) for w in ("No crash", "No freeze"))
+    return {"nfix": str(len(on) + len(off)), "nfix_on": str(len(on)), "nfix_off": str(len(off)), "fixes_on": table(on), "fixes_off": short, "ncrash": str(crashes), "nfreeze": str(freezes)}
 
 
 def shot(m):
@@ -292,24 +365,27 @@ def slug(s):
 
 
 def page(key, title, body, v, media):
-    menu = "\n".join(f'<a href="{k}.html"{" class=here" if k == key else ""}>{initial(t)}</a>' for k, t in PAGES)
+    links = lambda pages: "\n".join(f'<a href="{k}.html"{" class=here" if k == key else ""}>{initial(t)}</a>' for k, t in pages)
     body = re.sub(r"<h2([^>]*)>([^<])([^<]*)</h2>", lambda m: f'<h2{m[1]}><span class="i">{m[2]}</span>{m[3]}</h2>', body)
     main, _, side = body.partition("<!--side-->")
     ban = ' style="background-image:url(media/banner.jpg)"' if media and (media / "banner.jpg").exists() else ""
-    modern = key == "modern"
-    sub = "Patrician III: Rise of the Hanse (Ascaron, 2003)<br>" + ("your own copy, on a modern PC" if modern else "running on a new engine, checked against the old one")
-    badge = "NO GAME FILE<br>CHANGED" if modern else "ORIGINAL CODE<br>0 BYTES RUN"
-    desc = "A mod loader, in testing, that plays your own copy of Patrician III on a modern PC: any screen size, zoom, a real pause, mended crashes." if modern else "A new engine for Patrician III (2003), translated to C from the machine code and compared with the original function by function."
+    loader = key in dict(LOADER_PAGES)
+    sub = "Patrician III: Rise of the Hanse (Ascaron, 2003)<br>" + ("your own copy, on a modern PC" if loader else "running on a new engine, checked against the old one")
+    badge = "NO GAME FILE<br>CHANGED" if loader else "ORIGINAL CODE<br>0 BYTES RUN"
+    desc = DESC.get(key, "A new engine for Patrician III (2003), translated to C from the machine code and compared with the original function by function.")
+    head = f"{E(title)} - OpenMare, " + ("mod loader for Patrician III" if loader else "the Patrician III engine in C")
+    figures = f'<div class="box"><h4>The loader</h4><div class="small">{v["loader_figures"]}</div></div>' if loader else f'<div class="box"><h4>In figures</h4><div class="small">{v["figures"]}</div></div>'
     card = f'<meta property="og:image" content="https://francesco149.github.io/OpenMare/media/card.jpg">' if media and (media / "card.jpg").exists() else ""
     return f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{E(title)} - OpenMare, the Patrician III engine in C</title><meta name="description" content="{desc}">
+<title>{head}</title><meta name="description" content="{desc}">
 <meta property="og:title" content="OpenMare: {E(title)}"><meta property="og:description" content="{desc}">{card}
 <link rel="stylesheet" href="style.css"><link rel="icon" href="icon.png"></head><body>
 <div id="page"><div id="banner"{ban}><div class="t"><span class="i">O</span>penMare</div><div class="s">{sub}</div></div>
-<table id="cols"><tr><td class="nav"><div class="box menu"><h4>Contents</h4><div>{menu}</div></div>
+<table id="cols"><tr><td class="nav"><div class="box menu"><h4>Mod loader</h4><div>{links(LOADER_PAGES)}</div></div>
+<div class="box menu"><h4>New engine</h4><div>{links(ENGINE_PAGES)}</div></div>
 <div class="box"><h4>Elsewhere</h4><div class="small"><a href="{GH}">Source code</a><br><a href="{GH}/blob/master/README.md">Read me</a><br><a href="{GH}/blob/master/docs/STATUS.md">Raw status</a><br><a href="{GH}/blob/master/docs/findings/INDEX.md">Findings</a><br><a href="{GH}/blob/master/docs/reference/game-guide.md">Game guide</a><br><a href="{GH}/blob/master/docs/PROGRESS.md">Work log</a><br><a href="https://p3modding.github.io/">P3Modding wiki</a><br><a href="https://www.gog.com/en/game/patrician_3">Buy the game (GOG)</a></div></div>
-<div class="box"><h4>In figures</h4><div class="small">{v["figures"]}</div></div>
+{figures}
 <div class="b88"><span style="background:#8a1c10;color:#f5cf62">{badge}</span><span style="background:#1d3a5f;color:#fff">BEST VIEWED IN<br>1280 x 1024</span><span style="background:#2f4a1a;color:#e8f2c8">MIT<br>LICENSE</span><span style="background:#efe5cb;color:#1f140a">BRING YOUR<br>OWN COPY</span></div></td>
 <td class="main">{main}</td>{'<td class="side">' + side + "</td>" if side.strip() else ""}</tr></table>
 <div id="foot">Built {v["built"]} from commit <a href="{GH}/commit/{v["commit"]}">{v["commit"]}</a>. OpenMare is free software (MIT) by volunteers and contains nothing of the game. Pictures show the game itself: Patrician III is the property of its
@@ -334,8 +410,9 @@ def build(out, media):
     v["figures"] = '<table class="kv">' + "".join(f"<tr><td>{a}</td><td>{b}</td></tr>" for a, b in (
         ("engine functions", v["fns"]), ("translated", v["translated"]), ("machine code", v["kb"] + " KB"), ("equal beside<br>the original", v["clean"]), ("different", v["diverged"]), ("test games", v["games"]),
         ("game time", v["hours"] + " h"), ("known quirks", v["quirks"]))) + "</table>"
-    v.update(loader_state())
+    v.update(loader_values())
     v.update(fix_lists(qs))
+    v["mods"], v["nmods"] = mods_page(), str(len(mod_list()))
     dll = {"sgl": "ddraw_Dll.dll (renderer)", "archiver": "Archiver.dll", "aim": "AIM.dll (images)", "vto": "Vto.dll (video)"}
     v["dlls"] = "".join(f'<tr><td>{name}</td><td class="n">{n(other[k][0])}</td><td class="n">{other[k][1] / 1000:.0f}</td><td class="n">{n(other[k][2])}</td><td class="n">{n(other[k][4])}</td><td class="n">{n(other[k][5])}</td></tr>' for k, name in dll.items() if k in other)
     v["news"] = '<ul class="log">' + "".join(f'<li><b>{r["date"]}</b>{md(r["text"])}</li>' for r in tsv(SITE / "news.tsv")) + "</ul>"
@@ -358,7 +435,7 @@ def build(out, media):
     for key, title in PAGES:
         body = (SITE / "pages" / f"{key}.html").read_text(encoding="utf-8")
         body = re.sub(r"\{\{still:([^}]+)\}\}", lambda m: figure(by[m[1]], (320, 256), True) if m[1] in by else "", body)
-        for _ in range(2):                      # a value may name another one
+        for _ in range(3):                      # a value may name another one
             body = re.sub(r"\{\{(\w+)\}\}", lambda m: v[m[1]], body)
         body = re.sub(r"\{\{shot:([^}]+)\}\}", lambda m: shot(by[m[1]]) if m[1] in by else "", body)
         body = re.sub(r"\{\{plate:([^}|]+)(?:\|(\d+))?\}\}", lambda m: plate(by[m[1]], m[2]) if m[1] in by else "", body)

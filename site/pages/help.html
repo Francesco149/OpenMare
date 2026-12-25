@@ -1,0 +1,42 @@
+<h2>Questions and answers</h2>
+<h3>Which edition do I need?</h3>
+<p>The English game from GOG or from Steam: inside they are the same program. In a version it does not know, a patched exe included, the loader does nothing and says so. To get the original exe back: Steam "Verify integrity of game files", GOG "Verify / Repair".</p>
+<h3>Where does it go?</h3>
+<p>Into the folder that has <code>Patrician3.exe</code>. GOG Galaxy: settings button, Manage installation, Show folder (usually <code>C:\GOG Games\Patrician 3</code>). Steam: right-click the game, Manage, Browse local files. Then start the game as you always do.</p>
+<h3>Anything to undo first?</h3>
+<p>Switch off Windows compatibility mode (right-click <code>Patrician3.exe</code>, Properties, Compatibility). Old helpers for this game, dgVoodoo or DxWnd, are not needed. GOG's own <code>ddraw.dll</code> stays where it is.</p>
+<h3>Linux and Steam Deck?</h3>
+<p>Steam's edition needs no launch option: unzip and play. GOG's edition under Wine needs this set, because its program brings a manifest of its own:</p>
+<pre class="art">WINEDLLOVERRIDES="winmm=n,b"</pre>
+<p>More on the page <a href="deck.html">Steam Deck</a>.</p>
+<h3>Are my saves safe?</h3>
+<p>Saves made with the loader open in the original. The autosave mod writes its own files in turn and never touches the saves you made yourself. A copy of your saves before you try any mod is still a good idea.</p>
+<h3>Does it work with other mods?</h3>
+<p>No, one or the other: they change the same things. There can be only one <code>winmm.dll</code>; if the loader finds a <code>version.dll</code> or a replaced <code>ddraw_Dll.dll</code>, it stays off, tells you once, and the game starts with the other mod.</p>
+<h3>Does it change the game?</h3>
+<p>No file of the game is changed. Fixes that would change the rules are switched off until you switch them on (<a href="mods.html#rules">list</a>). Every part can be switched off.</p>
+<h3>What is <code>winmm.dll</code>? My antivirus may not like it.</h3>
+<p>Windows has a file of this name for sound and timers. The game asks for it, and Windows looks in the game's folder first: so ours is started, and passes every call on to the real one. Many fixes for old games start this way, and a virus scanner can be suspicious of an unknown, unsigned one.
+All of its source is open, and GitHub builds the download from it (<a href="{{gh}}/tree/master/loader">loader/</a>). The <a href="{{latest}}">release page</a> has the checksum of the zip.</p>
+<h3>How do I remove it?</h3>
+<p>Delete <code>winmm.dll</code>, the folder <code>openmare</code> and, if it is there, <code>Patrician3.exe.manifest</code>. That is all.</p>
+<h3>Something is wrong. Where is the log?</h3>
+<p><code>openmare\openmare.log</code>, and <code>openmare.previous.log</code> for the start before. If the game's folder cannot be written to: <code>%LOCALAPPDATA%\OpenMare</code>. The loader writes no names of people or folders into it; read it before you send it if you use mods, which can write there too.
+Reports go <a href="{{gh}}/issues">here</a>, with the log and "GOG" or "Steam".</p>
+<h3>Is the source there?</h3>
+<p>All of it: <a href="{{gh}}/tree/master/loader">loader/</a>, the <a href="{{gh}}/tree/master/mods">mods</a> that come with it, and <a href="{{gh}}/blob/master/docs/findings/fixes.md">how each mistake is mended</a>. MIT licence.</p>
+
+<h2 id="making">Making mods</h2>
+<p>Mods are written in Lua or C, with the names of the whole engine: <a href="{{gh}}/blob/master/loader/docs/mods.md">manual for mod authors</a>. The <a href="{{gh}}/tree/master/mods">mods that come with the loader</a> are examples. A mod is a program: install only those whose author you trust.</p>
+
+<h2 id="tested">How it is tested</h2>
+<ul>
+<li><b>Off means original.</b> All 123 recorded games were played with the loader inside and everything switched off: same random numbers, same pictures, same files as without it (two words of the game's state differ, both explained).</li>
+<li><b>The picture from the graphics card</b> must equal the original's own, pixel by pixel. On an RTX 5060: 1.7 billion pixels of random drawing, 0 wrong; some 40,000 pictures of the running game compared, 0 differ. While you play it goes on comparing about once a second, and on a difference shows the original's picture.</li>
+<li><b>Long play:</b> an hour each in the GOG and the Steam edition at a day a second (ten years), with all mods, under wine: no fault, and memory grew only with the world.</li>
+<li><b>Windows 11:</b> 144 of 144 pictures a second at 1920 x 1080 while scrolling, on a desktop that nobody looks at.</li>
+<li><b>Each fix</b> is tried in a situation set up for it, without and with.</li>
+</ul>
+
+<h2 id="new">What is new</h2>
+{{changelog}}

@@ -3,7 +3,7 @@ name: pages
 on:
   push:
     branches: [master]
-    paths: ["site/**", "tools/site/**", "docs/port-ledger.json", "docs/findings/engine-quirks.md", "kb/modules.tsv", "tests/scenarios/**", "mods/fixes/mod.toml", ".github/workflows/pages.yml"]
+    paths: ["site/**", "tools/site/**", "docs/port-ledger.json", "docs/findings/engine-quirks.md", "kb/modules.tsv", "tests/scenarios/**", "mods/**/mod.toml", "loader/CHANGELOG.md", "loader/core/om.h", ".github/workflows/pages.yml"]
   workflow_dispatch:
 permissions:
   contents: read

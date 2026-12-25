@@ -279,5 +279,54 @@
    "scenario": "",
    "width": 640,
    "caption": "The settings are pages in the game's own options screen."
+ },
+ {
+   "file": "loader/deck-town.jpg",
+   "kind": "plate",
+   "scenario": "",
+   "width": 825,
+   "caption": "**With the loader** on a 1280 x 800 screen, set up as on the Deck: 960 x 600 enlarged, sharp letters, the news as a line. July 1345."
+ },
+ {
+   "file": "loader/deck-original.jpg",
+   "kind": "plate",
+   "scenario": "",
+   "width": 825,
+   "caption": "**The original** on the same screen: 1024 x 768, stretched to 1066 x 800, black at the sides."
+ },
+ {
+   "file": "loader/deck-buttons.jpg",
+   "kind": "plate",
+   "scenario": "",
+   "width": 825,
+   "caption": "The list of the buttons (D-pad up), over the town."
+ },
+ {
+   "file": "loader/route-stops.jpg",
+   "kind": "plate",
+   "scenario": "",
+   "width": 825,
+   "caption": "The stops of a route: click the towns in the order the ship shall sail."
+ },
+ {
+   "file": "loader/route-window.jpg",
+   "kind": "plate",
+   "scenario": "",
+   "width": 825,
+   "caption": "The trade route on one page (**R**): goods as rows, stops as columns. Here a proposal that has not been started yet."
+ },
+ {
+   "file": "loader/original-news-window.jpg",
+   "kind": "plate",
+   "scenario": "",
+   "width": 640,
+   "caption": "**The original**: a film window for a pirate who has struck again, and the game waits until you close it."
+ },
+ {
+   "file": "loader/paused.jpg",
+   "kind": "plate",
+   "scenario": "",
+   "width": 640,
+   "caption": "Paused: a small line at the top left says so."
  }
 ]
