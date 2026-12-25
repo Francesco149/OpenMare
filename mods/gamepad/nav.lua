@@ -7,7 +7,7 @@ local line = {}                                                 -- the column th
 local home                                                      -- where the pointer was on the map before it went into the interface
 local stack = {}                                                -- windows that a step has gone into: { window, x, y of before }
 local seen_window, seen_screen, settle                          -- what was on top the last time; when a new one may be entered
-local seen_menu, menu_at, window_at = nil, -9999, -9999         -- the panel's menu, and since when it and the window are there
+local DIALOG, OTHER = mod.sym.ptr('g_ui_dialog_parchment'), { [0x66f358] = true, [0x66f0a8] = true }       -- letters and questions; the panel's menus that belong to no building: ship, news
 local click_at                                                  -- a click on the map: right after it the D-pad is for the menu it has opened
 
 -- The hot spot of the quill is its tip at the upper left: towards the right end of a button, it leaves the text free
@@ -101,20 +101,23 @@ local function go(t)
   if input.point(x, y) then nav.on, nav.x, nav.y = true, x, y nav.moved = true end
 end
 local function of(list, group) local r = {} for _, t in ipairs(list) do if t.group == group then r[#r + 1] = t end end return r end
-local function start(list)                                      -- where to begin in what is on top: its targets, or all
+local function start(list)                                      -- where to begin in what is on top: its targets, or all; and is something still to come
   if not game.running() then return list end
   local window, menu = ui.window_top(), ui.side_menu()
   local own = window and of(list, window) or {}
-  if menu and (#own == 0 or #own == 1 and math.abs(menu_at - window_at) < 700) then       -- a building: its window has only the X, what it offers is in the panel
-    local m = of(list, menu)
+  if menu and OTHER[mod.mem.read_u32(menu)] or window and DIALOG[0] ~= nil and window == mod.mem.addr(DIALOG[0]) then menu = nil end
+  if menu and #own <= 1 then                                    -- a building: its window has only the X, what it offers is in the panel
+    local state, m = mod.mem.read_u32(menu + 0x94), of(list, menu)       -- 0 closed, 2 rolling up, 3 open, 4 rolling down
     if #m > 0 then return m end
+    if state == 4 or state == 2 and mod.mem.read_u32(0x6cbd8c) ~= 0 then return own, true end      -- it is on its way, or waits for another one to be gone
   end
   return #own > 0 and own or list
 end
 local function enter(window)                                    -- into a window or a menu screen that has just come up
   local x, y = input.pointer()
   if not x then return end
-  local list = start(things())
+  local list, soon = start(things())
+  if soon then return true end
   local t = under(list, x, y)
   if not t then
     t = first(list)
@@ -197,19 +200,17 @@ function nav.tick()
   local x, y = input.pointer()
   if not x then return end
   if nav.on and math.abs(x - nav.x) + math.abs(y - nav.y) > 8 then nav.on, stack, line = false, {}, {} end     -- moved by hand
-  local window, top, menu, now = ui.window_top(), game.top(), ui.side_menu(), now_ms[0]
-  if menu ~= seen_menu then seen_menu, menu_at = menu, now end
+  local window, top, now = ui.window_top(), game.top(), now_ms[0]
   if window ~= seen_window or top ~= seen_screen then
     local back
     while #stack > 0 and not ui.window_open(stack[#stack].window) do back = table.remove(stack) end
     if back and nav.on then nav.x, nav.y = back.x, back.y input.point(back.x, back.y) nav.moved = true end      -- closed: to where the step into it came from
-    if window ~= seen_window then window_at = now end
     settle = window and window ~= seen_window and not back and now + 120 or top ~= seen_screen and not game.running() and now + 250 or nil
     seen_window, seen_screen = window, top
   end
   if settle and now >= settle then
     settle = nil
-    if nav.on and now - nav.acted < 2500 then enter(window) end -- a letter that comes by itself is not entered: the next A would close it unread
+    if nav.on and now - nav.acted < 2500 and enter(window) then settle = now + 60 end      -- a letter that comes by itself is not entered: the next A would close it unread
   end
 end
 nav.under, nav.away = under, away
