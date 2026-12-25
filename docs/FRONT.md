@@ -23,8 +23,8 @@ types and comments from `kb/`, verified in rhost and in an emulator, then a stan
   first time, end states equal. Two of them repeat an older movie for their first 32,000 / 23,000 frames. The corpus is 123 scenarios now.
 
 ## ★ NEXT
-**The mod loader** (owner, 2026-12-23): Patrician III on a modern machine as if it were a remaster, files to drop into the player's own game, released on GitHub. Handoff and order of work:
-`docs/plans/mod-loader.md`, design `loader/README.md`. The way in works for GOG and Steam; picture, mod host, settings pages, frame rate and screen sizes are being built.
+**The mod loader** (owner, 2026-12-23): Patrician III on a modern machine as if it were a remaster, files to drop into the player's own game. **0.1.0 is released** (2026-12-25, <https://github.com/Francesco149/OpenMare/releases/latest>), with a section of its own on the web page. Order of work:
+`docs/plans/mod-loader.md`, design `loader/README.md`. Next: 0.2.0 for the Steam Deck and gamepads, on the branch `deck-ui`.
 
 ## Open, ranked
 1. **The product**: longer sessions by people; church, shipyard, weapon smith, moneylender, council live.

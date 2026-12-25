@@ -72,6 +72,6 @@ edition, the forwarded `winmm` functions), the display, mouse and window parts a
 
 **The player's zip.** `nix develop .#loader --command python3 loader/tools/pack.py` makes `build/loader/openmare-mod-loader-VERSION.zip` (`winmm.dll`, `openmare\README.txt` from
 [`docs/player-readme.txt`](docs/player-readme.txt), the licences, `mods/`), the same bytes for the same commit, and refuses one with a path or a name of a developer's machine, a library without a licence here or, where the game is, a byte run of
-it. `.github/workflows/loader.yml` builds, tests and packs on every push that touches the loader; its pre-release job `nightly` runs only with the repository variable `OPENMARE_NIGHTLY` = `on`. No release exists yet: the owner's go.
+it. `.github/workflows/loader.yml` builds, tests and packs on every push that touches the loader; its pre-release job `nightly` runs only with the repository variable `OPENMARE_NIGHTLY` = `on`. 0.1.0 is out since 2026-12-25; how to release: the plan, "Then", 4.
 
 From the siblings (`sotes-mod-loader`, `recettear-mod-loader`, ours, MIT): MinHook, the mod host and its API, the launcher later. Written anew: the way in, the picture, the settings.
