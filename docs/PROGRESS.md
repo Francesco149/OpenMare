@@ -7,6 +7,15 @@ candidate milestones are. Engine specifics belong in
 
 ---
 
+## 2026-12-26 — the mod loader 0.2.0: the Steam Deck without a mouse
+
+- **What can be clicked is known at any moment** (`mod.ui.targets`; findings `ui-targets.md`, `ui-rows.md`, `map-targets.md`): buttons are children of the active screen; rows, sliders and fields from what each class does with the mouse; buildings, ships and towns asked with the game's own tests.
+- On it: the D-pad steps from button to button and, with B, from building to building; the pointer snaps to what it comes to rest beside (`mods/gamepad`). The owner on his Deck: "it feels good".
+- **A larger interface on the Deck** (960 x 600 enlarged) at the power of 1:1. It first took 6 W instead of 3.7: houses partly below the panel were drawn anew in every picture, on every machine since the finer pictures; found by measuring, mended.
+- New tests: `monkey.py` (random buttons), `pad.py` (a virtual Xbox pad), `targets.py`, `places.py` (what is reported, drawn on the picture).
+
+---
+
 ## 2026-12-25 — the mod loader 0.1.0 is released
 
 - **Release** `loader-v0.1.0` on GitHub: the zip that GitHub built is byte for byte the one tested here. Before it an hour of play by itself in both editions on the owner's card, no fault, 2,277 pictures compared, none different.

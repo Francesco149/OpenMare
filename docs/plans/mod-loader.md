@@ -59,7 +59,7 @@ renderer comes later as a second listener on the same blits, checked against the
 | the overview window, windows for mods | `mods/overview`, `mod.ui.window` | works |
 | 39 switches for mistakes of the original | `mods/fixes`, `findings/fixes.md` | proven one by one in staged situations |
 | fewer interruptions by news, the nine hidden statistics pages | `mods/letters`, `mods/statistics`, `findings/letters.md`, `findings/statistics-pages.md` | work, single and network games (`findings/network-with-loader.md`) |
-| gamepads, the Steam Deck | `mods/gamepad`, `core/pad.c`, `findings/steam-deck.md` | works on the Deck and with a test pad under wine; a real pad on Windows not tried |
+| gamepads, the Steam Deck | `mods/gamepad`, `core/pad.c`, `findings/steam-deck.md` | works on the Deck, the owner has played with it; with a virtual Xbox pad under wine; a real pad on Windows not tried |
 | network games | `findings/network-with-loader.md`, `loader/tests/network.py` | the same world on both computers, two copies on one machine under wine: with and without the loader, different settings, GOG with Steam's code, saves loaded again; not tried: two real machines, Windows |
 | the recorded games with the loader inside | `loader/tests/off.py`, rhost `--attach` | all 123 with everything switched off: the same random numbers, pictures and files as without it (two state words apart, both explained); again before a release |
 | another mod in the folder, a patched exe | `loader/core/others.c` | the loader stays off and says why; tried with stand-ins, not with the real rivals |
@@ -70,9 +70,7 @@ Then:
 2. Comfort, second set, ranked in `reference/mods-and-wishes.md`. Of the fixes only those for network games are open (`findings/fixes.md`).
 3. The GPU renderer in the order of `plans/gpu-renderer.md`: mirror, sharp text, zoom, larger pictures.
 4. **0.1.0 is released** (2026-12-25, tag `loader-v0.1.0`; the owner had played it on Windows and on the Deck). Before it: an hour in both editions on the card (144 pictures a second, 1,135 and 1,142 comparisons, none different), `off.py` case a.
-   The next one, 0.2.0 (gamepad: steps from button to button, a pointer that snaps; a larger interface on the Deck): branch `deck-ui` until the owner has tried it, so that master stays what can be downloaded.
-   State of 0.2.0 (2026-12-25, night): done and installed on the owner's Deck; how snapping and steps **feel** is his to judge (reach and rest are the constants at the top of `mods/gamepad/snap.lua`). Checked: shaders on the RTX 0 wrong of 3.4 billion, `zoom.py --card` 9,616 pictures
-   without a complaint, `monkey.py`. Before the release: an hour in both editions on the card and `off.py --cases a` with this branch; the pictures for the web page are in `/mnt/ephemeral/openmare/site-media-0.2` (from the real Deck); then merge `deck-ui` into master.
+   **0.2.0** (2026-12-26, tag `loader-v0.2.0`): the pad's steps and the snapping pointer, a larger interface on the Deck; the owner on his Deck: "it feels good". The next version grows on a branch, so that master stays what can be downloaded.
    How to release: `loader/CHANGELOG.md` gets the date, `OM_VERSION`; hours of play (`loader/tests/soak.py --card`, both editions), `loader/tests/off.py`; push the tag `loader-vX.Y.Z` alone; the workflow builds and makes a **draft** with these notes; publish it on GitHub,
    then the pictures (`tools/site/build.py --publish-media`), then push master: the web page reads version, settings and news from the newest tag and links to the latest release.
 Document on the way: names and records in `kb/`, findings in `docs/findings/`, one page per loader part in `loader/docs/`.

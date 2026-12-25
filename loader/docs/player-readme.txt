@@ -9,6 +9,7 @@ INSTALL
 Unzip into the game's folder, the one that has Patrician3.exe. You should then see
 winmm.dll, Patrician3.exe.manifest and the folder openmare next to it.
 Start the game as you always do.
+UPDATE: unzip the new version over the old one. Your settings and saves stay.
 
 Where is the folder?
   GOG Galaxy: the game, settings button, Manage installation, Show folder.
