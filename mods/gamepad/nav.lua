@@ -1,7 +1,7 @@
 -- nav.lua: steps from button to button with the D-pad (and the left stick while a window is open).  The pointer does the going, so that the game lights up,
 -- explains and clicks what it is on, exactly as with a mouse.
 local ui, input, game, K = mod.ui, mod.input, mod.game, mod.input.key
-local nav = { on = false }                                      -- on: the pointer stands where a step has put it
+local nav = { on = false, acted = -9999 }                                      -- on: the pointer stands where a step has put it; acted: when a button went down last
 local now_ms = mod.sym.ptr('g_total_ms')
 local line = {}                                                 -- the column that steps up and down keep, the row that steps to the side keep
 local home                                                      -- where the pointer was on the map before it went into the interface
@@ -132,11 +132,18 @@ local function slide(t, dir)                                    -- a slider: pul
   nav.pull = { step = 0, x = x + 0.5, y = y + 0.5 }
   return true
 end
-function nav.step(dir)
+local NOT = { house = true, person = true }
+local function things()                                         -- on the map: public buildings, his own, ships, towns, and the buttons
+  local r = {}
+  for _, t in ipairs(ui.targets(true)) do if not NOT[t.kind] then r[#r + 1] = t end end
+  return r
+end
+function nav.step(dir, maps)                                    -- maps: from thing to thing in the town and on the sea map
   local x, y = input.pointer()
   if not x or nav.pull then return end
-  local list = ui.targets()
+  local list = maps and things() or ui.targets()
   local from = under(list, x, y)
+  if maps and not from then from = { x0 = x, x1 = x, y0 = y, y1 = y, group = ui.over(math.floor(x), math.floor(y)) and select(2, ui.over(math.floor(x), math.floor(y))) } end
   if not from then                                              -- the pointer is on nothing: to what is nearest, in the window or the menu on top first
     local part = start(list)
     if on_map(x, y) then home = { x = x, y = y } end
@@ -189,7 +196,7 @@ function nav.tick()
   end
   if settle and now >= settle then
     settle = nil
-    if nav.on then enter(window) end
+    if nav.on and now - nav.acted < 2500 then enter(window) end -- a letter that comes by itself is not entered: the next A would close it unread
   end
 end
 nav.under, nav.away = under, away

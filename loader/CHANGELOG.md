@@ -5,7 +5,7 @@ The text of the newest version becomes the text of its release (`.github/workflo
 ## 0.2.0 (not released yet)
 
 **Steam Deck and gamepads**
-- The D-pad goes from button to button in windows, menus and the panel, A presses; in a window the left stick does the same. A window that opens is entered by itself, and B leads back to where you were. On the map the D-pad still sets speed and pause
+- The D-pad goes from button to button in windows, menus and the panel, A presses; in a window the left stick does the same. A window that opens is entered by itself, and B leads back to where you were. On the map the D-pad still sets speed and pause; with B held it goes from building to building, from town to town (Options -> Enhancements -> Gamepad turns the two round)
 - The pointer snaps: let go of the stick or the pad close to a button, a ship or a town, and it glides onto it. It never pulls while you move, and each thing pulls only once. Hold the left stick pressed to stop it for a moment, or choose off or "strongly" under Options -> Enhancements -> Gamepad
 - Amounts while trading (1, 5, 50, all): L1 and R1, on the Deck the left pad too
 - On the Deck's own screen texts and buttons are a third larger. Options -> Enhancements -> Interface size, 1 x, shows more of the town instead

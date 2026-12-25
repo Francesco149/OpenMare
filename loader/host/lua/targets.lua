@@ -5,6 +5,7 @@ local host, mem, sym, game = ...
 local ffi = require('ffi')
 local part = function(name) return assert(loadstring(host[name .. '_lua'], '=loader'))() end
 local rows = part('rows')(mem, sym, ffi)
+rows[host.window.class()] = host.window.targets                -- the windows of mods
 local places = game.places
 
 ffi.cdef [[ typedef struct { uint8_t gap_0[0x360]; uint8_t on; uint8_t gap_361[3]; int32_t total, gap_368, pos, shown, step, gap_378[2]; int32_t area[4]; } om_scroll_bar; ]]
@@ -65,18 +66,23 @@ local function collect(maps)
     for _, t in ipairs(TRY) do
       local x, y = math.floor(x0 + (x1 - x0) * t[1]), math.floor(y0 + (y1 - y0) * t[2])
       if top_at(s, x, y) == i then
-        list[#list + 1] = { x0 = x0, y0 = y0, x1 = x1, y1 = y1, x = x, y = y, kind = kind, view = mem.addr(box[i].v), group = group(box[i].button and i - 1 or i, x, y), more = more }
+        list[#list + 1] = { x0 = x0, y0 = y0, x1 = x1, y1 = y1, x = x, y = y, kind = kind, view = i < 0 and mem.addr(s) or mem.addr(box[i].v),
+          group = i < 0 and mem.addr(s) or group(box[i].button and i - 1 or i, x, y), more = more }
         return
       end
     end
   end
+  local function own_rows(i, v, x, y, vw, vh)
+    local f = rows[ffi.cast(U32, v)[0]]
+    if f then f(mem.addr(v), x, y, vw, vh, function(x0, y0, x1, y1, kind, more) add(i, x0, y0, x1, y1, kind or 'row', more) end) end
+  end
+  own_rows(-1, s, sx, sy, s.base.w, s.base.h)                   -- a screen is a view too: the words of the title, the list of campaigns
   for i = 0, n - 1 do
     local b = box[i]
     if b and ffi.cast(enabled, ffi.cast(U32, b.v.vtbl)[0x38 / 4])(b.v) ~= 0 then
       if b.name == BUTTON or (b.name == ANIM and b.x1 - b.x0 < 60) then add(i, b.x0, b.y0, b.x1, b.y1, 'button')
       else
-        local own = rows[ffi.cast(U32, b.v)[0]]
-        if own then own(mem.addr(b.v), b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0, function(x0, y0, x1, y1, kind, more) add(i, x0, y0, x1, y1, kind or 'row', more) end) end
+        own_rows(i, b.v, b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0)
         local map = maps and map_of(b.v)
         if map and places[map] then
           places[map](function(x, y, r, kind, name)

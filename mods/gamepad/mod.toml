@@ -25,6 +25,14 @@ default = true
 label = "D-pad moves between buttons"
 description = "In windows, menus and the panel the D-pad goes from button to button, A presses. On the map it sets speed and pause. Off: in windows it sets the amounts 1, 5, 50, all."
 
+[config.map]
+type = "string"
+default = "speed"
+values = ["speed", "things"]
+labels = ["speed and pause", "from thing to thing"]
+label = "D-pad on the map"
+description = "What the D-pad does while the pointer is on the town or the sea map: speed and pause, or from building to building and from town to town. With B held it does the other one."
+
 [config.snap]
 type = "string"
 default = "near"

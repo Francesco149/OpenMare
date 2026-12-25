@@ -45,7 +45,7 @@ local HELP = {
   { 'Left stick', 'moves the view' }, { 'LB, RB', 'zoom out, zoom in; scrolls lists', deck = 'L1, R1' }, { 'Press left stick', 'zoom back to 100 %' },
   { 'X', 'trade window' }, { 'Y', 'sea map, and back to the town' }, { 'B', 'closes the window; from the panel back to the map' }, { 'Menu', 'options, saving', deck = 'Menu (right, small)' }, { 'View', 'overview of offices, goods, ships and towns', deck = 'View (left, small)' },
   { 'D-pad in windows, menus, panel', 'from button to button; so does the left stick in a window', deck = 'D-pad in windows, menus, panel' },
-  { 'D-pad on the map', 'down: pause, left and right: speed, up: this list' }, { 'LB, RB while trading', 'amount: 1, 5, 50, all', deck = 'L1, R1 or left pad while trading' },
+  { 'D-pad on the map', 'down: pause, left and right: speed, up: this list' }, { 'Hold B, D-pad on the map', 'from building to building, from town to town' }, { 'LB, RB while trading', 'amount: 1, 5, 50, all', deck = 'L1, R1 or left pad while trading' },
   { 'Hold left stick pressed', 'the pointer does not snap to things' },
 }
 local help = mod.ui.window { title = 'Buttons', min_width = 520, content = function()
@@ -55,15 +55,17 @@ local help = mod.ui.window { title = 'Buttons', min_width = 520, content = funct
   return { id = 'buttons', columns = { { title = 'Button', sort = false }, { title = 'What it does', sort = false } }, rows = rows }
 end }
 local going                                                      -- the direction held: again and again after a while
-local function step(dir)
-  nav.step(dir)
+local other                                                     -- B is held: on the map the D-pad does what it does not do by itself
+local function step(dir, maps)
+  nav.step(dir, maps)
   snap.moved()
 end
 local function cross(dir, speed, amount)                        -- the D-pad: steps between buttons; on the map the speed
   return function()
     if help:is_open() then help:close() return end
-    if cfg.get('steps') and nav.wants() then going = { dir = dir, at = now_ms[0] + 380 } step(dir) return end
+    if cfg.get('steps') and nav.wants() and not (other and game.running() and not game.window_open()) then going = { dir = dir, at = now_ms[0] + 380 } step(dir) return end
     if not game.running() then return end
+    if (cfg.get('map') == 'things') ~= (other == true) and not game.window_open() then going = { dir = dir, at = now_ms[0] + 380, maps = true } step(dir, true) return end
     if game.window_open() then tap(amount) elseif type(speed) == 'function' then speed() else tap(speed) end
   end
 end
@@ -88,7 +90,9 @@ local free                                                      -- since when th
 local by = {}                                                   -- mouse button -> how many pad buttons hold it
 local function down(button)
   local d = DOES[button]
+  nav.acted = now_ms[0]
   if button == 'ls' then free = now_ms[0] return end
+  if button == 'b' then other = true end
   if type(d) == 'function' then d() return end
   by[d] = (by[d] or 0) + 1
   hold(d)
@@ -96,6 +100,7 @@ end
 local function up(button)
   local d = DOES[button]
   if going and going.dir == button then going = nil end
+  if button == 'b' then other = nil end
   if button == 'ls' then
     if free and now_ms[0] - free < 350 and game.running() then tap 'home' end
     free = nil
@@ -168,7 +173,7 @@ end
 local function nothing()                                        -- the pad is gone, switched off, or another program is in front
   for button, on in pairs(was) do if on then was[button] = nil up(button) end end
   for name in pairs(held) do let(name) end
-  going, free = nil, nil
+  going, free, other = nil, nil, nil
 end
 
 local shown, clicking = mod.fs.exists('shown'), false
@@ -182,10 +187,10 @@ mod.on_frame(function()
   end
   local p = cfg.get('pad') and input.gamepad()
   if p and input.active() then read(p) elseif next(was) or next(held) and not next(pressed) then nothing() end
-  if going and now_ms[0] >= going.at then going.at = now_ms[0] + 110 if nav.wants() then step(going.dir) else going = nil end end
+  if going and now_ms[0] >= going.at then going.at = now_ms[0] + 110 if going.maps and not game.window_open() then step(going.dir, true) elseif nav.wants() then step(going.dir) else going = nil end end
   if on_deck or p then
     local click = input.down('mouse_left')                      -- a click of the right pad or R2 on a Deck comes as the mouse's
-    if click and not clicking then nav.clicked() end
+    if click and not clicking then nav.clicked() nav.acted = now_ms[0] end
     clicking = click
     nav.moved = false
     nav.tick()
