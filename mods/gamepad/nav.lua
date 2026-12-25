@@ -89,7 +89,7 @@ local function first(list)                                      -- reading order
   return best
 end
 
-local NOT = { house = true, person = true, wheel = true }
+local NOT = { house = true, person = true, wheel = true, west = true }
 local function things(maps)                                     -- what the steps go to; maps: with public buildings, his own, ships and towns
   local r = {}
   for _, t in ipairs(ui.targets(maps)) do if not NOT[t.kind] and not (t.kind == 'slider' and t.more.vertical) then r[#r + 1] = t end end      -- scroll bars: a step past the last row turns the wheel

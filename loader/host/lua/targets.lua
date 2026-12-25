@@ -87,6 +87,7 @@ local function collect(maps)
       else
         own_rows(i, b.v, b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0)
         local map = maps and map_of(b.v)
+        if map == 'town' and game.battle() then map = 'battle' end
         if map and places[map] then
           places[map](function(x, y, r, kind, name)
             if x >= b.x0 and x < b.x1 and y >= b.y0 and y < b.y1 and top_at(s, x, y) == i then
