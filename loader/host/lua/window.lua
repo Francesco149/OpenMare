@@ -1,5 +1,5 @@
 -- window.lua: mod.ui.window: from what a mod's function returns (texts, tables, buttons) to a list of texts and pictures at their places.  window.c is the window.
--- Runs once inside api.lua; returns make(m, function: is a game on the screen) -> window(definition).
+-- Runs once inside api.lua; returns make(m, function: is a game on the screen) -> window(definition), and targets().
 local host, mem, sym = ...
 local ffi = require('ffi')
 local win = host.window
@@ -421,9 +421,41 @@ function Window:close() if self:is_open() then win.close() end end
 function Window:toggle(tab) if self:is_open() then self:close() return false end return self:open(tab) end
 function Window:refresh() if self:is_open() then fresh(self) end end
 
+-- What can be clicked in it now, for the D-pad (host.window.class() is the address of its class; the buttons and the scroll bar are the game's own and children of the
+-- screen).  add(x0, y0, x1, y1[, kind]) on the screen; kind 'row', or 'wheel' for a cell that only takes the wheel: a click there does nothing.
+local function targets(view, x, y, w, h, add)
+  local self = current
+  if not self or not win.is_open() then return end
+  for _, e in ipairs(self.items or {}) do add(x + e[1], y + e[3], x + e[2], y + e[3] + LINE, e[4].click and 'row' or 'wheel') end
+  local a = self.area
+  if not a then return end
+  local t, n = a.t, #a.cols
+  for i, col in ipairs(t.columns) do                            -- headings: they sort, or do what the mod says
+    if a.cols[i].head == i and (col.click or col.sort ~= false and #a.rows > 0 and ((col.title or '') ~= '' or col.icon)) then
+      local last = i
+      while last < n and a.cols[last + 1].head == i do last = last + 1 end
+      add(x + a.cols[i][1] - 3, y + a.head, x + a.cols[last][2] + 3, y + min(a.head + LINE, a.y0 - 4))
+    end
+  end
+  for k = a.top + 1, min(#a.rows, a.top + a.places) do
+    local r, ry = a.rows[k], y + a.y0 + (k - a.top - 1) * ROW
+    local from, best, wide = a.x0, nil, 0                       -- a row's own place: the widest piece of it where no cell has something else to do
+    local function piece(to) if to - from > wide then best, wide = from, to - from end end
+    for i = 1, n do
+      local c = type(r[i]) == 'table' and r[i] or nil
+      if c and (c.click or c.wheel) then
+        add(x + a.cols[i][1] - 3, ry, x + a.cols[i][2] + 3, ry + LINE, (c.click or r.click) and 'row' or 'wheel')
+        piece(a.cols[i][1] - 6); from = a.cols[i][2] + 6
+      end
+    end
+    piece(a.x1)
+    if r.click and best then add(x + best, ry, x + best + wide, ry + LINE) end
+  end
+end
+
 return function(m, running)
   return function(def)
     if type(def) ~= 'table' or not (def.content or def.tabs) then error('mod.ui.window{ title =, content = function() .. end } or tabs = { { title =, content = }, .. }', 2) end
     return setmetatable({ m = m, running = running, def = def, title = def.title or '', tabs = def.tabs or { { title = '' } }, tab = 1, sort = {}, scroll = 0 }, Window)
   end
-end
+end, targets
