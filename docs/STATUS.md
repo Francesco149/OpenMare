@@ -24,8 +24,8 @@ of retail and the scenario ends like retail. Emulator: it matches retail's machi
 | passes in the emulator (lockstep) | 7209 | 2,229,640 | 99.1 % |
 | mismatches in the emulator | 8 | 15,554 | 0.7 % |
 | unsupported by the emulator | 5 | 3,625 | 0.2 % |
-| named in kb/ | 5870 | 2,034,617 | 90.4 % |
-| with a doc line | 5870 | 2,034,617 | 90.4 % |
+| named in kb/ | 5879 | 2,038,844 | 90.6 % |
+| with a doc line | 5879 | 2,038,844 | 90.6 % |
 | `this` typed | 1952 | 774,341 | 34.4 % |
 
 Coverage did not trap 849 of these functions (they are newer than its list): they count as not reached.

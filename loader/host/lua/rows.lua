@@ -14,7 +14,7 @@ return function(mem, sym, ffi)
   local function va(name) return assert(sym.va(name), name) end
   local SCREEN = 356                                            -- size of ui_screen_t: the fields of a screen's class begin there
   local LINE = 0x6dcdd0 + 0x30                                  -- height of a line of font 1, the rows of many lists
-  local WORLD, SCHED, SESSION, MENU, SHIPS = va('g_game_world'), va('g_sched'), va('g_session'), 0x6cbb94, va('g_ships')
+  local WORLD, SCHED, MENU, SHIPS = va('g_game_world'), va('g_sched'), 0x6cbb94, va('g_ships')
   local GOODS = va('g_ui_autotrade')
   local world, session = sym.ptr('g_game_world'), sym.ptr('g_session')
 
@@ -182,7 +182,7 @@ return function(mem, sym, ffi)
         local part = floor(wide / 4)
         if part > 0 then
           for k = 0, 4 do                                       -- five places, the first and the last half as wide
-            if k ~= cast(U8, a)[22397] then add(max(x0, x0 + k * part - floor(part / 2)), y0, min(x0 + wide, x0 + k * part + floor(part / 2)), y0 + high, 'dot') end
+            add(max(x0, x0 + k * part - floor(part / 2)), y0, min(x0 + wide, x0 + k * part + floor(part / 2)), y0 + high, 'dot')
           end
         end
       end

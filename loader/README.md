@@ -26,6 +26,7 @@ winmm.dll ── the game imports it, and Windows looks in the game's folder fir
  ├─ host/     the mods: Lua (LuaJIT without the JIT, with the FFI) and native DLLs, the `mod.*` API of the sibling loaders ([docs/mods.md](docs/mods.md)).  host.c start,
  │            frames, errors   lua/api.lua the `mod` table, mod.toml, order   hooks.c callsite.c   mem.c   sym.c names of kb/   fs.c   native.c   dev.c console
  │            window.c lua/window.lua  mod.ui.window: the game's parchment windows for mods
+ │            lua/rows.lua  what takes a click in the game's windows without being a button (../docs/findings/ui-rows.md; tests/targets.py draws it)
  ├─ ui/       pages of settings in the game's own options screen (button "Enhancements"), made of copies of its buttons and sliders; how to add one: ui/ui.h
  └─ ../mods/  what is built with it: each a folder with `mod.toml` and `init.lua`
 ```
