@@ -32,6 +32,7 @@ function game.sea_place(x, y)                                    -- the same for
   if x then return host.sea_place(x, y) end
   return host.sea_place()
 end
+game.places = assert(loadstring(host.places_lua, '=places'))(mem, sym, ffi, host)       -- town(add), sea(add), battle(add): places.lua
 local any_open = sym.call('ui_parchment_any_open', 'uint8_t __cdecl (void)')
 function game.window_open() return any_open() ~= 0 end        -- one of the parchment windows
 

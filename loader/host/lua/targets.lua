@@ -4,7 +4,8 @@
 local host, mem, sym, game = ...
 local ffi = require('ffi')
 local part = function(name) return assert(loadstring(host[name .. '_lua'], '=loader'))() end
-local rows, places = part('rows')(mem, sym, ffi), part('places')(mem, sym, ffi, host)
+local rows = part('rows')(mem, sym, ffi)
+local places = game.places
 
 ffi.cdef [[ typedef struct { uint8_t gap_0[0x360]; uint8_t on; uint8_t gap_361[3]; int32_t total, gap_368, pos, shown, step, gap_378[2]; int32_t area[4]; } om_scroll_bar; ]]
 assert(ffi.offsetof('om_scroll_bar', 'area') == 896 and ffi.offsetof('om_scroll_bar', 'shown') == 880)
