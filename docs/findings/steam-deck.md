@@ -99,18 +99,27 @@ Steam gives this game its layout "Keyboard (WASD) and Mouse", as every old game 
 | L2 | right button | right click | left trigger |
 | left stick | W A S D | moves the view (`mods/camera`) | left stick |
 | L1, R1 | wheel | zoom, lists | LB, RB |
-| press left stick | Shift | zoom 100 % | either stick |
+| press left stick | Shift | short: zoom 100 %; held: the pointer does not snap | left stick; right stick: zoom 100 % |
 | X | R | trade window (Space) | X |
 | Y | F | sea map (F8) and back to the town, for which the original has no key | Y |
-| B | E | closes a window, leaves a menu and the options; nothing in the open game, where Esc would open the options | B |
+| B | E | closes a window, leaves a menu and the options; from the panel back to the map. Never Esc in the open game: that would open the options. Held on the map: turns the D-pad's meaning round | B |
 | Menu | Esc | options, saving | Menu |
 | View | Tab | overview (O) | View |
-| D-pad | arrows | up: list of the buttons, down: pause, left and right: speed; in a window the amounts 1, 5, 50, all | D-pad |
+| D-pad, pointer on a map | arrows | up: list of the buttons, down: pause, left and right: speed; with B held (or by the setting) from building to building, from town to town | D-pad |
+| D-pad in windows, menus, panel; left stick in windows and menus | arrows, W A S D | from button to button (`mods/gamepad/nav.lua`) | the same |
+| left pad | 1 2 3 4 | the trade window's own keys for 1, 5, 50, all | LB, RB while trading; so do L1, R1 |
 
 - The list opens by itself in the first game with a pad, once. In a field for text all keys are letters again: Steam's keyboard (STEAM + X) reaches the fields, tried with letters that are buttons otherwise.
 - Films end with any button.
 - Tried: on the Deck with a virtual keyboard and mouse that send what Steam sends; the XInput way under wine with a virtual Xbox 360 pad. **Not tried: the real buttons, sticks and pads**, a pad on Windows, a pad with Steam's gamepad layout on the Deck.
 - Not reachable without a keyboard: second and further ships by Tab, ship groups (Ctrl + digit), chat.
+
+## Steps and snapping (gamepad 1.1, 2026-12-25)
+Both live on `mod.ui.targets` ([ui-targets.md](ui-targets.md), [ui-rows.md](ui-rows.md), [map-targets.md](map-targets.md)). Tried on the Deck with the virtual keyboard and mouse, and with a virtual Xbox pad under wine (`loader/tools/pad.py`).
+- A step **moves the pointer**; lighting up, tooltips and clicks are the game's own. Up and down: the next row of the same window, in it what is nearest to the column kept; to the sides what lies ahead; then other windows and the panel.
+- A window that the player opens is entered (0.12 s after it is there), at its first button; a building's at the first entry of its menu in the panel, because its window often has only the X. Closing leads back. A letter that comes by itself is not entered: the next A would close it unread.
+- Snapping acts on a pointer at rest (70 ms within 1.5 pixels), up to 12 pixels of the game beside a button or 14 beside a thing of the map (strongly: 26, 30), glides 90 ms, gives way to any movement of the hand, and leaves a thing alone until the pointer has been 40 pixels away. Inside a thing it does nothing.
+- `SetCursorPos` works inside gamescope; Steam's virtual mouse goes on from there.
 
 ## Traps for the next one
 - After some minutes without input Steam shows a screensaver of screenshots of other games: a `shot` then shows a game that does not run. Any key ends it.
