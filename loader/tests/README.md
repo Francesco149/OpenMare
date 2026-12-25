@@ -27,3 +27,5 @@ the options in between and the mouse at the edge (`zoom_windows.lua`), with ever
 
 **For hours**: `soak.py --hours 1 [--edition steam]` under wine, `soak.py --card ..` on the Windows machine with its graphics card, never shown: there the game plays itself (`soak_card.lua`) at one second a day, zooms, scrolls, opens windows, goes to
 the sea map and through the options (another size of the screen each time). A line a minute in `$OM_LOADER_WORK/soak-card-EDITION.tsv`; exit 1 if it is gone, stands still or releases a text twice.
+
+**The pad**: `monkey.py --minutes 15` presses the Deck's buttons at random in a running game and watches the log; by hand, `loader/tools/pad.py` makes a virtual Xbox pad.
