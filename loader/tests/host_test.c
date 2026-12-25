@@ -6,6 +6,8 @@
 #include <process.h>
 int om_town_place(int *x, int *y, int set) { (void)x; (void)y; (void)set; return 0; }     /* display/scroll.c: there is no town here */
 int om_sea_place(int *x, int *y, int set) { (void)x; (void)y; (void)set; return 0; }
+int om_pointer(double *x, double *y) { *x = 100.5; *y = 50.5; return 1; }
+int om_point(double x, double y) { return x >= 0 && y >= 0; }
 
 const char *om_edition_name = "GOG";
 unsigned om_frame; DWORD om_thread;
