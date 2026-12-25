@@ -13,8 +13,9 @@ float4 ps(float4 p : SV_Position) : SV_Target
     float2 scale = (c.zw - c.xy) / d, x = (p.xy - c.xy) / scale;
     if (area > 0 && any(scale < 0.999)) {         // each pixel of the picture counts with the area it has in this one of the screen: where all N x N are alike, that is what `sharp` shows at scale 1
         float2 lo = max(x - 0.5 / scale, 0), hi = min(x + 0.5 / scale, d); float4 sum = 0;
-        for (int j = 0; j < 6; j++) for (int i = 0; i < 6; i++) {
-            float2 a = floor(lo) + float2(i, j), w = saturate(min(hi, a + 1) - max(lo, a));
+        const float2 from = floor(lo), n = min(ceil(hi) - from, 6);      // 3 x 3 at two thirds of the size
+        for (float j = 0; j < n.y; j++) for (float i = 0; i < n.x; i++) {
+            float2 a = from + float2(i, j), w = saturate(min(hi, a + 1) - max(lo, a));
             if (w.x > 0 && w.y > 0) sum += float4(t.Load(int3(a, 0)).rgb, 1) * w.x * w.y;
         }
         return float4(sum.rgb / max(sum.a, 1e-6), 1);
