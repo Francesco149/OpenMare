@@ -308,6 +308,14 @@ void show(uint3 p : SV_DispatchThreadID)          // the finished screen as a te
     picture[p.xy] = float4(split(targets[screen * from * from + q.y * size.x * from + q.x]).zyx / 255.0, 1);
 }
 [numthreads(16, 16, 1)]
+void show_tiles(uint3 group : SV_GroupID, uint3 l : SV_GroupThreadID)       // .. only the tiles that have been drawn into since the last one: `lists` has their places, x | y << 16
+{
+    const uint t = lists[group.x];
+    const uint2 p = uint2(t & 0xffff, t >> 16) * 16 * scale + uint2(group.y % scale, group.y / scale) * 16 + l.xy;
+    if (any(p >= size * scale)) return;
+    picture[p] = float4(split(targets[screen * scale * scale + p.y * size.x * scale + p.x]).zyx / 255.0, 1);
+}
+[numthreads(16, 16, 1)]
 void enlarge(uint3 l : SV_DispatchThreadID)       // size: of rows that the CPU has sent, `at`: where they are in the targets of scale 1
 {
     if (any(l.xy >= size * scale)) return;

@@ -20,18 +20,20 @@ enum { PIXELS, INDEXED, MASKED, TARGET, SMOOTH, SMOOTH_TARGET, SWAPPED, WORLD, R
 enum { LINE = 1, STEEP = 2, UP = 4, DIAGONAL = 8 };
 
 enum { MAX_OPS = 8192, MAX_TILES = 65536, MAX_LINKS = 1 << 18, MAX_AREAS = 32 };       /* MAX_TILES: also what one dispatch can have (65,535) and two of the largest screens */
-struct slot { uint32_t head, tail, count; };
+struct slot { uint32_t head, tail; uint16_t count, needs; };        /* needs: NEEDS_ of its calls */
 struct link { uint32_t op, next; };
+enum { NEEDS_LARGE = 1, NEEDS_BOTH = 2 };                /* the shader for enlarged pictures: in the larger targets only, or at scale 1 too */
 struct area { uint32_t at, w, h, first; int written, read; };                            /* a target since the last dispatch; its tiles begin at g.slot[first] */
 struct work { Op op[MAX_OPS]; slot tile_slot[MAX_TILES]; link node[MAX_LINKS + 1]; Tile tile[MAX_TILES]; uint32_t list[MAX_LINKS]; };
 static work *g; static uint32_t g_ops, g_links, g_slots; static area g_area[MAX_AREAS]; static int g_areas; static uint32_t g_flushes;
 static m_begin g_begin;
+static uint8_t *g_fresh; static uint32_t g_fresh_n; static int g_fresh_all;         /* the tiles of the screen that have been drawn into since the last picture: only they go into the texture for present.hlsl */
 card_state card;
 
 static ID3D11Device *dev; static ID3D11DeviceContext *ctx;
 static ID3D11Buffer *b_ops, *b_tiles, *b_lists, *b_store, *b_letters, *b_targets, *b_large, *b_result, *b_back, *b_const, *b_view;
 static ID3D11ShaderResourceView *v_in[5], *v_picture, *v_view; static ID3D11UnorderedAccessView *u_targets, *u_large, *u_view, *u_result, *u_picture;      /* large: the targets of scale N */
-static ID3D11SamplerState *s_between; static ID3D11ComputeShader *cs_draw, *cs_draw_fine, *cs_show, *cs_check, *cs_enlarge; static ID3D11Texture2D *t_picture; static ID3D11Query *q_ready;
+static ID3D11SamplerState *s_between; static ID3D11ComputeShader *cs_draw, *cs_draw_fine, *cs_show, *cs_show_tiles, *cs_check, *cs_enlarge; static ID3D11Texture2D *t_picture; static ID3D11Query *q_ready;
 static uint32_t g_room, g_room_large, g_room_scale, g_room_view;      /* what b_targets, b_large and b_view have */
 static m_view g_view; static m_ground g_ground;         /* scale 1 = the zoomed view is drawn as everything else; w 0 = nothing is known of the ground */
 enum : uint32_t { NOWHERE = ~0u, VIEW_SCRATCH = 0xfffffff0u };
@@ -85,7 +87,7 @@ static void run(ID3D11ComputeShader *cs, const numbers &n, ID3D11UnorderedAccess
     ctx->CSSetUnorderedAccessViews(0, 4, none, NULL);
 }
 /* [display] stats = on: how long the card needs for what, every 10 s in the log */
-enum { T_SMALL, T_LARGE, T_VIEW, T_KINDS };
+enum { T_SMALL, T_LARGE, T_VIEW, T_SHOW, T_KINDS };
 static struct { ID3D11Query *whole, *q[T_KINDS + 1]; int used, busy; } g_time[32]; static int g_time_n = -1, g_timing; static double g_took[T_KINDS], g_card_ms; static int g_took_n;      /* g_card_ms: since the last picture; fine.cpp gives the rest of the time to its network */
 static void time_begin(void)
 {
@@ -96,7 +98,7 @@ static void time_begin(void)
     if (!stats) g_took_n = 0;
     else if (GetTickCount() - said >= 10000) {
         said = GetTickCount();
-        if (g_took_n) om_log("mirror: the card needs for a picture: %.2f ms at scale 1, %.2f at the screen's, %.2f for the zoomed view", g_took[0] / g_took_n, g_took[1] / g_took_n, g_took[2] / g_took_n);
+        if (g_took_n) om_log("mirror: the card needs for a picture: %.2f ms at scale 1, %.2f at the screen's, %.2f for the zoomed view, %.2f to show it", g_took[0] / g_took_n, g_took[1] / g_took_n, g_took[2] / g_took_n, g_took[3] / g_took_n);
         g_took_n = 0; memset(g_took, 0, sizeof g_took);
     }
     g_time_n = (g_time_n + 1) % 32; auto &t = g_time[g_time_n];
@@ -143,7 +145,7 @@ void card_close(void)
     for (auto &t : g_time) { drop(t.whole); for (auto &q : t.q) drop(q); t.busy = 0; }
     drop(u_picture); drop(v_picture); drop(t_picture); drop(u_targets); drop(u_large); drop(u_result);
     for (auto &v : v_in) drop(v);
-    drop(cs_draw); drop(cs_show); drop(cs_check); drop(cs_enlarge); drop(q_ready); for (auto &q : q_done) drop(q);
+    drop(cs_draw); drop(cs_show); drop(cs_show_tiles); drop(cs_check); drop(cs_enlarge); drop(q_ready); for (auto &q : q_done) drop(q);
     drop(b_ops); drop(b_tiles); drop(b_lists); drop(b_store); drop(b_letters); drop(b_targets); drop(b_large); drop(b_result); drop(b_back); drop(b_const);
     if (g) VirtualFree(g, 0, MEM_RELEASE);
     g = NULL; dev = NULL; ctx = NULL; g_begin = {}; card.serial = 0; card.w = card.h = card.scale = 0; g_room = 0;
@@ -156,7 +158,7 @@ const char *card_open(ID3D11Device *d, ID3D11DeviceContext *c)
     dev = d; ctx = c; g_hr = S_OK;
     g = (work *)VirtualAlloc(NULL, sizeof *g, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
     if (!g) return "no memory";
-    if (FAILED(d->CreateComputeShader(draw_code, sizeof draw_code, NULL, &cs_draw)) || FAILED(d->CreateComputeShader(show_code, sizeof show_code, NULL, &cs_show)) ||
+    if (FAILED(d->CreateComputeShader(draw_code, sizeof draw_code, NULL, &cs_draw)) || FAILED(d->CreateComputeShader(show_code, sizeof show_code, NULL, &cs_show)) || FAILED(d->CreateComputeShader(show_tiles_code, sizeof show_tiles_code, NULL, &cs_show_tiles)) ||
         FAILED(d->CreateComputeShader(check_code, sizeof check_code, NULL, &cs_check)) || FAILED(d->CreateComputeShader(enlarge_code, sizeof enlarge_code, NULL, &cs_enlarge))) return "the shaders are not taken";
     const UINT in = D3D11_BIND_SHADER_RESOURCE, rows = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
     b_ops = buffer(sizeof g->op, in, rows, sizeof(Op)); b_tiles = buffer(sizeof g->tile, in, rows, sizeof(Tile)); b_lists = buffer(sizeof g->list, in, rows, 4);
@@ -164,8 +166,12 @@ const char *card_open(ID3D11Device *d, ID3D11DeviceContext *c)
     if (FAILED(g_hr)) return "no room for the buffers";
     if (FAILED(d->CreateShaderResourceView(b_ops, NULL, &v_in[0])) || FAILED(d->CreateShaderResourceView(b_tiles, NULL, &v_in[1])) || FAILED(d->CreateShaderResourceView(b_lists, NULL, &v_in[2])) ||
         FAILED(d->CreateUnorderedAccessView(b_result, NULL, &u_result))) return "no views of the buffers";
+    D3D11_FEATURE_DATA_D3D11_OPTIONS2 o = {}; const int want = om_get_int("dev", "frugal", -1);
+    char deck[4]; const int on_deck = GetEnvironmentVariableA("SteamDeck", deck, sizeof deck) == 1 && *deck == '1';         /* there DXVK says no to the question below: a part of the memory is set aside for the chip */
+    card.frugal = want >= 0 ? want : on_deck || (SUCCEEDED(d->CheckFeatureSupport(D3D11_FEATURE_D3D11_OPTIONS2, &o, sizeof o)) && o.UnifiedMemoryArchitecture);
+    if (card.frugal) om_log("mirror: a chip that shares its memory with the processor: it draws no more than the screen can show");
     /* The driver makes its own program of a shader when it is used for the first time (40 ms on a fast machine, seconds are possible): a dispatch of each with nothing bound, which draws nothing */
-    for (auto s : { cs_draw, cs_show, cs_check, cs_enlarge }) ctx->CSSetShader(s, NULL, 0), ctx->Dispatch(1, 1, 1);
+    for (auto s : { cs_draw, cs_show, cs_show_tiles, cs_check, cs_enlarge }) ctx->CSSetShader(s, NULL, 0), ctx->Dispatch(1, 1, 1);
     ask();
     return NULL;
 }
@@ -237,47 +243,53 @@ void card_after(void)
 
 /* ---- the lists ---- */
 static uint32_t g_mark;                                 /* not 0: what is drawn goes into the bare ground, this into its highest byte */
-static int g_marked;                                    /* .. and the lists have such a thing */
 static void flush(void)
 {
-    uint32_t tiles = 0, lists = 0, large = 0, small = 0;         /* large: tiles that exist at scale N too; they come first.  small: those and what exists at scale 1 only; behind it the zoomed view at its own scale */
-    if (g_ops) for (int j = 0; j < 3 * g_areas; j++) {
-        const area &a = g_area[j % g_areas]; const int view = in_view(a.at);
-        if ((view ? 2 : a.at >= g_begin.large) != j / g_areas) continue;
-        const uint32_t across = (a.w + 15) / 16, n = across * ((a.h + 15) / 16);
-        for (uint32_t i = 0; i < n; i++) {
-            const slot &s = g->tile_slot[a.first + i];
-            if (!s.count) continue;
-            g->tile[tiles++] = { view ? view_place(a.at) : a.at, a.w, int(i % across * 16), int(i / across * 16), int(a.w), int(a.h), lists, s.count };
-            for (uint32_t j = s.head; j; j = g->node[j].next) g->list[lists++] = g->node[j].op;
+    /* The tiles in this order: of the targets that exist at scale N too, of those at scale 1 only, of the zoomed view at its own scale; in each of the three first those that the plain shader
+     * can draw at any scale, then at scale 1 only, then not at all.  It gives the same in two thirds of the time */
+    uint32_t tiles = 0, lists = 0, end[3][3] = {};
+    const int fine = g_begin.fine && g_fine > 0;
+    if (g_ops) for (int k = 0; k < 9; k++) {
+        const int where = k / 3, class_ = k % 3;
+        for (int j = 0; j < g_areas; j++) {
+            const area &a = g_area[j]; const int view = in_view(a.at);
+            if (!a.written || (view ? 2 : a.at >= g_begin.large) != where) continue;
+            const uint32_t across = (a.w + 15) / 16, n = across * ((a.h + 15) / 16);
+            for (uint32_t i = 0; i < n; i++) {
+                const slot &s = g->tile_slot[a.first + i];
+                if (!s.count || (s.needs & NEEDS_BOTH ? 2 : s.needs) != class_) continue;
+                g->tile[tiles++] = { view ? view_place(a.at) : a.at, a.w, int(i % across * 16), int(i / across * 16), int(a.w), int(a.h), lists, s.count };
+                for (uint32_t j = s.head; j; j = g->node[j].next) g->list[lists++] = g->node[j].op;
+                if (a.at == g_begin.screen && i < g_fresh_n) g_fresh[i] = 1;
+            }
         }
-        if (a.at < g_begin.large) large = tiles;
-        if (!view) small = tiles;
+        end[where][class_] = tiles;
     }
     if (tiles) {
         put(b_ops, 0, g->op, g_ops * sizeof(Op)); put(b_tiles, 0, g->tile, tiles * sizeof(Tile)); put(b_lists, 0, g->list, lists * 4);
         ctx->CSSetShaderResources(0, 5, v_in);
-        const int fine = g_begin.fine && g_fine > 0; ID3D11ComputeShader *cs = fine ? cs_draw_fine : cs_draw;
         ID3D11ShaderResourceView *more[2] = { v_view, fine ? fine_pages() : NULL }, *none[2] = {};
         if (fine) ctx->CSSetShaderResources(5, 2, more), ctx->CSSetSamplers(0, 1, &s_between);
+        auto part = [&](numbers n, uint32_t from, uint32_t to, int plain, ID3D11UnorderedAccessView *u, ID3D11UnorderedAccessView *small) {
+            if (to > from) n.first = from, run(plain || !fine ? cs_draw : cs_draw_fine, n, u, NULL, NULL, small, to - from, n.scale * n.scale);
+        };
         time_begin();
         numbers one = all(1);
         if (fine && g_begin.scale > 1) one.from = 0;                       /* the zoomed view is not drawn at scale 1 then: nothing is compared while it is on, and after it everything is drawn anew */
-        const int plain = fine && !g_marked && g_begin.scale == 1 && g_view.scale <= 1;      /* nothing enlarged is drawn or read: the other shader gives the same in two thirds of the time */
-        if (small) run(plain ? cs_draw : cs, one, u_targets, NULL, NULL, NULL, small, 1);
+        part(one, 0, end[0][1], 1, u_targets, NULL); part(one, end[0][1], end[0][2], 0, u_targets, NULL);
+        part(one, end[0][2], end[1][1], 1, u_targets, NULL); part(one, end[1][1], end[1][2], 0, u_targets, NULL);
         time_mark(T_SMALL);
-        if (g_begin.scale > 1 && large) run(cs, all(g_begin.scale), u_large, NULL, NULL, u_targets, large, g_begin.scale * g_begin.scale);
+        if (g_begin.scale > 1) part(all(g_begin.scale), 0, end[0][0], 1, u_large, u_targets), part(all(g_begin.scale), end[0][0], end[0][2], 0, u_large, u_targets);
         time_mark(T_LARGE);
-        if (tiles > small) {
-            numbers n = all(g_view.scale); n.first = small;
+        if (end[2][2] > end[1][2]) {
             ctx->CSSetShaderResources(5, 1, none);
-            run(cs, n, u_view, NULL, NULL, u_targets, tiles - small, g_view.scale * g_view.scale);
+            part(all(g_view.scale), end[1][2], end[2][0], 1, u_view, u_targets); part(all(g_view.scale), end[2][0], end[2][2], 0, u_view, u_targets);
         }
-        time_mark(T_VIEW); time_end();
+        time_mark(T_VIEW); time_mark(T_SHOW); time_end();
         if (fine) ctx->CSSetShaderResources(5, 2, none);
         card.dispatches++;
     }
-    g_ops = g_links = g_slots = 0; g_areas = 0; g_marked = 0; g_flushes++;
+    g_ops = g_links = g_slots = 0; g_areas = 0; g_flushes++;
 }
 static area *open_area(uint32_t at, uint32_t w, uint32_t h)     /* h = 0: only to be read.  NULL = no room: flush, and ask again */
 {
@@ -294,13 +306,13 @@ static area *open_area(uint32_t at, uint32_t w, uint32_t h)     /* h = 0: only t
     return a;
 }
 static area *open_or_flush(uint32_t at, uint32_t w, uint32_t h) { area *a = open_area(at, w, h); if (!a) { flush(); a = open_area(at, w, h); } return a; }
-static void enter(const area *a, int x, int y, int covers)
+static void enter(const area *a, int x, int y, int covers, int needs)
 {
     slot *s = &g->tile_slot[a->first + y * ((a->w + 15) / 16) + x];
     const uint32_t n = ++g_links;
     g->node[n] = { g_ops, 0 };
-    if (covers || !s->count) *s = { n, n, 1 };           /* nothing below it can be seen */
-    else g->node[s->tail].next = n, s->tail = n, s->count++;
+    if (covers || !s->count) *s = { n, n, 1, uint16_t(needs) };           /* nothing below it can be seen */
+    else g->node[s->tail].next = n, s->tail = n, s->count++, s->needs |= needs;
 }
 static int cut(Op *o, const m_call &c)                  /* to the target; 0 = nothing left */
 {
@@ -327,9 +339,10 @@ static void draw(const m_call &c, Op &o, const m_call *source)
     if (from) from->read = 1;
     to->written = 1;
     const int whole = (o.kind == COPY && o.fetch != SMOOTH && o.fetch != SMOOTH_TARGET && o.fetch != LAYER) || (o.kind == FILL && !(o.fetch & LINE) && o.colour >> 24 == 255);
+    if (g_mark) o.fine[3] = g_mark;
+    const int zoomed = (o.fetch == WORLD || o.fetch == LAYER || o.fetch == RIPPLE) && (g_begin.scale > 1 || g_view.scale > 1), needs = o.fine[3] || o.fetch == GROUND || zoomed ? NEEDS_BOTH : o.fine[0] ? NEEDS_LARGE : 0;
     for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++)
-        enter(to, x, y, whole && x * 16 >= o.rect[0] && y * 16 >= o.rect[1] && x * 16 + 16 <= o.rect[2] && y * 16 + 16 <= o.rect[3]);
-    if (g_mark) o.fine[3] = g_mark, g_marked = 1;
+        enter(to, x, y, whole && x * 16 >= o.rect[0] && y * 16 >= o.rect[1] && x * 16 + 16 <= o.rect[2] && y * 16 + 16 <= o.rect[3], needs);
     g->op[g_ops++] = o;
 }
 
@@ -550,14 +563,23 @@ static void show(int plain = 0)                        /* plain: that of scale 1
         if (SUCCEEDED(hr)) hr = dev->CreateShaderResourceView(t_picture, NULL, &v_picture);
         if (SUCCEEDED(hr)) hr = dev->CreateUnorderedAccessView(t_picture, NULL, &u_picture);
         if (FAILED(hr)) { g_hr = hr; return; }
-        card.w = g_begin.w; card.h = g_begin.h; card.scale = scale;
+        card.w = g_begin.w; card.h = g_begin.h; card.scale = scale; g_fresh_all = 1;
     }
     ID3D11ShaderResourceView *no = NULL;
     ctx->PSSetShaderResources(0, 1, &no);
     numbers n = all(scale);
     if (card.different) n.screen = n.reference;         /* the CPU's picture */
     if (card.different || plain) n.from = 1;
-    run(cs_show, n, n.from == 1 ? u_targets : u_large, u_picture, NULL, NULL, groups(g_begin.w * scale), groups(g_begin.h * scale));
+    const uint32_t across = (g_begin.w + 15) / 16; uint32_t count = 0;
+    if (card.different || plain) g_fresh_all = 2;       /* this one, and the next, which takes all of it back */
+    for (uint32_t i = 0; i < g_fresh_n; i++) if (g_fresh[i]) g->list[count++] = i % across | i / across << 16;
+    ID3D11UnorderedAccessView *u = n.from == 1 ? u_targets : u_large;
+    time_begin(); time_mark(T_SMALL); time_mark(T_LARGE); time_mark(T_VIEW);
+    if (g_fresh_all) run(cs_show, n, u, u_picture, NULL, NULL, groups(g_begin.w * scale), groups(g_begin.h * scale));
+    else if (count) put(b_lists, 0, g->list, count * 4), ctx->CSSetShaderResources(0, 5, v_in), run(cs_show_tiles, n, u, u_picture, NULL, NULL, count, scale * scale);
+    time_mark(T_SHOW); time_end();
+    if (g_fresh_all) g_fresh_all--;
+    memset(g_fresh, 0, g_fresh_n);
 }
 void card_plain(int on) { if (g_begin.targets && t_picture) show(on); }
 static void check(uint32_t scale)                               /* waits for the card: a millisecond or two of the thread that shows pictures */
@@ -589,6 +611,8 @@ long card_draw(const uint8_t *p, uint32_t bytes)
             if (!make_room(b.targets, b.large, b.scale, b.view)) return S_OK;                             /* the rest of the packet is for nobody */
             memset(g_letters, 0, sizeof g_letters); g_letters_end = 0; card.fonts = b.epoch << 8;
             g_begin = b; card.different = 0; card.serial = 0; g_view = {}; g_ground = {}; fine_begin();
+            g_fresh_n = ((b.w + 15) / 16) * ((b.h + 15) / 16); g_fresh = (uint8_t *)realloc(g_fresh, g_fresh_n); g_fresh_all = 1;
+            if (!g_fresh) return E_OUTOFMEMORY;
             p += sizeof b;
         } else if (!g_begin.targets) return E_UNEXPECTED;
         else if (*p == M_STORE) {
@@ -601,6 +625,7 @@ long card_draw(const uint8_t *p, uint32_t bytes)
             const m_store *s = (const m_store *)p;
             flush();
             put(b_targets, s->at * 4, s + 1, s->bytes);
+            if (s->at < g_begin.screen + g_begin.w * g_begin.h) g_fresh_all |= 1;
             if (g_begin.scale > 1 && s->w && s->at < g_begin.large && (s->at < g_begin.reference || s->at >= g_begin.reference + g_begin.w * g_begin.h)) {
                 const uint32_t rows = s->bytes / 4 / s->w;
                 run(cs_enlarge, { 0, 0, s->w, rows, g_begin.scale, 1, s->at, 0 }, u_large, NULL, NULL, u_targets, groups(s->w * g_begin.scale), groups(rows * g_begin.scale));

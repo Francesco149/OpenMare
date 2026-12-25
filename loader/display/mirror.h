@@ -20,7 +20,7 @@ enum {
  * bytes) and the targets (surfaces that are drawn into, 32 bits, no gaps between the rows; places in pixels).  mirror.c hands out the places in both. */
 enum { M_BEGIN = 1, M_STORE, M_TARGET, M_CALL, M_CHECK, M_FRAME, M_FONT, M_WORLD, M_RIPPLES, M_PICTURE, M_VIEW, M_GROUND };
 enum { FROM_STORE, FROM_TARGET };
-enum { ODD_START = 1, ODD_PITCH = 2 };                  /* the target's first pixel is not at an address divisible by 8; nor is the way to the next row */
+enum { ODD_START = 1, ODD_PITCH = 2, NEAR_ONE = 4 };    /* NEAR_ONE: of the town, a pixel of which gets less than 1.5 of the screen's, on a chip that has to save.  The others: the target's first pixel is not at an address divisible by 8; nor is the way to the next row */
 typedef struct { uint8_t tag, scale, fine, unused; uint32_t w, h, targets, large, screen, scratch, reference, epoch, view; } m_begin;     /* everything anew; `targets`: pixels of room, of which those below `large` exist at scale N too.  The three places are of w x h.  All numbers in all records are those of scale 1, but `view`: pixels of room for the zoomed views at a scale of their own.  fine: pictures may be enlarged */
 typedef struct { uint8_t tag, flush; uint16_t w; uint32_t at, bytes; } m_store;         /* M_STORE, M_TARGET (at: pixels; w: of a row): the bytes follow.  flush: calls before this one still read what was there */
 typedef struct { uint8_t tag, font, cell_w, cell_h; uint16_t w, h; uint32_t bytes; } m_font;    /* the picture with the letters of a font, 8 bits of coverage a pixel: follows */
@@ -59,6 +59,7 @@ typedef struct {                                        /* the town's ground: it
 /* ---- mirror_card.cpp: needs a device of level 11.0, else nothing of the loader but om_log ---- */
 typedef struct {
     int w, h, scale; uint32_t serial;                   /* the newest finished picture, of w * scale x h * scale; serial 0 = none */
+    volatile int frugal;                                /* a chip that shares memory and power with the processor: a laptop's, a handheld's.  Nothing is drawn there that the screen cannot show */
     volatile int no_world;                              /* .. nor for the zoomed town */
     volatile int view_limit;                            /* the zoomed view at no larger a scale than this for now: the card is weak, or busy with something else.  0 = no limit */
     volatile int no_view;                               /* .. nor for that at a larger scale */
