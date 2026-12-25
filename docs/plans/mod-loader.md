@@ -71,6 +71,8 @@ Then:
 3. The GPU renderer in the order of `plans/gpu-renderer.md`: mirror, sharp text, zoom, larger pictures.
 4. **0.1.0 is released** (2026-12-25, tag `loader-v0.1.0`; the owner had played it on Windows and on the Deck). Before it: an hour in both editions on the card (144 pictures a second, 1,135 and 1,142 comparisons, none different), `off.py` case a.
    The next one, 0.2.0 (gamepad: steps from button to button, a pointer that snaps; a larger interface on the Deck): branch `deck-ui` until the owner has tried it, so that master stays what can be downloaded.
+   State of 0.2.0 (2026-12-25, night): done and installed on the owner's Deck; how snapping and steps **feel** is his to judge (reach and rest are the constants at the top of `mods/gamepad/snap.lua`). Checked: shaders on the RTX 0 wrong of 3.4 billion, `zoom.py --card` 9,616 pictures
+   without a complaint, `monkey.py`. Before the release: an hour in both editions on the card and `off.py --cases a` with this branch; the pictures for the web page are in `/mnt/ephemeral/openmare/site-media-0.2` (from the real Deck); then merge `deck-ui` into master.
    How to release: `loader/CHANGELOG.md` gets the date, `OM_VERSION`; hours of play (`loader/tests/soak.py --card`, both editions), `loader/tests/off.py`; push the tag `loader-vX.Y.Z` alone; the workflow builds and makes a **draft** with these notes; publish it on GitHub,
    then the pictures (`tools/site/build.py --publish-media`), then push master: the web page reads version, settings and news from the newest tag and links to the latest release.
 Document on the way: names and records in `kb/`, findings in `docs/findings/`, one page per loader part in `loader/docs/`.
