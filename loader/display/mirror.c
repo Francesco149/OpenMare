@@ -217,7 +217,7 @@ enum { WORLD = 16, WHITE = 24, BARE = 32, LIGHT = 40 };  /* the "objects" that a
 static const dp_zoom_state *zoomed(void) { return dp_sea.on ? &dp_sea : &dp_zoom; }
 
 /* How many times as large the card draws.  auto: the smallest whole number at which the monitor gets no fewer pixels than it has; 1 = the picture is not enlarged, nobody listens */
-static int g_wish, g_forced;
+static int g_wish, g_forced; static double g_ratio = 1;       /* .. of the monitor for one of the game's, not rounded */
 static int scale_for(int w, int h)
 {
     static int seen, gw, gh; static DWORD since;
@@ -229,7 +229,7 @@ static int scale_for(int w, int h)
         if (dp.filter == SMOOTH) n = 1;                 /* the player wants a soft picture */
         else if (dp.hwnd && !IsIconic(dp.hwnd) && GetClientRect(dp.hwnd, &c) && c.right > 0) {
             const RECT v = dp_view(c.right, c.bottom, w, h);
-            n = 1;
+            n = 1; g_ratio = (double)(v.right - v.left) / w;
             while (n < SCALES && (v.right - v.left) * 50 > w * n * 51) n++;      /* 2 % too few cannot be seen */
         }
     }
@@ -506,7 +506,8 @@ static int view_scale(void)                             /* so many pixels of the
 {
     const dp_zoom_state *q = zoomed(); const uint32_t n = (uint32_t)g_town_w * g_town_h * (dp_sea.on ? 2 : 1) + (dp_sea.on ? 0 : 4064 * 64 + 8 * g_target[0].w * 2);        /* the sea map: over black and over white; the town: a place for the ripples */
     if (!g_fine || q->test) return 1;
-    int s = max(1, min((int)ceil(q->z * g_scale - 0.01), card.view_limit ? card.view_limit : SCALES));
+    /* .. on a chip that has to save, as the monitor shows, not as the picture N times the game's: at 65 % on the Steam Deck that is 1 and not 2, 5 W and not 11 */
+    int s = max(1, min((int)ceil(card.frugal ? q->z * g_ratio - 0.1 : q->z * g_scale - 0.01), card.view_limit ? card.view_limit : SCALES));
     while (s > 1 && (uint64_t)n * s * s > g_view) s--;
     return s;
 }
@@ -536,7 +537,7 @@ static int show_world(target *to)                       /* into its place on the
     if (!w) return 0;
     static int filter = -1;
     if (filter < 0) filter = om_get_int("dev", "zoom-filter", 0);
-    *w = (m_world){ .tag = M_WORLD, .filter = filter, .dst = to->at, .dst_w = to->w, .dst_h = to->h, .src = from->at, .src_w = from->w, .src_h = from->h, .x = q->x, .y = q->y, .w = q->w, .h = q->h,
+    *w = (m_world){ .tag = M_WORLD, .filter = card.frugal && g_view_scale >= q->z * g_ratio - 0.1 ? 1 : filter, .dst = to->at, .dst_w = to->w, .dst_h = to->h, .src = from->at, .src_w = from->w, .src_h = from->h, .x = q->x, .y = q->y, .w = q->w, .h = q->h,
                     .x0 = v[5], .y0 = v[6], .x1 = from->w, .y1 = from->h, .cx = v[5] + q->cx, .cy = v[6] + q->cy, .step = q->test ? 1 : 1 / q->z };
     return 1;
 }
@@ -730,6 +731,7 @@ static int entry(int e, const uint32_t *sp)
     t = town ? world() : aim(dst, &d);
     if (!t || (from && from != t->object && find(from, look(from).pixels) < 0)) { broken("a surface without a place"); return 0; }
     c.dst = t->at, c.dst_w = t->w, c.dst_h = t->h;
+    if (card.frugal && (dp_zoom.drawing || dp_zoom.world) && dp_zoom.z * g_ratio < 1.5) c.odd |= NEAR_ONE;
     m_call *o = room(sizeof *o);
     if (o) *o = c;
     S.calls++; g_frame_ticks += ticks() - t0;

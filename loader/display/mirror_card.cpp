@@ -166,6 +166,10 @@ const char *card_open(ID3D11Device *d, ID3D11DeviceContext *c)
     if (FAILED(g_hr)) return "no room for the buffers";
     if (FAILED(d->CreateShaderResourceView(b_ops, NULL, &v_in[0])) || FAILED(d->CreateShaderResourceView(b_tiles, NULL, &v_in[1])) || FAILED(d->CreateShaderResourceView(b_lists, NULL, &v_in[2])) ||
         FAILED(d->CreateUnorderedAccessView(b_result, NULL, &u_result))) return "no views of the buffers";
+    D3D11_FEATURE_DATA_D3D11_OPTIONS2 o = {}; const int want = om_get_int("dev", "frugal", -1);
+    char deck[4]; const int on_deck = GetEnvironmentVariableA("SteamDeck", deck, sizeof deck) == 1 && *deck == '1';         /* there DXVK says no to the question below: a part of the memory is set aside for the chip */
+    card.frugal = want >= 0 ? want : on_deck || (SUCCEEDED(d->CheckFeatureSupport(D3D11_FEATURE_D3D11_OPTIONS2, &o, sizeof o)) && o.UnifiedMemoryArchitecture);
+    if (card.frugal) om_log("mirror: a chip that shares its memory with the processor: it draws no more than the screen can show");
     /* The driver makes its own program of a shader when it is used for the first time (40 ms on a fast machine, seconds are possible): a dispatch of each with nothing bound, which draws nothing */
     for (auto s : { cs_draw, cs_show, cs_show_tiles, cs_check, cs_enlarge }) ctx->CSSetShader(s, NULL, 0), ctx->Dispatch(1, 1, 1);
     ask();

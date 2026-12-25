@@ -20,6 +20,7 @@ extern "C" { volatile long fine_cells[CELLS_DOWN][CELLS_ACROSS]; volatile int fi
 
 enum { SHEET = 352, PAD = 12, PAD_SMALL = 8, SEES = 34, JOB = 260, MOST = 512, GRID = 256, BLOCK = 128, PAGE = 2048, CELL = 32, ACROSS = PAGE / CELL };
 enum { KEY, BLEND, COPY, OTHER };                       /* as in mirror.hlsl */
+enum { PEOPLE = 48 };                                   /* pixels: a person, a dog, a gull at most */
 enum { FADE_MS = 250, AT_REST_MS = 250 };
 
 template <class T> static void drop(T *&p) { if (p) { p->Release(); p = NULL; } }
@@ -255,6 +256,8 @@ static void one(const m_call *c, picture *k, int kind, rect r, rect all, int fix
     q.settled = w == 256;
     if (on_screen) shown(i, seen, meet({ r.x0 + dx, r.y0 + dy, r.x1 + dx, r.y1 + dy }, { 0, 0, c->dst_w, c->dst_h }), w == 256 && !q.next);
 }
+/* Pictures with the steps of people and animals, one below or beside the other: they are cut in sixteens and long, a house is a multiple of 17 wide */
+static int steps(const picture &k) { const int most = high(k.w, k.h); return most >= 1024 || (most >= 256 && k.w % 16 == 0 && k.h % 32 == 0); }
 int fine_call(const m_call *c, int kind, int scale, int on_screen, int x0, int y0, int x1, int y1, fine_op *to, int room)
 {
     picture *k = at_place(c->src);
@@ -262,8 +265,8 @@ int fine_call(const m_call *c, int kind, int scale, int on_screen, int x0, int y
     const int stretched = c->entry >= E_STRETCH;
     if (!k || !k->id || c->sx < 0 || c->sy < 0 || c->sx + c->sw > k->w || c->sy + c->sh > k->h || x0 >= x1 || y0 >= y1) return 0;
     const rect r = { c->sx, c->sy, c->sx + c->sw, c->sy + c->sh }, seen = { x0, y0, x1, y1 };
-    const int curve = kind == OTHER || stretched || k->restless > 3 || (kind == BLEND && k->bpp == 1 && !k->hard);
-    /* smoke, light, fog; pictures that are written pixel by pixel: the cubic curve is all they get */
+    const int curve = kind == OTHER || stretched || k->restless > 3 || (kind == BLEND && k->bpp == 1 && !k->hard) || (c->odd & NEAR_ONE && c->w <= PEOPLE && c->h <= PEOPLE && steps(*k));
+    /* smoke, light, fog; pictures that are written pixel by pixel; people where nobody could see it (NEAR_ONE; with all their steps they are nine tenths of the pieces): the cubic curve is all they get */
     if (curve || c->w < 3 || c->h < 3) { to->x0 = x0; to->y0 = y0; to->x1 = x1; to->y1 = y1; out(to, NULL, 0, r); if (stretched) to->fine[0] |= 2; return 1; }
     if (c->w <= MOST && c->h <= MOST) { one(c, k, kind, r, r, 0, scale, on_screen, seen, to); return 1; }
     /* a large one, the sea map or a room: in squares of the picture's own, each with a pixel more around it */

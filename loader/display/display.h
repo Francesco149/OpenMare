@@ -89,6 +89,7 @@ typedef struct {
     int need;                                           /* the card has to listen, even where the picture is not enlarged */
     int on;                                             /* in this turn the view has a target of its own; everything below is about it */
     int test;                                           /* .. at zoom 1, and the CPU draws too */
+    int drawing;                                        /* the town is being drawn, zoomed or not */
     int world, label;                                   /* the view is being drawn at the moment; a label of a ship */
     int x, y, w, h;                                     /* the view's place on the screen */
     double z, cx, cy;                                   /* zoom; the corner of what is seen, from the view's own, in its pixels */
