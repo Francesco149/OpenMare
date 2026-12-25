@@ -117,6 +117,8 @@ int dp_sea_key(void);
 int dp_sea_click(POINT game);
 int dp_sea_zoom(double *z, int set);
 int dp_sea_hide(void);
+void dp_sea_point(int *x, int *y);                      /* a pixel of the screen -> of the view, as the sea map's code gets it */
+void dp_sea_screen(int mx, int my, int *x, int *y);     /* a point of the map -> of the screen */
 
 #ifdef __cplusplus
 }

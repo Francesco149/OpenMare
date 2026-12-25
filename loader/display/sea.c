@@ -266,6 +266,13 @@ static void point(int *x, int *y)                       /* of the screen -> of t
 found:                                                  /* a mark at the edge may hang out of the unzoomed view, where the game does not look */
     if (to[0] > 1 && to[1] > v[Y] && to[0] < v[X] + v[W] && to[1] < v[Y] + v[H]) *x = to[0], *y = to[1];
 }
+void dp_sea_point(int *x, int *y) { if (dp_sea.on) point(x, y); }
+void dp_sea_screen(int mx, int my, int *x, int *y)
+{
+    int *v = sea();
+    if (dp_sea.on) *x = on_screen(mx, g_x + dp_sea.cx, dp_sea.x), *y = on_screen(my, g_y + dp_sea.cy, dp_sea.y);
+    else *x = v[X] + mx - place(v)[0], *y = v[Y] + my - place(v)[1];
+}
 static void (THIS *real_mouse)(int *, int *, int);
 static void THIS my_mouse(int *v, int *at, int what)
 {

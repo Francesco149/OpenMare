@@ -34,7 +34,7 @@ $(filter $(OBJ)/host/%,$(O)): | $(LJLIB)
 $(OBJ)/sym.bin $(OBJ)/types.min.h &: tools/gen_sym.py $(KB)/names.tsv $(KB)/this.tsv $(KB)/types.h
 	@mkdir -p $(OBJ)
 	python3 tools/gen_sym.py $(KB) $(OBJ)
-$(OBJ)/host/embed.o: host/embed.S host/lua/api.lua host/lua/game.lua host/lua/window.lua $(OBJ)/sym.bin $(OBJ)/types.min.h
+$(OBJ)/host/embed.o: host/embed.S host/lua/api.lua host/lua/game.lua host/lua/window.lua host/lua/places.lua $(OBJ)/sym.bin $(OBJ)/types.min.h
 	@mkdir -p $(dir $@)
 	$(CC) -c -I$(OBJ) -o $@ $<
 # what display/fine.cpp enlarges pictures with: a file beside the settings.  pictures.net: `realesr-general-x4v3` of Real-ESRGAN, Copyright (c) 2021 Xintao Wang, BSD-3-Clause (weights/LICENSE-Real-ESRGAN.txt,

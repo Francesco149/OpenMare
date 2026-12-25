@@ -95,6 +95,13 @@ void om_overlay(om_overlay_fn fn);
 int om_town_place(int *x, int *y, int set);             /* while the town is zoomed (display/zoom.c): in pixels of the screen */
 int om_sea_place(int *x, int *y, int set);              /* the same for the sea map (display/sea.c) */
 
+/* display/places.c: what can be clicked there, as points of the screen in the game's pixels; the number of them.  what: a building's type (0 .. 105, the number of its tooltip),
+ * 1000 + a creature's (1013: a ship), or one of these; id: ship or town; own: 1 the player's, 2 another merchant's; r: so far around it a click still hits it */
+enum { PLACE_TOWN = 2000, PLACE_PORT, PLACE_HIDEOUT, PLACE_BATTLE, PLACE_SHIP, PLACE_CONVOY, PLACE_ENEMY };
+typedef struct { int x, y, r, what, id, own; } om_place;
+int om_town_places(om_place *to, int most, int battle, int people);      /* battle: the ships of a sea battle that is shown; people: those who say something too */
+int om_sea_places(om_place *to, int most);
+
 #define AT(t, va) (*(t *)(uintptr_t)(va))               /* a variable of the game */
 
 #ifdef __cplusplus
