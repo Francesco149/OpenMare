@@ -14,7 +14,8 @@ return function(mem, sym, ffi)
   local function va(name) return assert(sym.va(name), name) end
   local SCREEN = 356                                            -- size of ui_screen_t: the fields of a screen's class begin there
   local LINE = 0x6dcdd0 + 0x30                                  -- height of a line of font 1, the rows of many lists
-  local WORLD, SCHED, SESSION, MENU, SHIPS = va('g_game_world'), va('g_sched'), va('g_session'), 0x6cbb94, va('g_ships')
+  local WORLD, SCHED, MENU, SHIPS = va('g_game_world'), va('g_sched'), 0x6cbb94, va('g_ships')
+  local GOODS = va('g_ui_autotrade')
   local world, session = sym.ptr('g_game_world'), sym.ptr('g_session')
 
   local function rows(add, x0, x1, y0, h, n, bottom)            -- n rows of h from y0, cut off at `bottom`
@@ -131,6 +132,17 @@ return function(mem, sym, ffi)
     if v ~= 0x6cbbc8 then add(x, y, x + w, y + h, 'button') end
   end
 
+  out[0x66e950] = function(v, x, y, w, h, add)                  -- ui_scroll_button, one that can be dragged: the stops of a route; the seal of a scroll bar is one too, and the names of the goods in the
+    if mem.read_u32(v - 612) == 0x66e120 then return end        -- route's list of goods: those only change places, a click does nothing
+    local goods = r32(GOODS)
+    local list = goods and goods ~= 0 and mem.read_bytes(goods + 1800, 80)
+    if list then
+      local q = cast('const uint32_t *', list)
+      for i = 0, 19 do if q[i] == v then return end end
+    end
+    add(x, y, x + w, y + h, 'button')
+  end
+
   ---------------------------------------------------------------- the side panel
   out[0x66f0a8] = function(v, x, y, w, h, add)                  -- ui_menu_info: the lists of news and letters
     local p, u = cast(I32, v), cast(U16, v)
@@ -170,7 +182,7 @@ return function(mem, sym, ffi)
         local part = floor(wide / 4)
         if part > 0 then
           for k = 0, 4 do                                       -- five places, the first and the last half as wide
-            if k ~= cast(U8, a)[22397] then add(max(x0, x0 + k * part - floor(part / 2)), y0, min(x0 + wide, x0 + k * part + floor(part / 2)), y0 + high, 'dot') end
+            add(max(x0, x0 + k * part - floor(part / 2)), y0, min(x0 + wide, x0 + k * part + floor(part / 2)), y0 + high, 'dot')
           end
         end
       end
@@ -316,11 +328,17 @@ return function(mem, sym, ffi)
     elseif page == 7 and part == 0 then rows(add, x + 26, x + w - 25, y0 + 1, 32, u[0x1966]) end
   end
 
-  out[0x67a798] = function(v, x, y, w, h, add)                  -- ui_shipyard: contracts and repairs
+  out[0x67a798] = function(v, x, y, w, h, add)                  -- ui_shipyard: contracts (all traders', only one's own can be chosen) and repairs
     local p = cast(I32, v)
     local page = p[0xc7c / 4]
     if page ~= 2 and page ~= 3 or cast(U8, v)[0xcde] ~= 0 then return end
-    rows(add, x + 50, x + 371, y + 112, 16, min(p[0xcc8 / 4] - max(p[0xcc4 / 4], 0), 18))
+    local first, list = max(p[0xcc4 / 4], 0), p[0xcd8 / 4]
+    local size, merchant = ffi.sizeof('ship_t'), ffi.offsetof('ship_t', 'merchant')
+    local ships, me = r32(SHIPS + ffi.offsetof('ships_t', 'ships')), tonumber(session.local_merchant)
+    for k = 0, min(p[0xcc8 / 4] - first, 18) - 1 do
+      local s = r16(list + 2 * (first + k))
+      if s and (page == 3 or r8(ships + s * size + merchant) == me) then add(x + 50, y + 112 + 16 * k, x + 371, y + 128 + 16 * k) end
+    end
   end
 
   return out

@@ -16,6 +16,8 @@ The log must have: `default 7 argument 1234 result 14` (a typed hook changes an 
 
 Safe start: `ml.py start` three times within 5 seconds each; the third shows the question.
 
+**What can be clicked**: `targets.py look NAME` draws on a picture of the running game every rectangle that `host/lua/rows.lua` and the buttons report; `targets.py click r0 NAME` clicks the first that is no button and looks again. Which windows have been looked at: [`ui-rows.md`](../../docs/findings/ui-rows.md).
+
 **Zoom and windows**: `zoom.py` under wine, `zoom.py --card` on the Windows machine: the overview (a mod) and the list of ships (the game) are opened and closed while the zoom begins, glides and ends, in the town and on the sea map, also two things in one turn, the other view,
 the options in between and the mouse at the edge (`zoom_windows.lua`), with every picture of the card at zoom 1 compared with the CPU's. Exit 1 = a difference, named with its step, or a step that did not do what it should.
 
