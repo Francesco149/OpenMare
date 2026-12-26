@@ -798,9 +798,21 @@ void fine_work(ID3D11UnorderedAccessView *targets, ID3D11ShaderResourceView *sto
     if (stats && g_now - said >= 10000) said = g_now, fine_stats();
     const int known = judge();
     if (fine_off || !known) return;
+    if (g_at == g_steps && !whole) return;
+    auto &q = g_time[g_next_time % TIMES];
+    static int busy = -1, turns;
+    if (busy < 0) busy = om_get_int("dev", "busy-card", 0);         /* a test: in so many of 16 pictures the card has no time */
+    if (q.busy || (busy && ++turns % 16 < busy)) return;            /* the card is far behind: nothing more for now */
+    double budget = period * 0.3;
+    if (budget > period * 0.75 - drawing) budget = period * 0.75 - drawing;
+    if (budget < spare) budget = spare;                 /* nothing is late: more to do makes such a card faster.  One that is really weak is late at once, and has its peace for ten seconds */
+    static int idle;
+    if (!g_fixed && budget < 0.2 && ++idle % 16) return;       /* the pictures need all of it: one step now and then, so that it gets on at all */
+    budget = g_fixed ? g_fixed : budget < 0.2 ? 0.2 : budget > 6 ? 6 : budget;
+    /* Only here, where nothing can come between: the first steps of a sheet read the store and the targets as they are in this picture.  Until 2026-12-26 a sheet was begun before the
+     * card was asked for time, and could wait for some pictures; if the game's size changed meanwhile, those buffers were gone, and the game crashed */
     if (g_at == g_steps) {
         static uint32_t since; static double ms, px;     /* for the log: how long it had to do without a pause */
-        if (!whole) return;
         if (!begin_sheet(store, targets)) {
             if (stats && since && g_px - px > 3e5) om_log("pictures: all there after %u ms: %.2f million pixels, %.0f ms of the card", g_now - since, (g_px - px) / 1e6, g_ms - ms);
             since = 0;
@@ -808,14 +820,6 @@ void fine_work(ID3D11UnorderedAccessView *targets, ID3D11ShaderResourceView *sto
         }
         if (!since) since = g_now | 1, ms = g_ms, px = g_px;
     }
-    auto &q = g_time[g_next_time % TIMES];
-    if (q.busy) return;                                 /* the card is far behind: nothing more for now */
-    double budget = period * 0.3;
-    if (budget > period * 0.75 - drawing) budget = period * 0.75 - drawing;
-    if (budget < spare) budget = spare;                 /* nothing is late: more to do makes such a card faster.  One that is really weak is late at once, and has its peace for ten seconds */
-    static int idle;
-    if (!g_fixed && budget < 0.2 && ++idle % 16) return;       /* the pictures need all of it: one step now and then, so that it gets on at all */
-    budget = g_fixed ? g_fixed : budget < 0.2 ? 0.2 : budget > 6 ? 6 : budget;
     const float may = g_rate > 0 ? float(budget * 1e6 / g_rate) : 0;
     ctx->Begin(q.whole); ctx->End(q.from);
     float cost = 0;

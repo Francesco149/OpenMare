@@ -12,6 +12,9 @@ For the Steam Deck and gamepads. To update, unzip it over the old version; setti
 - Amounts while trading (1, 5, 50, all): L1 and R1, on the Deck the left pad too
 - On the Deck's own screen texts and buttons are a third larger. Options -> Enhancements -> Interface size, 1 x, shows more of the town instead
 
+**Repaired**
+- 0.1.0 could crash when the game came back from the options (or the picture changed its size in another way) while the graphics card was very busy
+
 **Picture**
 - Houses that lie partly below the panel or the bar at the top no longer keep the graphics card busy: they were drawn anew in every picture. On the Deck the town with the larger interface takes no more power than before at 1 x, zoomed out a little less
 

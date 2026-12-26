@@ -26,6 +26,6 @@ the options in between and the mouse at the edge (`zoom_windows.lua`), with ever
 **Trade routes** (`mods/routes`): `routes/run.py same sail save off fleet look`, each in a game of its own: a route built in the original's panel and in ours, byte by byte; two rounds sailed; loaded without mods. `routes/net.py`: a network game with it.
 
 **For hours**: `soak.py --hours 1 [--edition steam]` under wine, `soak.py --card ..` on the Windows machine with its graphics card, never shown: there the game plays itself (`soak_card.lua`) at one second a day, zooms, scrolls, opens windows, goes to
-the sea map and through the options (another size of the screen each time). A line a minute in `$OM_LOADER_WORK/soak-card-EDITION.tsv`; exit 1 if it is gone, stands still or releases a text twice.
+the sea map and through the options (another size of the screen each time). `--sizes`: nearly only that, while the card has no time for the finer pictures (`[dev] busy-card = N`: in N of 16 pictures); it brought the crash of 0.1.0 (2026-12-26) within 25 seconds. A line a minute in `$OM_LOADER_WORK/soak-card-EDITION.tsv`; exit 1 if it is gone, stands still or releases a text twice.
 
 **The pad**: `monkey.py --minutes 15` presses the Deck's buttons at random in a running game and watches the log; by hand, `loader/tools/pad.py` makes a virtual Xbox pad.
