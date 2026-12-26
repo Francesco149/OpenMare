@@ -18,15 +18,15 @@ Everything here was driven over ssh with `tools/deck/deck` (`--help`; how it wor
 | | original | loader |
 |---|---|---|
 | menu, films | 800x600, 640x480, enlarged by gamescope, soft | 1067x800, enlarged by us, films too |
-| game | 1024x768 at most, stretched to 1066x800, black at the sides | **1280x800, pixel for pixel** |
+| game | 1024x768 at most, stretched to 1066x800, black at the sides | **960x600 enlarged to 1280x800** with sharp letters (0.2.0); 0.1.0 and Interface size 1 x: 1280x800, pixel for pixel |
 | zoom, sharp letters where enlarged | no | yes |
 | pictures a second | 50 | 60, or what the panel shows |
 | the panel at 40 Hz | 40 turns; the game's clock is right, but a core is busy waiting | 80 turns, every second one shown |
 | sound, films, focus, pointer | work | work (recorded from the speaker's monitor, not heard) |
 | saves | `Save/Ein/` in the game's folder; Steam has no cloud for this game | the same |
 
-**Letters at 7 inches.** At 1280x800 the game's small letters are about 1 mm high (reckoned). Options, Enhancements, Interface size 1.25 draws 1024x640 enlarged with sharp letters: easier to read, two fifths less of the town in view (the zoom makes up for it).
-The default stays 1:1, the owner decides.
+**Letters at 7 inches.** At 1280x800 the game's small letters are about 1 mm high (reckoned). So since 0.2.0 (the owner's wish, 2026-12-25) `interface = auto` is as large as fits on the Deck's own screen: 1.33, the game draws 960x600, letters and buttons a third larger,
+less of the town in view (the zoom makes up for it). More is not possible: the windows need 600 lines. In a dock the Deck counts as any monitor. Interface size 1 x or 1.25 x under Options, Enhancements.
 
 ## Refresh rates
 gamescope holds back `Present` until the panel's next picture, and Wine says 60 Hz whatever the panel does. The game's clock does not care (1000 ms a second at every rate), but 60 turns on 40 pictures is an uneven 3:2. So `measure` in `loader/display/display.c`
@@ -55,6 +55,37 @@ It takes three to four seconds after a change. The OLED model's 90 Hz should be 
 
 Near 3.5 W the chip is at its floor, so the menu and an idle town have nothing left to save, and 40 Hz saves only what the panel saves. For the battery: a limit of 4 W, which holds 60 pictures at every zoom. The town at 50 % is the one expensive view; at 40 Hz half of its
 pictures are drawn for nobody (idea: leave out `M_WORLD` for a picture that a newer one follows). Not measured: the whole Deck on battery.
+
+## Power with the interface at 1.33 (2026-12-25)
+`interface = auto` draws 960 x 600, the mirror 1920 x 1200, the panel has 1280 x 800. APU, W, on mains, 60 Hz, all with 60 pictures a second. Luebeck in a new game, the view it begins with; "3 min" = after three quiet minutes; two times 20 to 25 s (one value: measured once).
+The same state differs by up to 1 W from one 25 s to the next, because the chip chooses its clock anew; the milliseconds of the card (`stats = on`) say more.
+
+| | before | after | card, ms a picture, before | after |
+|---|---|---|---|---|
+| town, 3 min | 6.6 / 6.2, 6.8 / 5.9 | **3.8 / 3.6** | 6.3 | 1.0 |
+| .. in fog | | 4.3 / 3.9 | | 1.4 |
+| .. the network still at work | 5.7 to 6.8, for four minutes | 5.1 to 5.8, for one minute | | |
+| .. when it had finished | 5.2 / 4.8 | as "3 min" | 5.9 | 1.0 |
+| trade window | | 3.8 | | |
+| town at 65 % | **11.0 / 10.9** for up to two minutes, then 5.5 | 5.8 / 5.1 | 14.7 | 6.3 |
+| town at 50 % | 6.8 | 5.5 / 4.3 | | 6.8 |
+| town at 200 % | 7.2 (with the first of the changes in already) | 5.8 | 7.9 | 7.6 |
+| sea map | 4.7 | 4.0 / 3.6 | | |
+| sea map at 68 % | 8.0 | 4.8 / 4.6 | | |
+
+Where it went, the largest first:
+
+| | |
+|---|---|
+| finer pictures asked for without end | what gets a finer picture is drawn again by the game until it stands on the screen as it should. A house that lies partly below the panel or the bar at the top never did, so it was asked for in every picture, and what was drawn again beside it in strips came into the same list: 830 calls a picture instead of 240 for as long as a town was shown, on every machine (`shown`, `fine_frame` in `fine.cpp`) |
+| the view at 2 times its size at 65 % | the scale followed the picture (2 times the game's), not the panel (1.33 times): four times the pixels of the view, more than the panel can show |
+| people | nine tenths of the pieces that the network makes, and more than half of its work, are the steps of people, 20 to 40 pixels high. At 1.33 nobody sees the difference to the cubic curve |
+| the finished picture | all 2.3 million pixels were copied into the texture for every picture, and 36 places looked at for each pixel of the panel where 9 have something |
+| the shader for finer pictures | drew every tile, also those with nothing of the kind |
+
+- Measuring: `power_dpm_force_performance_level` = `manual` with a fixed clock (`pp_od_clk_voltage`, root) makes milliseconds comparable; back to `auto` before reading watts. At 400 MHz the first sheet is "too slow" and `pictures` goes off.
+- Every two minutes the loader makes 80 to 120 turns a second for five seconds to find out what the panel shows (`measure` in `display.c`). Left: `M_WORLD` for a picture that a newer one replaces (at 40 Hz every second one; 5.5 W at 50 %).
+- `shader_check` with the new code, Proton 11.0: 0 wrong of 3.4 billion. A console program shows nothing of what it says there: run it from a `.bat` that writes into a file.
 
 ## The mirror on this card
 | | |
@@ -99,18 +130,27 @@ Steam gives this game its layout "Keyboard (WASD) and Mouse", as every old game 
 | L2 | right button | right click | left trigger |
 | left stick | W A S D | moves the view (`mods/camera`) | left stick |
 | L1, R1 | wheel | zoom, lists | LB, RB |
-| press left stick | Shift | zoom 100 % | either stick |
+| press left stick | Shift | short: zoom 100 %; held: the pointer does not snap | left stick; right stick: zoom 100 % |
 | X | R | trade window (Space) | X |
 | Y | F | sea map (F8) and back to the town, for which the original has no key | Y |
-| B | E | closes a window, leaves a menu and the options; nothing in the open game, where Esc would open the options | B |
+| B | E | closes a window, leaves a menu and the options; from the panel back to the map. Never Esc in the open game: that would open the options. Held on the map: turns the D-pad's meaning round | B |
 | Menu | Esc | options, saving | Menu |
 | View | Tab | overview (O) | View |
-| D-pad | arrows | up: list of the buttons, down: pause, left and right: speed; in a window the amounts 1, 5, 50, all | D-pad |
+| D-pad, pointer on a map | arrows | up: list of the buttons, down: pause, left and right: speed; with B held (or by the setting) from building to building, from town to town | D-pad |
+| D-pad in windows, menus, panel; left stick in windows and menus | arrows, W A S D | from button to button (`mods/gamepad/nav.lua`) | the same |
+| left pad | 1 2 3 4 | the trade window's own keys for 1, 5, 50, all | LB, RB while trading; so do L1, R1 |
 
 - The list opens by itself in the first game with a pad, once. In a field for text all keys are letters again: Steam's keyboard (STEAM + X) reaches the fields, tried with letters that are buttons otherwise.
 - Films end with any button.
 - Tried: on the Deck with a virtual keyboard and mouse that send what Steam sends; the XInput way under wine with a virtual Xbox 360 pad. **Not tried: the real buttons, sticks and pads**, a pad on Windows, a pad with Steam's gamepad layout on the Deck.
 - Not reachable without a keyboard: second and further ships by Tab, ship groups (Ctrl + digit), chat.
+
+## Steps and snapping (gamepad 1.1, 2026-12-25)
+Both live on `mod.ui.targets` ([ui-targets.md](ui-targets.md), [ui-rows.md](ui-rows.md), [map-targets.md](map-targets.md)). Tried on the Deck with the virtual keyboard and mouse, and with a virtual Xbox pad under wine (`loader/tools/pad.py`).
+- A step **moves the pointer**; lighting up, tooltips and clicks are the game's own. Up and down: the next row of the same window, in it what is nearest to the column kept; to the sides what lies ahead; then other windows and the panel.
+- A window that the player opens is entered (0.12 s after it is there), at its first button; a building's at the first entry of its menu in the panel, because its window often has only the X. Closing leads back. A letter that comes by itself is not entered: the next A would close it unread.
+- Snapping acts on a pointer at rest (70 ms within 1.5 pixels), up to 12 pixels of the game beside a button or 14 beside a thing of the map (strongly: 26, 30), glides 90 ms, gives way to any movement of the hand, and leaves a thing alone until the pointer has been 40 pixels away. Inside a thing it does nothing.
+- `SetCursorPos` works inside gamescope; Steam's virtual mouse goes on from there.
 
 ## Traps for the next one
 - After some minutes without input Steam shows a screensaver of screenshots of other games: a `shot` then shows a game that does not run. Any key ends it.

@@ -285,6 +285,28 @@ static BOOL WINAPI my_SetCursorPos(int x, int y)
     g_set_real = to_screen(g_set_game);
     return SetCursorPos(g_set_real.x, g_set_real.y);
 }
+int om_pointer(double *x, double *y)                    /* where the pointer is in the game's pixels, with fractions; 0 = not in our window */
+{
+    POINT p; RECT v;
+    if (!dp.hwnd || !dp.focus || dp_film || !GetCursorPos(&p)) return 0;
+    ScreenToClient(dp.hwnd, &p);
+    v = view();
+    if (v.right <= v.left || v.bottom <= v.top) return 0;
+    *x = (p.x + 0.5 - v.left) * dp.w / (v.right - v.left); *y = (p.y + 0.5 - v.top) * dp.h / (v.bottom - v.top);
+    return 1;
+}
+int om_point(double x, double y)                        /* .. and puts it there: the game sees exactly the pixel x,y lies in */
+{
+    double a, b;
+    if (!om_pointer(&a, &b)) return 0;
+    RECT v = view();
+    x = min(max(x, 0), dp.w - 0.01); y = min(max(y, 0), dp.h - 0.01);
+    POINT p = { min(v.left + (int)(x * (v.right - v.left) / dp.w), v.right - 1), min(v.top + (int)(y * (v.bottom - v.top) / dp.h), v.bottom - 1) };
+    g_set_game = (POINT){ (int)x, (int)y };
+    ClientToScreen(dp.hwnd, &p);
+    g_set_real = p;
+    return SetCursorPos(p.x, p.y);
+}
 static HWND WINAPI my_SetCapture(HWND h) { return OURS(h) ? NULL : SetCapture(h); }     /* it would keep the mouse for ever */
 static HCURSOR WINAPI my_SetCursor(HCURSOR c) { return dp.hwnd ? NULL : SetCursor(c); }
 static int WINAPI my_ShowCursor(BOOL on) { static int n; return n += on ? 1 : -1; }     /* the pointer is ours (dp_cursor); a message box needs one in any case */

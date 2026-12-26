@@ -26,7 +26,7 @@ with tempfile.TemporaryDirectory() as t:
     out = "/* made by tools/shaders.py from the .hlsl files beside it */\n"
     e = {k: v for k, v in os.environ.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY")}
     e.update(WINEPREFIX=os.environ.get("OM_SHADER_PREFIX", f"{t}/prefix"), WINEDEBUG="-all", WINEDLLOVERRIDES="mscoree,mshtml,winemenubuilder.exe=")
-    todo = [("present", "vs", "vs_4_0"), ("present", "ps", "ps_4_0"), *(("mirror", f, "cs_5_0") for f in ("draw", "show", "enlarge", "check")), *(("fine", f, "cs_5_0") for f in ("cut", "spread", "settle", "blur", "finish"))]
+    todo = [("present", "vs", "vs_4_0"), ("present", "ps", "ps_4_0"), *(("mirror", f, "cs_5_0") for f in ("draw", "show", "show_tiles", "enlarge", "check")), *(("fine", f, "cs_5_0") for f in ("cut", "spread", "settle", "blur", "finish"))]
     net = [("net", "layer", "cs_5_0", f"IN={i}", "OUT=4", *(["LAST=1"] if last else [])) for i, last in ((1, 0), (4, 0), (4, 1), (16, 0), (16, 1))]        # groups of four channels in and out
     for src, fn, prof, *more in todo + [("mirror", "draw", "cs_5_0", "FINE=1")] + net:
         entry, fn = fn, fn if not more else "draw_fine" if src == "mirror" else f"net{more[0][3:]}{'_last' * (len(more) > 2)}"

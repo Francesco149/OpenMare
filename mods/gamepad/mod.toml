@@ -1,23 +1,45 @@
 [mod]
 name = "Gamepad"
-version = "1.0"
+version = "1.1"
 authors = ["OpenMare"]
 description = "The whole game with a gamepad or on a Steam Deck. D-pad up shows what the buttons do."
 
 [loader]
-api = "1.2"
+api = "1.4"
 
 [config.pad]
 type = "bool"
 default = true
 label = "Gamepad"
-description = "Right stick: pointer. Right trigger or A: click. Left trigger: right click. Left stick: moves the view. D-pad up shows all buttons."
+description = "Right stick: pointer. Right trigger or A: click. Left trigger: right click. Left stick: moves the view. D-pad: from button to button; up, on the map, shows all buttons."
 
 [config.deck]
 type = "bool"
 default = true
 label = "Steam Deck's own layout"
 description = "On a Steam Deck, Steam turns the buttons into keys for this game. This gives those keys (Space, E, R, F, Tab, arrows) the pad's meaning."
+
+[config.steps]
+type = "bool"
+default = true
+label = "D-pad moves between buttons"
+description = "In windows, menus and the panel the D-pad goes from button to button, A presses. On the map it sets speed and pause. Off: in windows it sets the amounts 1, 5, 50, all."
+
+[config.map]
+type = "string"
+default = "speed"
+values = ["speed", "things"]
+labels = ["speed and pause", "from thing to thing"]
+label = "D-pad on the map"
+description = "What the D-pad does while the pointer is on the town or the sea map: speed and pause, or from building to building and from town to town. With B held it does the other one."
+
+[config.snap]
+type = "string"
+default = "near"
+values = ["off", "near", "far"]
+labels = ["off", "a little", "strongly"]
+label = "Pointer snaps to things"
+description = "When you let go close to a button, a ship or a town, the pointer glides onto it. It never pulls while you move; hold the left stick pressed to stop it for a moment."
 
 [config.speed]
 type = "int"

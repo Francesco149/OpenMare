@@ -40,8 +40,14 @@ static double divide(int mw, int mh, double k, int *w, int *h)
 }
 static double k_max(int mw, int mh) { return min((double)mw / MIN_W, (double)mh / MIN_H); }
 static double k_min(int mw, int mh) { return max((double)mw / MAX_W, (double)mh / MAX_H); }
+static int small_panel(int mw, int mh)                  /* the Steam Deck's own screen, 7 inches: at 1 its small letters are 1 mm high.  Docked, it is a monitor like any other */
+{
+    char v[4];
+    return mw <= 1280 && mh <= 800 && GetEnvironmentVariableA("SteamDeck", v, sizeof v) == 1 && *v == '1';
+}
 static double automatic(int mw, int mh)                 /* the smallest step at which the game is at most about 1200 high and fits into its limits */
 {
+    if (small_panel(mw, mh) && dp.filter != INTEGER) return k_max(mw, mh);
     static const double step[] = { 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5, 6, 8 };
     for (unsigned i = 0; i < sizeof step / sizeof *step; i++) {
         if (dp.filter == INTEGER && step[i] != (int)step[i]) continue;
@@ -265,7 +271,7 @@ static void words(void)                                 /* for the monitor of th
     snprintf(b, sizeof b, "%d %d %d", g_mw, g_mh, dp.filter);
     if (!strcmp(b, was)) return;
     strcpy(was, b);
-    snprintf(g_name[1], sizeof *g_name, "automatic (%g x)", max(k_min(g_mw, g_mh), min(automatic(g_mw, g_mh), k_max(g_mw, g_mh))));
+    snprintf(g_name[1], sizeof *g_name, "automatic (%.3g x)", max(k_min(g_mw, g_mh), min(automatic(g_mw, g_mh), k_max(g_mw, g_mh))));
     for (unsigned i = 0; i < sizeof k / sizeof *k; i++) if (atof(k[i]) >= k_min(g_mw, g_mh) && atof(k[i]) <= k_max(g_mw, g_mh)) {
         snprintf(g_names[n], sizeof *g_names, "%s x", k[i]);
         dp_interfaces[n] = (om_choice){ k[i], g_names[n] }; n++;

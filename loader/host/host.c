@@ -326,6 +326,21 @@ static int l_place(lua_State *L, int (*fn)(int *, int *, int))      /* [x, y] ->
 
 static int l_town_place(lua_State *L) { return l_place(L, om_town_place); }
 static int l_sea_place(lua_State *L) { return l_place(L, om_sea_place); }
+static int l_places(lua_State *L)                       /* "town" | "battle" | "sea", f(x, y, r, what, id, own)[, people] for each thing that can be clicked (core/om.h) -> their number */
+{
+    static om_place p[300];
+    const char *where = luaL_checkstring(L, 1);
+    luaL_checktype(L, 2, LUA_TFUNCTION);
+    const int n = *where == 's' ? om_sea_places(p, 300) : om_town_places(p, 300, *where == 'b', lua_toboolean(L, 3));
+    for (int i = 0; i < n; i++) {
+        const om_place q = p[i];                        /* f may ask again */
+        lua_pushvalue(L, 2);
+        lua_pushinteger(L, q.x); lua_pushinteger(L, q.y); lua_pushinteger(L, q.r); lua_pushinteger(L, q.what); lua_pushinteger(L, q.id); lua_pushinteger(L, q.own);
+        lua_call(L, 6, 0);
+    }
+    lua_pushinteger(L, n);
+    return 1;
+}
 static int l_pad(lua_State *L)                          /* -> number, buttons, the sticks -1 .. 1 (up is +), the triggers 0 .. 1; nothing without a pad */
 {
     XINPUT_GAMEPAD p;
@@ -343,6 +358,14 @@ static int l_pad(lua_State *L)                          /* -> number, buttons, t
 static int l_press(lua_State *L) { om_press(luaL_checkint(L, 1), lua_toboolean(L, 2)); return 0; }
 static int l_wheel(lua_State *L) { om_wheel(luaL_checkint(L, 1)); return 0; }
 static int l_nudge(lua_State *L) { om_nudge(luaL_checknumber(L, 1), luaL_checknumber(L, 2)); return 0; }
+static int l_pointer(lua_State *L)                      /* -> x, y in the game's pixels, with fractions; nothing while it is not ours */
+{
+    double x, y;
+    if (!om_pointer(&x, &y)) return 0;
+    lua_pushnumber(L, x); lua_pushnumber(L, y);
+    return 2;
+}
+static int l_point(lua_State *L) { lua_pushboolean(L, om_point(luaL_checknumber(L, 1), luaL_checknumber(L, 2))); return 1; }
 static int l_notice(lua_State *L) { lua_pushboolean(L, om_notice(luaL_checkstring(L, 1))); return 1; }
 static int l_notice_shown(lua_State *L) { lua_pushboolean(L, om_notice_shown()); return 1; }
 
@@ -351,8 +374,9 @@ static int lua_start(void)
     static const luaL_Reg fn[] = {
         { "log", l_log }, { "loader_log", l_loader_log }, { "error", l_error }, { "main", l_main }, { "on_frame", l_on_frame }, { "frame", l_frame }, { "id", l_id },
         { "get", l_get }, { "get_on", l_get_on }, { "set", l_set }, { "stage", l_stage }, { "new_mod", l_new_mod }, { "keep", l_keep }, { "call", l_call },
-        { "switch_off", l_switch_off }, { "native", l_native }, { "folders", l_folders }, { "town_place", l_town_place }, { "sea_place", l_sea_place },
-        { "notice", l_notice }, { "notice_shown", l_notice_shown }, { "pad", l_pad }, { "press", l_press }, { "wheel", l_wheel }, { "nudge", l_nudge }, { NULL, NULL } };
+        { "switch_off", l_switch_off }, { "native", l_native }, { "folders", l_folders }, { "town_place", l_town_place }, { "sea_place", l_sea_place }, { "places", l_places },
+        { "notice", l_notice }, { "notice_shown", l_notice_shown }, { "pad", l_pad }, { "press", l_press }, { "wheel", l_wheel }, { "nudge", l_nudge },
+        { "pointer", l_pointer }, { "point", l_point }, { NULL, NULL } };
     lua_State *L = g_L = luaL_newstate();
     if (!L) { om_log("mods: no memory for Lua"); return 0; }
     lua_atpanic(L, panic);
@@ -364,6 +388,9 @@ static int lua_start(void)
     mem_lua(L); lua_setfield(L, -2, "mem");
     lua_pushstring(L, host_game_lua); lua_setfield(L, -2, "game_lua");
     lua_pushstring(L, host_window_lua); lua_setfield(L, -2, "window_lua");
+    lua_pushstring(L, host_targets_lua); lua_setfield(L, -2, "targets_lua");
+    lua_pushstring(L, host_rows_lua); lua_setfield(L, -2, "rows_lua");
+    lua_pushstring(L, host_places_lua); lua_setfield(L, -2, "places_lua");
     window_lua(L); lua_setfield(L, -2, "window");
     lua_pushstring(L, host_types); lua_setfield(L, -2, "types");
     lua_pushnumber(L, (uint32_t)(uintptr_t)&host_w); lua_setfield(L, -2, "watch");

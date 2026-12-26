@@ -15,7 +15,7 @@ Where is the folder?
               Usually C:\GOG Games\Patrician 3
   Steam:      right-click the game, Manage, Browse local files.
 
-No file of the game is replaced or changed, and your saves stay as they are.
+No file of the game is changed. To update, unzip the new version over the old one.
 To remove it: delete winmm.dll, Patrician3.exe.manifest and the folder openmare.
 
 PLAYING
@@ -25,7 +25,7 @@ PLAYING
   Pause                    stops the world; you can still look and give orders
   + and -                  slower and faster than the original's five speeds
   W A S D, middle button   move the view
-  Gamepad                  all of the game; D-pad up shows what the buttons do
+  Gamepad                  all of the game; D-pad up, on the map, shows what the buttons do
   Options -> Enhancements  the loader's settings
 
 BEFORE YOU START
@@ -46,9 +46,9 @@ It is one or the other: if the loader finds one, it stays off and tells you once
 STEAM DECK, LINUX  (GOG's game in Wine: set WINEDLLOVERRIDES=winmm=n,b yourself)
 Unzip in Desktop Mode, play in Game Mode. No launch option, no layout to set. The
 very first start opens the game's window "Test all": click it, confirm until it ends.
-Right pad or stick: pointer. R2 or A: click. L2: right click. Left stick: view.
-L1, R1: zoom. Y: sea map and back. X: trade. D-pad down: pause; up: all buttons.
-STEAM + X: keyboard for names. Letters too small: Enhancements, Interface size.
+Right pad or stick: pointer. R2 or A: click. L2: right click. D-pad: from button to
+button; on the map up: all buttons, down: pause. Left stick: view. L1, R1: zoom.
+Y: sea map and back. X: trade. STEAM + X: keyboard. More town: Interface size 1 x.
 
 SOMETHING WRONG?
 The log is openmare\openmare.log; openmare.previous.log is the start before that.

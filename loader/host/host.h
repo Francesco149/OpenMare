@@ -15,7 +15,7 @@ struct OmMod {
 };
 extern OmMod host_mods[]; extern int host_nmods;        /* number 0 is the developers' console */
 #define HOST_MODS 128
-#define OM_API_VERSION "1.3"
+#define OM_API_VERSION "1.4"
 
 /* Shared with api.lua, for the watchdog: which mod is running (number + 1), a count of entries, and how deep the game itself runs inside one */
 typedef struct { volatile int in, serial, game; } host_watch;
@@ -59,6 +59,6 @@ void window_lua(lua_State *L);                          /* window.c: pushes its 
 int  native_start(int m, const char *dll);              /* native.c: 1 = started */
 void dev_start(void);                                   /* dev.c */
 
-extern const char host_api_lua[], host_game_lua[], host_window_lua[], host_types[];         /* embed.S */
+extern const char host_api_lua[], host_game_lua[], host_window_lua[], host_targets_lua[], host_rows_lua[], host_places_lua[], host_types[];         /* embed.S */
 extern const uint8_t host_sym[];
 #endif

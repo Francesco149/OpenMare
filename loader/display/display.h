@@ -89,6 +89,7 @@ typedef struct {
     int need;                                           /* the card has to listen, even where the picture is not enlarged */
     int on;                                             /* in this turn the view has a target of its own; everything below is about it */
     int test;                                           /* .. at zoom 1, and the CPU draws too */
+    int drawing;                                        /* the town is being drawn, zoomed or not */
     int world, label;                                   /* the view is being drawn at the moment; a label of a ship */
     int x, y, w, h;                                     /* the view's place on the screen */
     double z, cx, cy;                                   /* zoom; the corner of what is seen, from the view's own, in its pixels */
@@ -117,6 +118,8 @@ int dp_sea_key(void);
 int dp_sea_click(POINT game);
 int dp_sea_zoom(double *z, int set);
 int dp_sea_hide(void);
+void dp_sea_point(int *x, int *y);                      /* a pixel of the screen -> of the view, as the sea map's code gets it */
+void dp_sea_screen(int mx, int my, int *x, int *y);     /* a point of the map -> of the screen */
 
 #ifdef __cplusplus
 }

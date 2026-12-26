@@ -13,7 +13,7 @@
 GOG's edition under Wine or Proton needs <code>WINEDLLOVERRIDES="winmm=n,b"</code> set first.</p>
 
 <h2>The buttons</h2>
-<p><b>D-pad up</b> shows this list in the game.</p>
+<p><b>D-pad up</b> on the map shows this list in the game. When you let go of the pointer close to a button, a building, a ship or a town, it glides onto it. It never pulls while you move, and it can be switched off.</p>
 <table class="d"><tr><th style="width:27%">Steam Deck</th><th>what it does</th><th style="width:22%">Xbox pad</th></tr>
 <tr><td><b>Right pad, right stick</b></td><td>pointer</td><td>right stick</td></tr>
 <tr><td><b>R2, A</b></td><td>click, held as long as the button</td><td>right trigger, A</td></tr>
@@ -23,13 +23,14 @@ GOG's edition under Wine or Proton needs <code>WINEDLLOVERRIDES="winmm=n,b"</cod
 <tr><td><b>Press left stick</b></td><td>zoom back to 100 %</td><td>press either stick</td></tr>
 <tr><td><b>X</b></td><td>trade window</td><td>X</td></tr>
 <tr><td><b>Y</b></td><td>sea map, and back to the town</td><td>Y</td></tr>
-<tr><td><b>B</b></td><td>closes a window, leaves a menu and the options</td><td>B</td></tr>
+<tr><td><b>B</b></td><td>closes a window, leaves a menu and the options; from the panel back to the map</td><td>B</td></tr>
 <tr><td><b>Menu</b></td><td>options, saving</td><td>Menu</td></tr>
 <tr><td><b>View</b></td><td>overview of the company</td><td>View</td></tr>
-<tr><td><b>D-pad down</b></td><td>pause</td><td>D-pad down</td></tr>
-<tr><td><b>D-pad left, right</b></td><td>slower, faster</td><td>D-pad left, right</td></tr>
-<tr><td><b>D-pad up</b></td><td>the list of the buttons</td><td>D-pad up</td></tr>
-<tr><td><b>D-pad in a window</b></td><td>amounts for trading: up 1, right 5, down 50, left all</td><td>the same</td></tr>
+<tr><td><b>D-pad in windows, menus, panel</b></td><td>from button to button, A presses; in a window the left stick does the same</td><td>the same</td></tr>
+<tr><td><b>D-pad on the map</b></td><td>down: pause; left, right: slower, faster; up: the list of the buttons</td><td>the same</td></tr>
+<tr><td><b>Hold B, D-pad on the map</b></td><td>from building to building, on the sea map from town to town; A opens, B comes back. In the settings the two can change places</td><td>the same</td></tr>
+<tr><td><b>L1, R1 or left pad while trading</b></td><td>amount: 1, 5, 50, all</td><td>LB, RB</td></tr>
+<tr><td><b>Hold left stick pressed</b></td><td>the pointer does not snap to things</td><td>the same</td></tr>
 <tr><td><b>STEAM + X</b></td><td>keyboard on the screen, for names</td><td></td></tr>
 </table>
 <p>Films end with any button. Not possible without a keyboard: a second ship and more with Tab, groups of ships (Ctrl and a digit), chat.</p>
@@ -38,23 +39,23 @@ GOG's edition under Wine or Proton needs <code>WINEDLLOVERRIDES="winmm=n,b"</cod
 <h2>Original and loader on the Deck</h2>
 <table class="d"><tr><th style="width:27%">what</th><th style="width:33%">original</th><th>with the loader</th></tr>
 <tr><td><b>Menu and films</b></td><td>800 x 600 and 640 x 480, enlarged, soft</td><td>1067 x 800</td></tr>
-<tr><td><b>Game</b></td><td>1024 x 768 at most, stretched, black at the sides</td><td>1280 x 800, pixel for pixel</td></tr>
+<tr><td><b>Game</b></td><td>1024 x 768 at most, stretched, black at the sides</td><td>960 x 600, enlarged to fill the screen, with sharp letters; or 1280 x 800 pixel for pixel, if you set it</td></tr>
 <tr><td><b>Zoom, sharp letters where enlarged</b></td><td>no</td><td>yes</td></tr>
 <tr><td><b>Pictures a second</b></td><td>50</td><td>60, or what the screen shows</td></tr>
 <tr><td><b>Screen set to 40 Hz</b></td><td>the game's clock is right, but one processor core waits in a busy loop</td><td>80 turns a second, 40 shown</td></tr>
 <tr><td><b>Sleep and wake</b></td><td></td><td>goes on with picture, zoom, sound and clock (tried: 58 seconds asleep)</td></tr>
 <tr><td><b>Saves</b></td><td>in the game's folder; Steam has no cloud for this game</td><td>the same</td></tr>
 </table>
-<p><b>Small letters?</b> At 1280 x 800 the game's small letters are about 1 mm high on the Deck. <b>Options &rarr; Enhancements &rarr; Interface size 1.25 x</b>: larger letters, less town (two fifths less of it in view; the zoom makes up for it).</p>
+<p><b>Size of the letters.</b> At 1280 x 800 the game's small letters are about 1 mm high on the Deck. So on the Deck's own screen the loader draws 960 x 600 and enlarges it, with sharp letters. To see more of the town, set <b>Options &rarr; Enhancements &rarr; Interface size 1 x</b>. In a dock the Deck counts as an ordinary monitor.</p>
 
 <h2>Power</h2>
-<p>Power of the Deck's main chip, measured on an LCD Deck on mains. The whole Deck on battery has not been measured.</p>
-<table class="d"><tr><th>in the town</th><th class="n">screen at 60 Hz</th><th class="n">at 40 Hz</th></tr>
-<tr><td>original</td><td class="n">3.7 W</td><td class="n">7.0 W</td></tr>
-<tr><td>loader</td><td class="n">3.7 W</td><td class="n">3.6 to 3.7 W</td></tr>
-<tr><td>loader, zoomed out to 50 %</td><td class="n">5.3 W</td><td class="n">5.2 W</td></tr>
+<p>Power of the Deck's main chip, measured on an LCD Deck on mains at 60 Hz, after three quiet minutes. The whole Deck on battery has not been measured.</p>
+<table class="d"><tr><th>in the game</th><th class="n">original</th><th class="n">loader 0.1.0</th><th class="n">loader 0.2.0</th></tr>
+<tr><td>town</td><td class="n">3.7 W</td><td class="n">3.7 W</td><td class="n">3.6 to 3.8 W</td></tr>
+<tr><td>town, zoomed out to 50 %</td><td class="n">-</td><td class="n">5.3 W</td><td class="n">4.3 to 5.5 W</td></tr>
+<tr><td>sea map</td><td class="n">-</td><td class="n">3.7 W</td><td class="n">3.6 to 4.0 W</td></tr>
 </table>
-<p>For the battery: a TDP limit of 4 W in Quick Access held 60 pictures a second at every zoom. The finer pictures of a zoomed town cost more: about 6 W at 200 %.</p>
+<p>0.1.0 with its interface 1 x, 0.2.0 with the larger one. A view that has just come up takes 5 to 6 W for about a minute, while its houses are drawn finer. With the screen at 40 Hz the original takes 7.0 W, because it waits in a busy loop; the loader does not.</p>
 
 <h2>Gamepads on a PC</h2>
 <p>A pad that Windows or Proton shows as an Xbox pad works the same way. This was tried with a virtual pad under wine; a real pad on Windows has not been tried. The gamepad's settings are on the page <a href="mods.html#gamepad">The mods</a>.</p>

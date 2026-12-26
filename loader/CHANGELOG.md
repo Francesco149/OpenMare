@@ -2,6 +2,28 @@
 
 The text of the newest version becomes the text of its release (`.github/workflows/loader.yml`, a tag `loader-vX.Y.Z` makes a draft).
 
+## 0.2.0 (26 December 2026)
+
+For the Steam Deck and gamepads. To update, unzip it over the old version; settings and saves stay.
+
+**Steam Deck and gamepads**
+- The D-pad goes from button to button in windows, menus and the panel, A presses; in a window the left stick does the same. A window that opens is entered by itself, and B leads back to where you were. On the map the D-pad still sets speed and pause; with B held it goes from building to building, from town to town (Options -> Enhancements -> Gamepad turns the two round)
+- The pointer snaps: let go of the stick or the pad close to a button, a ship or a town, and it glides onto it. It never pulls while you move, and each thing pulls only once. Hold the left stick pressed to stop it for a moment, or choose off or "strongly" under Options -> Enhancements -> Gamepad
+- Amounts while trading (1, 5, 50, all): L1 and R1, on the Deck the left pad too
+- On the Deck's own screen texts and buttons are a third larger. Options -> Enhancements -> Interface size, 1 x, shows more of the town instead
+
+**Repaired**
+- 0.1.0 could crash when the game came back from the options (or the picture changed its size in another way) while the graphics card was very busy
+
+**Picture**
+- Houses that lie partly below the panel or the bar at the top no longer keep the graphics card busy: they were drawn anew in every picture. On the Deck the town with the larger interface takes no more power than before at 1 x, zoomed out a little less
+
+**For authors of mods** (API 1.4): `mod.ui.targets`, `mod.input.pointer`, `point`, `on_wheel` ([manual](https://github.com/Francesco149/OpenMare/blob/master/loader/docs/mods.md))
+
+**Not tried yet**: a real gamepad on Windows, the Deck with an OLED screen, and what 0.1.0 names
+
+Pictures and the table of the buttons: https://francesco149.github.io/OpenMare/deck.html
+
 ## 0.1.0 (25 December 2026)
 
 The first version. Unzip it into the folder that has `Patrician3.exe`, start the game as always. For the game from GOG or Steam. No file of the game is changed; to remove it, delete `winmm.dll`, `Patrician3.exe.manifest` and the folder `openmare`.

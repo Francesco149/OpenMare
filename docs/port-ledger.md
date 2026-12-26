@@ -18,9 +18,11 @@
 | passes in the emulator (lockstep) | 7209 | 2,229,640 | 99.1 % |
 | mismatches in the emulator | 8 | 15,554 | 0.7 % |
 | unsupported by the emulator | 5 | 3,625 | 0.2 % |
-| named in kb/ | 5870 | 2,034,617 | 90.4 % |
-| with a doc line | 5870 | 2,034,617 | 90.4 % |
+| named in kb/ | 5879 | 2,038,844 | 90.6 % |
+| with a doc line | 5879 | 2,038,844 | 90.6 % |
 | `this` typed | 1952 | 774,341 | 34.4 % |
+
+Not available in this checkout, carried over from the last ledger: emitted / held back and the keys (no src/p3 here).
 
 Coverage did not trap 849 of these functions (they are newer than its list): they count as not reached.
 
@@ -46,7 +48,7 @@ Counts of functions; KB = code bytes / 1000.
 | ui_letter_settings | 5 | 16 | 16 | 0 | 13 | 12 | 12 | 0 | 13 | 16 | 14 | 14 | 0 |
 | ui_goods_chart | 3 | 40 | 40 | 0 | 26 | 26 | 26 | 0 | 31 | 40 | 38 | 38 | 6 |
 | ui_citizen_stats | 3 | 19 | 19 | 0 | 12 | 13 | 13 | 0 | 13 | 19 | 18 | 18 | 9 |
-| ui_convoy_create | 7 | 23 | 23 | 0 | 16 | 17 | 17 | 0 | 17 | 23 | 16 | 16 | 9 |
+| ui_convoy_create | 7 | 23 | 23 | 0 | 16 | 17 | 17 | 0 | 17 | 23 | 19 | 19 | 9 |
 | ui_credits | 5 | 31 | 31 | 0 | 12 | 12 | 12 | 0 | 18 | 31 | 14 | 14 | 7 |
 | ui_crew_transfer | 6 | 16 | 16 | 0 | 12 | 12 | 12 | 0 | 12 | 16 | 13 | 13 | 7 |
 | debug_window | 48 | 129 | 129 | 0 | 3 | 4 | 4 | 0 | 4 | 129 | 34 | 34 | 2 |
@@ -59,7 +61,7 @@ Counts of functions; KB = code bytes / 1000.
 | ui_title_screen | 4 | 16 | 16 | 0 | 10 | 9 | 9 | 0 | 10 | 16 | 16 | 16 | 6 |
 | ui_campaign_screen | 6 | 26 | 26 | 0 | 17 | 17 | 17 | 0 | 17 | 26 | 20 | 20 | 7 |
 | ui_load_screen | 22 | 51 | 51 | 0 | 25 | 20 | 20 | 0 | 33 | 51 | 41 | 41 | 14 |
-| ui_menu_screens | 40 | 79 | 78 | 1 | 11 | 11 | 11 | 0 | 38 | 78 | 33 | 33 | 9 |
+| ui_menu_screens | 40 | 79 | 78 | 1 | 11 | 11 | 11 | 0 | 38 | 78 | 34 | 34 | 9 |
 | ui_menu_base | 4 | 41 | 41 | 0 | 29 | 29 | 29 | 0 | 29 | 41 | 41 | 41 | 10 |
 | sound_manager | 11 | 44 | 44 | 0 | 34 | 32 | 32 | 0 | 34 | 44 | 38 | 38 | 0 |
 | nav | 18 | 28 | 28 | 0 | 22 | 23 | 23 | 0 | 23 | 27 | 26 | 26 | 0 |
@@ -75,7 +77,7 @@ Counts of functions; KB = code bytes / 1000.
 | ui_ship_list | 24 | 56 | 56 | 0 | 33 | 35 | 35 | 0 | 40 | 56 | 40 | 40 | 10 |
 | ui_side_menu_build | 14 | 25 | 25 | 0 | 21 | 22 | 22 | 0 | 22 | 25 | 24 | 24 | 12 |
 | ui_side_menu_info | 43 | 30 | 30 | 0 | 21 | 22 | 22 | 0 | 22 | 30 | 26 | 26 | 12 |
-| ui_side_menu_ship | 59 | 95 | 95 | 0 | 71 | 72 | 72 | 0 | 75 | 95 | 44 | 44 | 15 |
+| ui_side_menu_ship | 59 | 95 | 95 | 0 | 71 | 72 | 72 | 0 | 75 | 95 | 47 | 47 | 15 |
 | ui_side_menu_statistics | 5 | 23 | 23 | 0 | 17 | 17 | 17 | 0 | 17 | 23 | 22 | 22 | 11 |
 | ui_new_game_screen | 15 | 24 | 24 | 0 | 13 | 11 | 11 | 0 | 15 | 24 | 19 | 19 | 8 |
 | ui_start_town_screen | 10 | 38 | 38 | 0 | 12 | 13 | 13 | 0 | 20 | 38 | 28 | 28 | 7 |
@@ -103,7 +105,7 @@ Counts of functions; KB = code bytes / 1000.
 | econ_businesses | 6 | 15 | 15 | 0 | 12 | 12 | 12 | 0 | 12 | 15 | 9 | 9 | 11 |
 | trade_route | 6 | 18 | 18 | 0 | 12 | 10 | 10 | 0 | 14 | 18 | 14 | 14 | 13 |
 | chronicle | 7 | 35 | 35 | 0 | 22 | 22 | 22 | 0 | 23 | 35 | 21 | 21 | 21 |
-| sched | 13 | 45 | 45 | 0 | 37 | 37 | 37 | 0 | 38 | 45 | 36 | 36 | 35 |
+| sched | 13 | 45 | 45 | 0 | 37 | 37 | 37 | 0 | 38 | 45 | 38 | 38 | 35 |
 | sched_events_town | 18 | 27 | 27 | 0 | 20 | 20 | 20 | 0 | 20 | 27 | 24 | 24 | 6 |
 | sched_events_offence | 20 | 20 | 20 | 0 | 15 | 15 | 15 | 0 | 16 | 20 | 18 | 18 | 2 |
 | sched_events_merchant | 33 | 32 | 32 | 0 | 29 | 28 | 28 | 0 | 31 | 32 | 31 | 31 | 6 |

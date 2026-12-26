@@ -295,7 +295,7 @@ static char THIS my_set_size(int *v, int w, int h, int d)       /* the game: ano
 static char (THIS *real_draw)(int *, int, int, int, int);
 static char THIS my_draw(int *v, int a, int b, int c, int d)
 {
-    if (!dp_zoom.on || v != town()) return real_draw(v, a, b, c, d);
+    if (!dp_zoom.on || v != town()) { dp_zoom.drawing = v == town(); const char r = real_draw(v, a, b, c, d); dp_zoom.drawing = 0; return r; }
     dp_mirror_world(1);                                 /* from here on: clip to the view's own size, into its own target */
     const char r = real_draw(v, a, b, c, d);
     dp_mirror_world(0);

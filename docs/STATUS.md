@@ -24,9 +24,11 @@ of retail and the scenario ends like retail. Emulator: it matches retail's machi
 | passes in the emulator (lockstep) | 7209 | 2,229,640 | 99.1 % |
 | mismatches in the emulator | 8 | 15,554 | 0.7 % |
 | unsupported by the emulator | 5 | 3,625 | 0.2 % |
-| named in kb/ | 5870 | 2,034,617 | 90.4 % |
-| with a doc line | 5870 | 2,034,617 | 90.4 % |
+| named in kb/ | 5879 | 2,038,844 | 90.6 % |
+| with a doc line | 5879 | 2,038,844 | 90.6 % |
 | `this` typed | 1952 | 774,341 | 34.4 % |
+
+Not available in this checkout, carried over from the last ledger: emitted / held back and the keys (no src/p3 here).
 
 Coverage did not trap 849 of these functions (they are newer than its list): they count as not reached.
 
@@ -63,8 +65,8 @@ types and comments from `kb/`, verified in rhost and in an emulator, then a stan
   first time, end states equal. Two of them repeat an older movie for their first 32,000 / 23,000 frames. The corpus is 123 scenarios now.
 
 ## ★ NEXT
-**The mod loader** (owner, 2026-12-23): Patrician III on a modern machine as if it were a remaster, files to drop into the player's own game. **0.1.0 is released** (2026-12-25, <https://github.com/Francesco149/OpenMare/releases/latest>), with a section of its own on the web page. Order of work:
-`docs/plans/mod-loader.md`, design `loader/README.md`. Next: 0.2.0 for the Steam Deck and gamepads, on the branch `deck-ui`.
+**The mod loader** (owner, 2026-12-23): Patrician III on a modern machine as if it were a remaster, files to drop into the player's own game. **It is released** (0.1.0 on 2026-12-25, <https://github.com/Francesco149/OpenMare/releases/latest>), with a section of its own on the web page. Order of work:
+`docs/plans/mod-loader.md`, design `loader/README.md`. 0.2.0 (2026-12-26) is for the Steam Deck and gamepads. Next: comfort, second set (the plan, "Then", 2).
 
 ## Open, ranked
 1. **The product**: longer sessions by people; church, shipyard, weapon smith, moneylender, council live.

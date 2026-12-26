@@ -5,7 +5,7 @@
 #include <windows.h>
 #include <stdint.h>
 
-#define OM_VERSION "0.1.0"
+#define OM_VERSION "0.2.0"
 
 #ifdef __cplusplus
 extern "C" {
@@ -71,6 +71,7 @@ struct _XINPUT_GAMEPAD;
 int  om_pad(struct _XINPUT_GAMEPAD *p);                 /* a gamepad's state; -1 = there is none.  The game's thread */
 void om_pad_stop(void);                                 /* before the end of the process */
 void om_press(int key, int down), om_wheel(int notches), om_nudge(double dx, double dy);
+int  om_pointer(double *x, double *y), om_point(double x, double y);            /* display/window.c: the pointer in the game's pixels; puts it there.  0 = the game has no pointer now */
 
 double om_pace_period(void);                            /* .. and as it should be, in ms */
 double om_turn_ms(void);                                /* length of this turn; exact, where the game's own number is in whole ms */
@@ -94,6 +95,13 @@ void om_overlay(om_overlay_fn fn);
 /* display/scroll.c: where the town's view stands, in pixels from the corner of the map; set: goes there, as near as it can (`scroll = original`: whole cells).  0 = no town */
 int om_town_place(int *x, int *y, int set);             /* while the town is zoomed (display/zoom.c): in pixels of the screen */
 int om_sea_place(int *x, int *y, int set);              /* the same for the sea map (display/sea.c) */
+
+/* display/places.c: what can be clicked there, as points of the screen in the game's pixels; the number of them.  what: a building's type (0 .. 105, the number of its tooltip),
+ * 1000 + a creature's (1013: a ship), or one of these; id: ship or town; own: 1 the player's, 2 another merchant's; r: so far around it a click still hits it */
+enum { PLACE_TOWN = 2000, PLACE_PORT, PLACE_HIDEOUT, PLACE_BATTLE, PLACE_SHIP, PLACE_CONVOY, PLACE_ENEMY, PLACE_WEST };
+typedef struct { int x, y, r, what, id, own; } om_place;
+int om_town_places(om_place *to, int most, int battle, int people);      /* battle: the ships of a sea battle that is shown; people: those who say something too */
+int om_sea_places(om_place *to, int most);
 
 #define AT(t, va) (*(t *)(uintptr_t)(va))               /* a variable of the game */
 

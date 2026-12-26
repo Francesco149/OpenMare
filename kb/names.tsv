@@ -164,11 +164,14 @@ va	kind	name	module	type	doc
 40be60	func	ui_convoy_create_dtor	ui_convoy_create		Destructor
 40bfb0	func	ui_convoy_create_close	ui_convoy_create		Closes the parchment window: takes it off the list of open windows and marks its area dirty (virtual slot +0x118).
 40c060	func	ui_convoy_create_reset	ui_convoy_create		Resets the convoy creation window before it is destroyed.
+40c170	func	ui_convoy_create_collect	ui_convoy_create		Collects what can be chosen (private, public, the convoys in port that can be joined); returns whether the list changed.
 40c470	func	ui_convoy_create_show	ui_convoy_create		Opens the parchment window: puts it on top of the list of open windows (virtual slot +0x120).
+40c5f0	func	ui_convoy_create_layout	ui_convoy_create		Sizes the window for its rows and places it, its scroll bar and buttons.
 40c8f0	func	ui_convoy_create_tick	ui_convoy_create		Per-frame update (virtual slot +0xf4)
 40cb90	func	ui_convoy_create_load	ui_convoy_create		Reads the layout from an ini section (virtual slot +0x8)
 40cda0	func	ui_convoy_create_draw	ui_convoy_create		Draws the view (virtual slot +0x9c)
 40d160	func	ui_convoy_create_invalidate_rect	ui_convoy_create		Marks a rectangle dirty, up to the parent (virtual slot +0xd8)
+40d170	func	ui_convoy_create_update_hover	ui_convoy_create		Finds the row under the mouse and marks the old and the new one dirty.
 40d330	func	ui_convoy_create_on_mouse	ui_convoy_create		Mouse event on the view (1 = press, -2 / 0 = release, 2 = leave) (virtual slot +0x18)
 40d710	func	static_init_ui_convoy_create	ui_convoy_create		Static initialiser of a source file: sets the shared locale guard and registers an empty exit handler.
 40d730	func	ui_convoy_create_delete	ui_convoy_create		Scalar deleting destructor (virtual slot +0x0)
@@ -492,6 +495,7 @@ va	kind	name	module	type	doc
 43cdd0	func	ui_menu_draw_lobby	ui_menu_screens		Draws the lobby page of a network game ?
 43d030	func	ui_menu_tick_items	ui_menu_screens		Drives the eight items of the network menu: hover, selection, fades, and the change to the chosen screen.
 43edb0	func	ui_menu_poll_pair_switch	ui_menu_screens		Swaps the two buttons of an option pair when one is clicked and remembers which is active.
+43f5e0	func	ui_menu_is_trader_free	ui_menu_screens		Tells whether a row of the lobby's list of traders can be chosen: no other place of the game has taken that trader.
 43fa80	func	ui_menu_tick	ui_menu_screens		Per-frame update (virtual slot +0xf4)
 43fba0	func	ui_menu_leave_page	ui_menu_screens		Removes the widgets of the current menu page.
 43ff40	func	ui_menu_show_error	ui_menu_screens		Shows a message box for a network or start error ?
@@ -592,7 +596,7 @@ va	kind	name	module	type	doc
 445010	func	nav_find_route	nav		Finds a sea route between two positions; returns an allocated waypoint list.
 445d50	func	nav_optimize_route	nav		Straightens a route of three or more waypoints on the navigation grid ?
 446a00	func	nav_point_on_segment	nav		Tests whether a position lies near a route segment ?
-446d50	func	nav_pos_to_town	nav		Finds the town whose harbour is at a map position; returns 40 or the town count if there is none ?
+446d50	func	nav_pos_to_town	nav		Finds the town whose dot (22 x 22 pixels) or harbour point is at a map position and moves the position to the harbour; 40 if there is none.
 446e80	func	nav_pos_is_home_hideout	nav		Tests a map position against the harbour of the player's special town ?
 446f20	func	nav_snap_to_water	nav		Moves a position to the next open water cell ?
 4474d0	func	nav_is_open_water	nav		Returns whether a map position lies on an open water cell of the grid.
@@ -632,9 +636,9 @@ va	kind	name	module	type	doc
 44f670	func	ui_nav_map_invalidate_rect	ui_nav_map		Marks a rectangle dirty, up to the parent (virtual slot +0xd8)
 44f680	func	ui_nav_map_set_visible	ui_nav_map		Shows or hides, returns the old state (virtual slot +0xcc)
 44f940	func	ui_nav_map_drop_route	ui_nav_map		Frees the cached drawn route of a ship.
-44f980	func	ui_nav_map_pick_town	ui_nav_map		Finds the town under a point and handles the click ?
-44fb40	func	ui_nav_map_click	ui_nav_map		Handles a left click on the sea map: select, trade, go to town ?
-451140	func	ui_nav_map_pick_wreck	ui_nav_map		Finds the special map object under a point ?
+44f980	func	ui_nav_map_pick_port	ui_nav_map		Click on the label beside a town: selects the own ship in its harbour, or opens the list of them.
+44fb40	func	ui_nav_map_click	ui_nav_map		Tests a point against the pictures of the ships (own ones, and those they see), texel by texel: selects the ship, or opens a list when there are several; right click: attack.
+451140	func	ui_nav_map_pick_battle	ui_nav_map		Finds the battle symbol under a point (20 pixels around it) and opens its message box.
 451230	func	ui_nav_map_preview_route	ui_nav_map		Computes the preview route from the selected ship to the mouse position.
 4516b0	func	ui_nav_map_update_visible_ships	ui_nav_map		Rebuilds the lists of ships that are visible on the sea map.
 451eb0	func	ui_nav_map_send_ship	ui_nav_map		Sends the selected ship or convoy to the end of the preview route.
@@ -1032,8 +1036,11 @@ va	kind	name	module	type	doc
 48b390	func	ui_menu_ship_select_first	ui_side_menu_ship		Selects only the first ship of the current selection.
 48b3e0	func	ui_menu_ship_tick	ui_side_menu_ship		Per-frame update (virtual slot +0xf4)
 48d230	func	ui_menu_ship_on_mouse	ui_side_menu_ship		Mouse event on the view (1 = press, -2 / 0 = release, 2 = leave) (virtual slot +0x18)
+48d420	func	ui_menu_ship_set_sails	ui_side_menu_ship		Orders the sails of the shown ship in a battle to one of the five places of the strip (op 152).
+48d4d0	func	ui_menu_ship_click_row	ui_side_menu_ship		A click on a ship of the list: selects it alone, with Ctrl takes it out of the selection.
 48db50	func	ui_menu_ship_shake_picture	ui_side_menu_ship		Moves a picture in the ship menu by random steps of one pixel.
 48fdf0	func	ship_index_list_remove	ui_side_menu_ship		Removes a ship index from an allocated list; returns the new list.
+490600	func	ui_menu_ship_update_hover	ui_side_menu_ship		Finds the ship of the list under the mouse.
 4906e0	func	ui_menu_ship_sum_cargo	ui_side_menu_ship		Sums the cargo and the average purchase prices of the shown ships for one owner; divides by whole barrels (quirk #152).
 490f80	func	ship_draw_symbol	ui_side_menu_ship		Draws the ship type picture with owner colours and convoy mark ?
 491240	func	ui_menu_ship_draw_ship_box	ui_side_menu_ship		Draws name, picture and state of the selected ship ?
@@ -2244,6 +2251,8 @@ va	kind	name	module	type	doc
 4d9080	func	sched_loan_balance	sched		Returns the sum of the loans a merchant granted less the loans he took.
 4d9100	func	sched_list_debts	sched		Returns a new array with the loans a merchant has taken, and their number.
 4d9210	func	sched_list_loans_given	sched		Returns a new array with the loans a merchant has granted, and their number.
+4d9320	func	sched_list_shares_on_offer	sched		Lists the company shares the player can buy, as records of 12 bytes.
+4d9620	func	sched_list_shares_wanted	sched		Lists the company shares somebody would buy from the player, as records of 12 bytes.
 4d98f0	func	sched_accept_loan	sched		Turns an accepted loan offer into a loan record. ?
 4d9c70	func	sched_find_council_today	sched		Finds a council or Hanse Day record that is due today. ?
 4d9cd0	func	sched_find_hanse_day	sched		Returns the pending Hanse Day record, or 0.
@@ -4599,8 +4608,8 @@ va	kind	name	module	type	doc
 58d030	func	town_view_world_to_cell	ui_town_view		Converts a world pixel position to a cell, returns whether it is inside the map
 58d150	func	town_view_screen_to_cell	ui_town_view		Converts a screen position to a cell
 58d1a0	func	town_view_click_at	ui_town_view		Handles a click at a screen position through the hit tests
-58d250	func	town_view_creature_at	ui_town_view		Returns the creature under a screen position
-58d500	func	town_view_building_at	ui_town_view		Returns the cell of the building sprite under a screen position
+58d250	func	town_view_creature_at	ui_town_view		Returns the creature under a position of the view and its cell, by the texels of its picture; of several the one in the lowest row
+58d500	func	town_view_building_at	ui_town_view		Returns 1 and the cell of the building, tree or wall whose picture has a texel at a position of the view, else 0 and the cell of the ground
 58da10	func	town_view_texel_is_opaque	ui_town_view		Returns whether a texel of a texture is not the colour key
 58dac0	func	town_view_cell_to_screen	ui_town_view		Converts a cell to the screen position of its tile, before scrolling
 58db40	func	town_view_can_place_tile	ui_town_view		Checks a site for a tile sprite and clears vegetation ?
@@ -4662,8 +4671,8 @@ va	kind	name	module	type	doc
 594aa0	func	town_view_start_loop_sound	ui_town_view_draw		Starts an ambient sound in one of four slots unless it already plays
 594b50	func	town_view_get_sound_pan	ui_town_view_draw		Computes pan and volume of a sound from its map position
 594c00	func	town_view_note_building_sound	ui_town_view_draw		Offers a visible building as the source of the ambient sound of its type
-594dd0	func	town_view_command	ui_town_view_draw		Handles a click on a building or creature by its command code
-5956b0	func	town_view_right_click	ui_town_view_draw		Handles the second mouse button: ship orders, text over citizens and town
+594dd0	func	town_view_command	ui_town_view_draw		Handles a click on a tile: opens the window or panel that belongs to the type of its sprite
+5956b0	func	town_view_creature_command	ui_town_view_draw		Handles a click on a creature: selects a ship, lets a citizen speak; right button: orders to ships
 595b00	func	town_view_play_sound_at	ui_town_view_draw		Plays a sound at a map position, silent when it is too far away or the view is hidden
 595c10	func	town_view_free_citizens	ui_town_view_draw		Clears the lists of the walking citizens
 595ca0	func	town_view_place_citizens	ui_town_view_draw		Creates the citizens, children, swordsmen and plague rats of a town
